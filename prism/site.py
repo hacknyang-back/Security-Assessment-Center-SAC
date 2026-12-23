@@ -30,16 +30,18 @@ TIER = {"https": "web", "headers": "web", "cookies": "web", "files": "web", "db_
 DB_PORTS = {3306: "MariaDB·MySQL", 5432: "PostgreSQL", 6379: "Redis", 27017: "MongoDB"}
 HEADERS = {"content-security-policy": "Content-Security-Policy", "x-content-type-options": "X-Content-Type-Options",
            "strict-transport-security": "Strict-Transport-Security"}
-# 상태 코드 200만으로는 판단하지 않는다. 모든 주소에 첫 화면을 돌려주는 사이트(SPA)가 많다.
-FILES = {"/.git/HEAD": rb"\A(ref: refs/|[0-9a-f]{40}\s*\Z)", "/.env": rb"(?m)^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=",
-         "/docker-compose.yml": rb"(?m)^services\s*:", "/compose.yaml": rb"(?m)^services\s*:"}
-HTML = re.compile(rb"(?i)<!doctype|<html|<head|<body|<script")
+# 상태 코드 200만으로는 판단하지 않는다. 모든 주소에 첫 화면을 돌려주는 사이트(SPA)가 많다. 웹 화면도 그 파일도 아니면 '확인 못 함'이다.
+FILES = {"/.git/HEAD": rb"\A(ref: refs/|[0-9a-f]{40}([0-9a-f]{24})?\s*\Z)", "/.env": rb"(?m)^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=",
+         **dict.fromkeys(("/docker-compose.yml", "/compose.yaml"), rb"(?m)^[\s{]*[\"']?services[\"']?\s*:")}
+HTML = re.compile(rb"(?is)\A(\xef\xbb\xbf)?\s*(<!--.*?-->\s*)*<(!doctype|html|head|body|script)")
 FIELDS = {"url": "주소", "owner": "소유자", "approved_by": "승인한 사람", "contact": "연락처", "valid_from": "시작일", "valid_until": "종료일",
           "checks": "허용한 확인 항목", "max_requests": "요청 한도", "provider": "서버가 있는 곳", "proof": "소유 확인 방법"}
 PROVIDERS = {"own": "직접 운영하는 서버(클라우드 아님)", "aws": "AWS", "naver": "네이버 클라우드", "other": "그 밖의 클라우드·호스팅"}
 # https://aws.amazon.com/security/penetration-testing/ 의 Permitted Services(2026-12-23 확인). 이 밖의 서비스는 AWS와 협의한 기록이 필요하다.
 AWS_SERVICES = ["EC2, WAF, NAT Gateway, Elastic Load Balancing", "RDS", "CloudFront", "Aurora", "API Gateway", "AppSync", "Lambda, Lambda@Edge", "Lightsail",
                 "Elastic Beanstalk", "ECS", "Fargate", "OpenSearch Service", "FSx", "Transit Gateway", "Bedrock AgentCore", "Global Accelerator"]
+# 앞단이 답하는 서비스. 여기에 연결해 본 포트는 원래 서버의 포트가 아니다.
+FRONT = {"CloudFront", "API Gateway", "AppSync", "Lambda, Lambda@Edge", "Global Accelerator"}
 GATES = {"approval": "승인 기록", "ownership": "소유 확인", "policy": "클라우드 사업자 정책", "address": "주소 안전"}
 CERT = {10: "인증서 기간이 끝남", 18: "스스로 서명한 인증서", 19: "믿을 수 없는 기관이 서명한 인증서", 20: "인증서를 발급한 기관을 확인할 수 없음", 62: "인증서의 이름이 주소와 다름", 64: "인증서의 IP가 주소와 다름"}
 
@@ -204,7 +206,7 @@ class Client:
     def __init__(self, a, ip, cancel, progress=lambda n: None):
         self.u, self.ip, self.limit, self.until = urlsplit(a["url"]), ip, a["max_requests"], when(a["valid_until"])
         self.host, self.port, self.tls = self.u.hostname, site_port(self.u), self.u.scheme == "https"
-        self.cancel, self.progress, self.used, self.errors, self.cert_error, self.cert_end = cancel, progress, 0, 0, None, None
+        self.cancel, self.progress, self.used, self.errors, self.cert_error, self.cert_end, self.answered = cancel, progress, 0, 0, None, None, False
 
     def spend(self):
         if self.errors >= STOP_AFTER:
@@ -254,7 +256,7 @@ class Client:
             except (OSError, http.client.HTTPException, ValueError):
                 self.errors += 1
                 return None
-            self.errors = self.errors + 1 if r.status >= 500 or r.status == 429 else 0
+            self.errors, self.answered = self.errors + 1 if r.status >= 500 or r.status == 429 else 0, True
             return r
 
     def _get(self, path):
@@ -316,7 +318,7 @@ def plan(a):
         put("https", "https", "HTTPS와 인증서")
     if "headers" in a["checks"]:
         for k, name in HEADERS.items():
-            if k != "strict-transport-security" or a["url"].startswith("https:"):
+            if k != "strict-transport-security" or urlsplit(a["url"]).scheme == "https":
                 put("headers", f"header:{k}", f"{name} 헤더")
     if "cookies" in a["checks"]:
         put("cookies", "cookies", "첫 화면의 쿠키")
@@ -332,12 +334,12 @@ def plan(a):
 
 
 def check_https(c, r):
-    if not c.tls:
-        return "problem", "암호화하지 않은 주소(http)로 서비스합니다"
     if c.cert_error:
         return "problem", c.cert_error
-    if r is None or not c.cert_end:
+    if r is None or c.tls and not c.cert_end:
         return "unknown", "응답을 받지 못함"
+    if not c.tls:
+        return "problem", "암호화하지 않은 주소(http)로 서비스합니다"
     days = int((c.cert_end - time.time()) // 86400)
     return ("problem", f"인증서가 {days}일 뒤 끝남") if days < CERT_DAYS else ("ok", f"인증서를 확인함({days}일 남음)")
 
@@ -350,7 +352,7 @@ def check_header(key, r):
     v = (r.headers.get(key) or "").strip().lower()
     if not v:
         return "problem", "없음"
-    if key == "x-content-type-options" and v != "nosniff" or key == "strict-transport-security" and re.search(r"max-age\s*=\s*\"?0+\"?\s*(;|$)", v):
+    if key == "x-content-type-options" and v != "nosniff" or key == "strict-transport-security" and not re.search(r"max-age\s*=\s*\"?0*[1-9]", v):
         return "problem", "있지만 효과가 없는 값"
     return "ok", "있음"
 
@@ -358,7 +360,7 @@ def check_header(key, r):
 def cookies(r):
     """쿠키마다 (이름, 빠진 속성). 값은 읽지 않고 버린다."""
     out = []
-    for line in (r.headers.get_all("set-cookie") or [])[:20]:
+    for line in r.headers.get_all("set-cookie") or []:  # http.client가 헤더를 100개까지만 받는다
         first, *rest = line.split(";")
         attrs = {x.partition("=")[0].strip().lower() for x in rest}
         name = re.sub(r"[^!-~]", "?", first.partition("=")[0].strip())[:60] if "=" in first else "이름 없음"
@@ -372,7 +374,7 @@ def check_cookies(r):
     found = cookies(r)
     bad = [f"{n}에 {', '.join(miss)} 없음" for n, miss in found if miss]
     if bad:
-        return "problem", "; ".join(bad)
+        return "problem", "; ".join(bad[:10]) + (f"; 그 밖에 {len(bad) - 10}개" if len(bad) > 10 else "")
     if found:
         return "ok", f"쿠키 {len(found)}개에 HttpOnly, Secure, SameSite가 있음"
     return ("info", "첫 화면은 쿠키를 주지 않음(로그인한 뒤의 쿠키는 보지 않음)") if r.status == 200 else ("unknown", f"첫 화면의 응답이 {r.status}라서 알 수 없음")
@@ -384,9 +386,11 @@ def check_file(path, r):
     if r.status == 200:
         if (r.headers.get("content-encoding") or "identity").lower() != "identity":
             return "unknown", "압축된 응답이라 내용을 구별하지 못함"
-        if not HTML.search(r.body) and re.search(FILES[path], r.body):
+        if HTML.search(r.body):
+            return "ok", "그 파일이 아니라 웹 화면이 나옴(응답 200)"
+        if re.search(FILES[path], r.body):
             return "problem", "누구나 읽을 수 있음(내용은 저장하지 않음)"
-        return "ok", "응답 200이지만 그 파일이 아님"
+        return "unknown", "응답 200이지만 앞부분만으로는 그 파일인지 알 수 없음. 직접 열어 확인하세요"
     if r.status in (401, 403, 404, 410):
         return "ok", f"읽히지 않음(응답 {r.status})"
     return "unknown", f"응답 {r.status}로는 알 수 없음"
@@ -437,7 +441,8 @@ def run(a, confirmed, cancel=None, progress=lambda n: None):
                 path = rid.partition(":")[2]
                 put(rid, check_file(path, client.get(path)))
             elif x["check"] in ("db_ports", "app_port"):
-                put(rid, check_port(client, int(rid.partition(":")[2])))
+                res = check_port(client, int(rid.partition(":")[2]))
+                put(rid, ("unknown", "CDN 같은 앞단에 연결한 것이라 원래 서버의 포트는 알 수 없음") if res[0] == "ok" and a["provider"] == "aws" and a.get("provider_service") in FRONT else res)
     except Refused as e:
         out["gates"][e.gate] = {"state": "fail", "detail": str(e)}
     except Stopped as e:
@@ -448,6 +453,7 @@ def run(a, confirmed, cancel=None, progress=lambda n: None):
             if x["detail"] == "확인하지 못함":
                 x["detail"] = str(e)
     out["results"], out["requests"], out["finished_at"] = list(items.values()), client.used if client else 0, utc().isoformat(timespec="seconds")
+    out["answered"] = bool(client and client.answered)  # 사이트가 한 번이라도 답했는가
     out["status"] = "aborted" if cancel.is_set() else "refused" if any(g["state"] != "pass" for g in out["gates"].values()) else \
         "partial" if any(x["state"] == "unknown" for x in items.values()) else "ok"
     return out

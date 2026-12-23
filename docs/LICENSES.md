@@ -11,6 +11,7 @@
 | Python | click, idna, MarkupSafe, pycparser, starlette, uvicorn | BSD-3-Clause |
 | Python | Pygments | BSD-2-Clause |
 | Python | bandit, opentelemetry-api, python-multipart, stevedore | Apache-2.0 |
+| Python | dnspython | ISC |
 | Python | regex | Apache-2.0 AND CNRI-Python |
 | Python | typing_extensions | PSF-2.0 |
 | 화면 | react, react-dom, scheduler, cytoscape | MIT |

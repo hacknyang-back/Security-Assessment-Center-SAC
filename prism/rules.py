@@ -1,6 +1,7 @@
 """Prism 자체 규칙: 점검기 기본 규칙이 놓치는 Compose·보안 그룹의 흔한 실수. 파일을 읽기만 한다.
 참고: tests/fixtures/scan/reference_rules.py (네 규칙). 여기서는 열 개로 넓히고 입력 크기를 제한한다."""
 import ast
+import ipaddress
 import json
 import os
 import re
@@ -29,6 +30,7 @@ RULES = {
     "sg-all-ports-open-to-world": ("exposure", "CRITICAL", "모든 포트가 전 세계에 열린 보안 그룹"),
 }
 WORLD = ("0.0.0.0/0", "::/0")
+RISKY_CAPS = {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"}
 
 
 def _u(v):
@@ -98,7 +100,7 @@ def compose(path, rel):
                 yield "compose-docker-socket", name
         if svc.get("network_mode") == "host" or svc.get("pid") == "host":
             yield "compose-host-namespace", name
-        if {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"} & {str(c).upper() for c in svc.get("cap_add") or []}:
+        if RISKY_CAPS & {str(c).upper() for c in svc.get("cap_add") or []}:
             yield "compose-dangerous-capability", name
 
 
@@ -161,8 +163,19 @@ def run(root):
 MAX_ITEMS = 500
 
 
+def reach(host):
+    """이 주소에 묶은 포트가 어디까지 닿는가: public(모든 주소나 공인 주소) | inner(내부 주소) | local."""
+    host = host.strip("[]").partition("%")[0]
+    try:
+        ip = ipaddress.ip_address("127.0.0.1" if host == "localhost" else host)
+    except ValueError:
+        return "public"  # 빈칸, *
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return "public" if ip.is_unspecified or ip.is_global else "local" if ip.is_loopback else "inner"
+
+
 def _published(spec):
-    """Compose ports 한 줄이 서버에 여는 TCP 포트. 반환: (이 컴퓨터에서만 닿는가, [처음, 끝]). 포트를 알 수 없으면 (…, None), TCP가 아니면 None."""
+    """Compose ports 한 줄이 서버에 여는 포트. 반환: (public | inner | local, UDP면 앞에 udp-를 붙임, [처음, 끝]). 포트를 알 수 없으면 (…, None)."""
     if isinstance(spec, dict):
         ip, port, proto = str(spec.get("host_ip") or ""), spec.get("published"), str(spec.get("protocol") or "tcp")
         port = "" if port is None else str(port)
@@ -170,11 +183,9 @@ def _published(spec):
         text, _, proto = str(spec).partition("/")
         ip, rest = re.fullmatch(r"(?:(\[[^\]]*\]|[^:]*):(?=[^:]*:))?(.*)", text, re.S).groups() if "$" not in text else ("", "")
         port = rest.rpartition(":")[0]
-    if (proto or "tcp") != "tcp":
-        return None
-    local = (ip or "").startswith(("127.", "[::1]", "::1", "localhost"))
+    where, proto = reach(ip or ""), (proto or "tcp").lower()
     m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", port)
-    return local, [int(m[1]), int(m[2] or m[1])] if m else None
+    return where if proto == "tcp" else f"udp-{where}", [int(m[1]), int(m[2] or m[1])] if m else None
 
 
 def _compose_items(path, rel):
@@ -182,12 +193,13 @@ def _compose_items(path, rel):
     for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
         if not isinstance(svc, dict):
             continue
-        ports = [x for x in map(_published, svc.get("ports") or []) if x]
+        ports, host = list(map(_published, svc.get("ports") or [])), svc.get("network_mode") == "host"
+        at = {k: [r for w, r in ports if r and w == k] for k in ("public", "inner", "local", "udp-public")}
         image, user = str(svc.get("image") or ""), str(svc.get("user") or "")
-        yield {"kind": "compose", "name": str(name), "public": [r for local, r in ports if r and not local], "local": [r for local, r in ports if r and local],
-               "unknown": any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
+        yield {"kind": "compose", "name": str(name), "public": at["public"], "some": at["inner"], "local": at["local"], "udp": at["udp-public"],
+               "unknown": host or "extends" in svc or any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
                "user": user if re.fullmatch(r"[\w.:-]{1,64}", user) else None, "privileged": svc.get("privileged") is True,
-               "host_network": svc.get("network_mode") == "host", "docker_socket": "docker.sock" in str(svc.get("volumes") or "")}
+               "caps": sorted(RISKY_CAPS & {str(c).upper().removeprefix("CAP_") for c in svc.get("cap_add") or []}), "host_network": host, "docker_socket": "docker.sock" in str(svc.get("volumes") or "")}
 
 
 def _tf_items(path, rel):
@@ -204,38 +216,54 @@ def _tf_items(path, rel):
                     kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress" else None
                 if rules is None:
                     continue
-                world, unknown = [], False
+                world, some, udp, unknown = [], [], [], kind == "aws_security_group" and not rules  # 규칙을 다른 곳에 적었을 수 있다
                 for r in rules:
                     if not isinstance(r, dict):  # dynamic 블록 등은 펼치지 못한다
                         unknown = True
                         continue
                     cidrs = str([r.get(k) for k in ("cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6")])
+                    proto = _s(r.get("protocol", r.get("ip_protocol", ""))).lower()
                     try:
-                        lo, hi = int(_u(r.get("from_port", 0))), int(_u(r.get("to_port", 0)))
+                        ports = [0, 65535] if proto in ("-1", "all") else [int(_u(r.get("from_port", 0))), int(_u(r.get("to_port", 0)))]
                     except (TypeError, ValueError):
-                        lo = hi = None
-                    if any(w in cidrs for w in WORLD):
-                        everything = _s(r.get("protocol", r.get("ip_protocol", ""))) == "-1"
-                        unknown |= lo is None and not everything
-                        world += [[0, 65535]] if everything else [[lo, hi]] if lo is not None else []
-                    elif "${" in cidrs:
+                        ports = None
+                    if proto not in ("tcp", "6", "udp", "17", "-1", "all") and "${" not in proto and proto:
+                        continue  # ICMP 등은 포트가 없다
+                    everyone = any(w in cidrs for w in WORLD)
+                    vague = "${" in cidrs and not everyone or any(r.get(k) for k in ("prefix_list_ids", "prefix_list_id"))
+                    if ports is None or "${" in proto or not proto:
                         unknown = True
-                yield item | {"kind": "sg", "public": world, "unknown": unknown or "dynamic" in conf}
+                        continue
+                    unknown |= vague
+                    if proto in ("udp", "17"):
+                        udp += [ports] if everyone else []
+                    elif everyone:
+                        world.append(ports)
+                    elif not vague:
+                        some.append(ports)  # 정한 주소나 다른 보안 그룹에만 연다
+                group = re.search(r"aws_security_group\.([\w-]+)", _s(conf.get("security_group_id", "")))
+                yield item | {"kind": "sg", "public": world, "some": some, "udp": udp, "unknown": unknown or "dynamic" in conf, "group": group and group[1]}
 
 
 def _dockerfile_items(path, rel):
-    user = None
+    user, stage, stages = None, None, {}
     for line in path.read_text(errors="replace").splitlines():
         word, _, rest = line.strip().partition(" ")
-        if word.upper() == "FROM":
-            user = None
+        if word.upper() == "FROM":  # 앞 단계를 이어 쓰면 그 단계의 사용자도 이어진다
+            base, *more = [x.lower() for x in rest.split() if not x.startswith("--")] or [""]
+            user, stage = stages.get(base), more[1] if more[:1] == ["as"] and len(more) > 1 else None
         elif word.upper() == "USER":
             user = rest.strip() if re.fullmatch(r"[\w.:-]{1,64}", rest.strip()) else "?"
+        if stage:
+            stages[stage] = user
     yield {"kind": "dockerfile", "name": rel, "user": user}
 
 
 def declared(root):
     """선언된 것의 목록: 어떤 서비스가 어느 포트를 여는가. 발견이 아니라 배포한 뒤의 비교에 쓴다. 환경 변수 등의 값은 읽지 않는다."""
+    def clean(text, limit):  # 짝이 없는 유니코드 조각은 저장하거나 보낼 수 없다
+        return text.encode("utf-8", "replace").decode()[:limit]
+
     root, out = Path(root), []
     for p in sorted(root.rglob("*")):
         n, rel = p.name, p.relative_to(root).as_posix()
@@ -245,7 +273,7 @@ def declared(root):
             continue
         try:
             for x in fn(p, rel):
-                out.append({"key": f"{rel}#{x['name']}"[:300], "file": rel[:200], **x, "name": x["name"][:120]})
+                out.append({"key": clean(f"{rel}#{x['name']}", 300), "file": clean(rel, 200), **x, "name": clean(x["name"], 120)})
         except Exception:  # 읽지 못한 파일은 run()이 '확인 못 함'으로 적는다
             continue
     return {"items": out[:MAX_ITEMS], "cut": len(out) > MAX_ITEMS}
