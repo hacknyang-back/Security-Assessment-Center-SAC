@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import type { Explain, Finding, Judgment, Run } from '../api'
+import type { Explain, Finding, Judgment, Learn, Run } from '../api'
 import { clock, Empty, Head, Note, Panel, Time, useApp, useData, useProject, Wait } from '../ui'
-import { ExplainBox, FindingTable } from './findings'
+import { ExplainBox, FindingTable, LearnLink } from './findings'
 import { live, RUN_LABEL } from './scan'
 
 type Results = {
   run: Run; table: { where: string; result: string; note: string }[]; counts: Record<string, number | null>
-  tasks: { class: number; reason: string; title: string; count: number; where: string[]; explain: Explain }[]
+  tasks: { class: number; reason: string; title: string; count: number; where: string[]; explain: Explain; learn: Learn[] }[]
   unchecked: { area: string; status: string; reason: string; where?: string }[]; findings: Finding[]; support: string[][]; provisional: Judgment | null; dismissed: number
 }
 type Compare = { rows: { change: string; change_label: string; why?: string; tool: string; rule: string; area_label: string; file?: string; line?: number; title?: string }[]; counts: Record<string, number>; before: Record<string, number | null>; after: Record<string, number | null> }
@@ -62,8 +62,8 @@ export default function ResultsPage() {
       {r.run.status !== 'ok' && <Note tone="warn">이 점검은 {RUN_LABEL[r.run.status]} 상태입니다. 아래 "확인하지 못한 것"을 함께 보세요.</Note>}
       <Panel title="먼저 할 일" meta="정해 둔 순서: 노출된 비밀값, 인터넷에 열린 DB와 관리 기능, 수정 버전이 있는 심각한 취약점, 나머지" flush>
         {r.tasks.length ? <ol className="tasks">{r.tasks.map((t, i) => (
-          <li key={i} data-class={t.class}><details open={i === 0}><summary><b>{t.title}</b><small>{t.reason}</small></summary>
-            {t.where.length > 0 && <p className="where">{t.where.map(w => (/[가-힣]/.test(w) ? <span key={w}>{w}</span> : <code key={w}>{w}</code>))}</p>}<ExplainBox e={t.explain} /></details></li>))}</ol>
+          <li key={i} data-class={t.class}><details open={i === 0}><summary><b>{t.title}</b>{t.learn.some(v => v.exploited) && <> <span className="hn-badge err">실제 공격에 쓰임</span></>}<small>{t.reason}</small></summary>
+            {t.where.length > 0 && <p className="where">{t.where.map(w => (/[가-힣]/.test(w) ? <span key={w}>{w}</span> : <code key={w}>{w}</code>))}</p>}{t.learn.length > 0 && <p className="learns">{t.learn.map(v => <LearnLink key={v.cve} v={v} short />)}</p>}<ExplainBox e={t.explain} /></details></li>))}</ol>
           : <Empty>점검한 범위에서 할 일을 찾지 못했습니다. 확인하지 못한 것을 아래에서 보세요.</Empty>}
       </Panel>
       <Panel title="어디에서 무엇이 나왔나" meta={r.provisional ? 'C1~C4는 이 점검만으로 본 임시 판정입니다' : undefined} flush>

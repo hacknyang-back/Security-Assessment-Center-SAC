@@ -484,8 +484,101 @@ def test_review_roles_cancel_and_conflict_in_browser(site, page):
     assert page.problems == []
 
 
+def test_knowledge_center_in_browser(site, page):
+    """실제 Trivy가 찾은 CVE에서 카드로 가고, 연도·달·글자로 찾고, 카드를 보고 돌아오면 보던 자리 그대로다."""
+    shop = site.allowed / "old-shop"
+    shop.mkdir()
+    (shop / "pom.xml").write_text("<project><modelVersion>4.0.0</modelVersion><groupId>kr.example</groupId><artifactId>shop</artifactId><version>1</version><dependencies>"
+                                  "<dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId><version>2.14.1</version></dependency></dependencies></project>")
+    nav(page, "프로젝트")
+    page.evaluate("localStorage.removeItem('sac-prism.project')")
+    page.goto(f"{site.url}/#/knowledge")  # 프로젝트를 고르지 않아도 열린다
+    page.reload()
+    expect(page.get_by_role("heading", name="취약점 지식센터", exact=True)).to_be_visible()
+    main, cards, rows = page.locator(".hn-main"), page.locator(".kc-list .kc-card"), page.locator(".kc-list .kc-rows > li")
+    expect(cards).to_have_count(60)  # 나눠 그린다
+    page.get_by_role("button", name="더 보기").click()
+    expect(cards).to_have_count(100)
+    shot(page, "knowledge")
+
+    # 해를 누르면 그 해만, 달을 누르면 그달의 해설 카드와 기본 카드
+    page.get_by_role("button", name=re.compile("^2014년, 해설 카드")).click()
+    dates = page.locator(".kc-list .kc-card time").all_inner_texts()
+    assert dates and all(d.startswith("2014.") for d in dates)
+    page.get_by_role("button", name="2026년 11월에 공개된 카드 보기").click()
+    expect(page.get_by_role("heading", name="2026년 11월").first).to_be_visible()
+    assert all(d.startswith("2026.11.") for d in page.locator(".kc-list time").all_inner_texts())
+
+    # 위험도, 종류, 순서. 없는 점수는 0이 아니라 "점수 없음"이다
+    page.get_by_role("button", name="고른 것 모두 풀기").click()
+    page.get_by_role("button", name=re.compile("^해설 카드")).click()
+    page.get_by_label("위험도", exact=True).select_option(label="점수 없음")
+    expect(cards.first).to_contain_text("점수 없음")
+    page.get_by_label("위험도", exact=True).select_option(label="모든 위험도")
+    page.get_by_label("종류", exact=True).select_option(label="역직렬화와 객체")
+    page.get_by_label("순서", exact=True).select_option(label="점수 높은순")
+    expect(cards.first).to_contain_text("10.0")
+
+    # 찾기 → 기본 카드 → 뒤로: 찾던 말과 보던 자리가 그대로다
+    page.get_by_role("button", name="고른 것 모두 풀기").click()
+    page.get_by_label("찾기", exact=True).fill("apache")
+    page.get_by_role("button", name=re.compile("^기본 카드")).click()
+    expect(rows.first).to_contain_text("Apache")
+    target = rows.nth(25).locator("a")
+    target.scroll_into_view_if_needed()
+    at, cve = main.evaluate("e => e.scrollTop"), target.locator("code").inner_text()
+    assert at > 500
+    target.click()
+    expect(page.get_by_text("공격 흐름과 코드 해설은 아직 없습니다.")).to_be_visible()
+    expect(panel(page, "CISA의 기록")).to_contain_text("영어 원문")
+    assert cve in page.title()
+    page.go_back()
+    expect(rows.first).to_contain_text("Apache")
+    assert cve not in page.title()
+    assert page.get_by_label("찾기", exact=True).input_value() == "apache" and abs(main.evaluate("e => e.scrollTop") - at) < 3
+    nav(page, "취약점 지식센터")  # 메뉴를 누르면 처음부터
+    expect(page.get_by_label("찾기", exact=True)).to_have_value("")
+
+    # 점검 → 발견 → 해설
+    new_project(page, "오래된 쇼핑몰")
+    pick(page, "소스", "이 폴더 고르기", "old-shop/")
+    scan(page)
+    task = panel(page, "먼저 할 일").locator(".tasks > li").first
+    expect(task).to_contain_text("실제 공격에 쓰임")
+    task.get_by_role("link", name="CVE-2021-44228 Log4Shell 해설 보기").click()
+    expect(page.get_by_role("heading", name="로그 한 줄이 서버를 조종한 Log4Shell")).to_be_visible()
+    expect(page.locator(".hn-main")).to_contain_text("오래된 쇼핑몰에서도 찾았습니다.")
+    flow = panel(page, "공격 흐름")
+    flow.get_by_role("button", name="한 단계씩 보기").click()
+    expect(flow.locator(".kc-step[data-off]")).to_have_count(4)
+    flow.get_by_role("button", name="다음").click()
+    expect(flow.get_by_role("status")).to_have_text("2 / 5 단계")
+    shot(page, "knowledge-step")
+    flow.get_by_role("button", name="모두 보기").click()
+    expect(flow.locator(".kc-step[data-off]")).to_have_count(0)
+    expect(panel(page, "취약한 코드와 고친 코드").locator("[data-new]").first).to_be_visible()
+    for a in panel(page, "원문").get_by_role("link").all():  # 밖으로 나가는 링크는 새 창, 이 창을 넘겨주지 않는다
+        assert a.get_attribute("target") == "_blank" and "noopener" in a.get_attribute("rel") and a.get_attribute("href").startswith("http")
+    page.locator(".hn-main").get_by_role("link", name="CVE-2021-44228", exact=True).first.click()
+    expect(panel(page, "발견").locator("tbody tr").first).to_contain_text("trivy CVE-2021-44228")  # 찾기 칸에 그 번호가 들어가 있다
+    page.get_by_label("찾기", exact=True).fill("")
+    page.get_by_label("공격 기록").select_option(label="실제 공격에 쓰인 취약점만")
+    expect(panel(page, "발견").locator("tbody tr").first).to_contain_text("실제 공격에 쓰임")
+    page.get_by_role("link", name="Log4Shell 해설 보기").first.click()
+    expect(page.get_by_role("heading", name="로그 한 줄이 서버를 조종한 Log4Shell")).to_be_visible()
+
+    nav(page, "취약점 지식센터")
+    page.get_by_role("link", name="내 프로젝트에서 발견한 것 보기").click()
+    expect(cards).to_have_count(1)
+    expect(rows.first).to_contain_text("내 프로젝트에")
+    page.goto(f"{site.url}/#/knowledge?cve=CVE-1999-0001")
+    expect(page.get_by_text("카드가 없다고 안전하다는 뜻은 아닙니다.")).to_be_visible()
+    assert page.problems == []
+
+
 SIZES = [(1440, 900), (1366, 768), (1920, 1080), (1024, 768), (390, 844)]
-VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts"]
+VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts",
+         "knowledge", "knowledge?card=log4shell", "knowledge?card=shai-hulud", "knowledge?cve=CVE-2020-1938", "knowledge?kind=all&y=2026&m=11"]
 
 
 def test_sizes_themes_and_keyboard(site, page):
@@ -499,12 +592,13 @@ def test_sizes_themes_and_keyboard(site, page):
         for w, h in SIZES:
             page.set_viewport_size({"width": w, "height": h})
             for v in VIEWS:
-                page.goto(f"{site.url}/#/{v}?p={pid}")
+                view, _, more = v.partition("?")
+                page.goto(f"{site.url}/#/{view}?p={pid}&{more}")
                 expect(page.locator(".hn-main .hn-h1")).to_be_visible()
                 expect(page.get_by_text("읽는 중")).to_have_count(0)
                 over = page.evaluate("Math.max(document.documentElement.scrollWidth - innerWidth, (m => m.scrollWidth - m.clientWidth)(document.querySelector('.hn-main')))")
                 assert over <= 0, f"{v} {w}px {theme}: 가로로 {over}px 넘침"
-                shot(page, f"{theme}-{w}-{v}")
+                shot(page, f"{theme}-{w}-{re.sub(r'[^\w-]+', '-', v)}")
     assert page.problems == []
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{site.url}/#/trust?p={pid}")
