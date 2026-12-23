@@ -353,7 +353,8 @@ def _declared(tier, run, inv, note, chosen):
             out.append({True: ("problem", f"{name}: 인터넷에서 접속할 수 있게 설정됨"), False: ("ok", f"{name}: 인터넷에 공개하지 않음")}.get(x["public_access"], ("unknown", f"{name}: 공개 여부가 변수라 알 수 없음")))
         elif x["kind"] == "dockerfile":
             facts["dockerfiles"].append(x)
-            out.append(("info", f"{x['file']}: " + (f"{x['user']} 사용자로 실행" if x["user"] not in (None, "?") else "실행 사용자가 변수라 알 수 없음" if x["user"] else "실행 사용자를 지정하지 않음(기반 이미지를 따름, 대개 root)")))
+            out.append(("unknown", f"{x['file']}: 실행 사용자를 읽지 못함(변수 등)") if x["user"] == "?" else
+                       ("info", f"{x['file']}: " + (f"{x['user']} 사용자로 실행" if x["user"] else "실행 사용자를 지정하지 않음(기반 이미지를 따름, 대개 root)")))
         if x.get("unknown"):
             out.append(("unknown", f"{name}: 변수나 다른 곳에 적힌 부분이 있어 공개 포트를 모두 알 수는 없음"))
     if mine and note:
@@ -453,7 +454,7 @@ def _version(box, c, sc):
     out = []
     if sc.image:
         # containerd 저장소를 쓰는 예전 Docker는 index 다이제스트를 종류 없이 준다. 값이 같으면 같은 이미지다
-        same = True if c["image_id"] in sc.image.values() else J.image_match(_image(c), sc.image) if _image(c) else None
+        same = True if not c["manifest"] and c["image_id"] in sc.image.values() else J.image_match(_image(c), sc.image) if _image(c) else None
         out.append({True: ("ok", f"{box}: 목표 이미지와 같은 이미지가 돌고 있음"), False: ("problem", f"{box}: 목표 이미지와 다른 이미지가 돌고 있음")}.get(same, ("unknown", f"{box}: 이미지 식별자의 종류가 달라 목표 이미지와 견줄 수 없음")))
     if sc.commit:
         out.append(("unknown", f"{box}: 이미지에 커밋 라벨이 없어 어느 소스인지 알 수 없음") if not c["revision"] else

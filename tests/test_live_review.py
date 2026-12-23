@@ -255,7 +255,9 @@ def test_condition_in_a_group_is_unknown(tmp_path):
 
 def test_dockerfile_instructions_only(tmp_path):
     for text, user in (("FROM a\nUSER\tapp\n", "app"), ("FROM a\nUSER app\nRUN x \\\nFROM t\n", "app"), ("FROM a\nUSER app\nRUN cat <<EOF >> f\nUSER root\nEOF\n", "app"),
-                       ("FROM a\nRUN echo $((1<<2)) && cat <<< x\nUSER app\n", "app"), ("FROM a\nRUN a \\\n# 설명\n b\nUSER app\n", "app")):
+                       ("FROM a\nRUN echo $((1<<2)) && cat <<< x\nUSER app\n", "app"), ("FROM a\nRUN a \\\n# 설명\n b\nUSER app\n", "app"),
+                       ("FROM a\nUSER app\nRUN cat <<'E-O.F' <<B\nE-O.F\nUSER root\nB\n", "app"), ("FROM a\nUSER app\nRUN echo \" <<EOF\"\nUSER root\nRUN x \nEOF\n", "root"),
+                       ("FROM a\nUSER app\nRUN cat <<EOF\nUSER root\n", "?")):
         (tmp_path / "Dockerfile").write_text(text)
         assert rules.declared(tmp_path)["items"][0]["user"] == user, text
 
@@ -288,6 +290,9 @@ def test_container_in_another_containers_network(web, tmp_path):
     peer = container("batch", nets=(), NetworkMode=f"container:{db['Id']}")
     raw = collect(tmp_path, [db, peer])[0]
     assert {c["name"]: c["networks"] for c in json.loads(raw)["containers"]} == {"db": ["back"], "batch": ["back"]}
+    front = container("web", nets=("host",), NetworkMode="host")
+    raw = collect(tmp_path, [front, container("side", nets=(), NetworkMode=f"container:{front['Id']}")])[0]
+    assert [c["host_network"] for c in json.loads(raw)["containers"]] == [True, True]
 
 
 def test_vanished_container_stays_visible_until_a_person_clears_it(web, tmp_path):
@@ -309,3 +314,5 @@ def test_index_digest_without_descriptor_is_the_same_image():
     for image, state in (({"config": "sha256:" + "1" * 64, "index": box["Image"]}, "ok"), ({"config": box["Image"]}, "ok"), ({"config": "sha256:" + "1" * 64}, "problem")):
         scope.image = image
         assert deploy._version("app", c, scope)[0][0] == state
+    c["manifest"], scope.image = "sha256:" + "2" * 64, {"index": box["Image"], "manifest": "sha256:" + "3" * 64}
+    assert deploy._version("app", c, scope)[0][0] == "problem"  # 묶음은 같아도 도는 것은 다른 플랫폼의 이미지다

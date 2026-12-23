@@ -257,15 +257,16 @@ def _tf_items(path, rel):
 
 
 def _dockerfile_items(path, rel):
-    user, stage, stages, end = None, None, {}, None
+    user, stage, stages, ends = None, None, {}, []
     text = re.sub(r"(?m)^[ \t]*#.*\n", "", path.read_text(errors="replace"))
     for line in re.sub(r"\\[ \t]*\r?\n", " ", text).splitlines():
-        if end:  # 여러 줄로 적은 스크립트(heredoc) 안
-            end = None if line.strip() == end else end
+        if ends:  # 여러 줄로 적은 스크립트(heredoc) 안
+            ends = ends[line.strip() == ends[0]:]
             continue
         word, rest = (line.split(None, 1) + ["", ""])[:2]
-        if word.upper() in ("RUN", "COPY", "ADD") and (m := re.search(r"(?:^|\s)\d*<<-?[\"']?(\w+)", rest)):
-            end = m[1]
+        if word.upper() in ("RUN", "COPY", "ADD"):
+            rest = re.sub(r"\"[^\"]*\"|'[^']*'", "", re.sub(r"(<<-?)([\"'])([\w.-]+)\2", r"\1\3", rest))  # 따옴표 안의 <<는 heredoc이 아니다
+            ends = re.findall(r"(?:^|\s)\d*<<-?([\w.-]+)", rest)
         if word.upper() == "FROM":  # 앞 단계를 이어 쓰면 그 단계의 사용자도 이어진다
             base, *more = [x.lower() for x in rest.split() if not x.startswith("--")] or [""]
             user, stage = stages.get(base), more[1] if more[:1] == ["as"] and len(more) > 1 else None
@@ -273,7 +274,7 @@ def _dockerfile_items(path, rel):
             user = rest.strip() if re.fullmatch(r"[\w.:-]{1,64}", rest.strip()) else "?"
         if stage:
             stages[stage] = user
-    yield {"kind": "dockerfile", "name": rel, "user": user}
+    yield {"kind": "dockerfile", "name": rel, "user": "?" if ends else user}  # 끝을 찾지 못했으면 어디까지가 지시문인지 알 수 없다
 
 
 def declared(root):

@@ -42,6 +42,7 @@ def container(c, every):
     cfg, host, net = c.get("Config") or {}, c.get("HostConfig") or {}, c.get("NetworkSettings") or {}
     joined = [x for x in every if "container:%s" % x.get("Id") == host.get("NetworkMode")]  # 다른 컨테이너의 네트워크를 같이 쓴다
     networks = ((joined[0].get("NetworkSettings") or {}) if joined else net).get("Networks") or {}
+    mode = ((joined[0].get("HostConfig") or {}) if joined else host).get("NetworkMode")
     published = set()
     for inner, binds in (net.get("Ports") or {}).items():
         for b in binds or []:
@@ -58,7 +59,7 @@ def container(c, every):
         "user": keep(cfg.get("User"), r"[\w.:-]{1,64}"),  # 없으면 이미지에 지정이 없는 것(대개 root)
         "privileged": bool(host.get("Privileged")),
         "cap_add": sorted(x for x in host.get("CapAdd") or [] if keep(x, r"[A-Z_]{2,40}")),
-        "host_network": host.get("NetworkMode") == "host",
+        "host_network": mode == "host",
         "docker_socket": "docker.sock" in mounts,
         "networks": sorted(x for x in networks if keep(x, r"[\w.-]{1,128}")),
         "published": sorted(x for x in published if keep(x, r"[0-9a-fA-F.:]{2,45}:\d{1,5}->\d{1,5}/(tcp|udp|sctp)")),
