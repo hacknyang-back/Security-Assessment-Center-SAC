@@ -7,6 +7,7 @@
 | 2A | 전후 비교, 판정, Trust Center, 그래프, 보고서 | 끝(v0.1.0) |
 | 2B | AI 검토(SARIF, MCP), 고급 그래프, 백업과 복원 화면 | 시작 전 |
 | 3A | 배포된 사이트, Docker 서버, 3티어 | 끝(v0.2.0). 실제 Docker와 인터넷 공개 사이트에서는 확인 전 |
+| 지식센터 | 취약점 지식센터(해설 카드 100개, 기본 카드 1,793개, 점검 결과와 잇기) | 끝(v0.3.0) |
 | 3B, 3C | AWS, Kubernetes, 네이버 클라우드 | 시작 전 |
 | 4 이후 | 고객 평가, 협업, 수업, 출시 | 시작 전 |
 
@@ -16,7 +17,8 @@
 
 1. [docs/TO_VERIFY.md](docs/TO_VERIFY.md)의 확인하지 못한 항목. 실제 Docker(이미지 A23, 서버 수집기)와 소유한 공개 사이트 한 곳, Windows 브라우저가 먼저입니다.
 2. 그래프를 새 창에서 바로 열 때의 첫 표시 시간. 목표 1초를 넘습니다([docs/VERIFICATION.md](docs/VERIFICATION.md)).
-3. Prism 자체의 라이선스 결정.
+3. Prism 자체의 라이선스 결정. 지식센터의 수정 코드 인용 가운데 GPL 프로젝트의 것이 있어 함께 살핍니다([prism/knowledge/SOURCES.md](prism/knowledge/SOURCES.md)).
+4. 지식센터 자료의 갱신과, 기본 카드의 한국어 요약을 사람이 읽어 보기.
 
 ## 개발을 이어서 하는 방법
 
