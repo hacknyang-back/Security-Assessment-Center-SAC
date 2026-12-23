@@ -1,0 +1,108 @@
+# HackNyang SAC Prism
+
+내 프로젝트의 소스, Git 이력, 컨테이너 이미지를 점검하고, 고친 결과가 실제 서버까지 갔는지 근거로 확인하는 도구입니다.
+내 컴퓨터(Ubuntu 24.04)에서만 돌고, AI 계정이나 다른 제품이 없어도 됩니다.
+
+- 노출된 비밀값, 의존성 취약점, Python 코드, Dockerfile·Compose·Terraform 설정을 찾습니다(Gitleaks, Trivy, Bandit, Prism 규칙).
+- 찾은 비밀값의 교체, 새 이미지, 서버 배포, 재검증 근거를 모아 C1~C6을 판정합니다. 마지막 결정은 사람이 합니다.
+- 확인하지 못한 것은 0건이나 통과가 아니라 "확인 못 함"으로 남깁니다.
+
+Prism이 하지 않는 것: 취약점을 실제로 뚫어 보기, 로그인 시도, 찾은 비밀번호나 키가 유효한지 시험하기, 점검 대상의 코드 실행이나 빌드, 서버 설정 자동 수정.
+
+## 설치
+
+필요한 것: Python 3.12(`python3.12-venv` 포함), Git, 디스크 여유 4GB 이상(점검기와 취약점 DB가 약 2.1GB). `sudo`는 쓰지 않습니다.
+
+[릴리스](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/latest)에서 `sac-prism-버전.tar.gz`와 `SHA256SUMS`를 같은 폴더에 받습니다. 화면이 빌드되어 있어 Node가 필요 없습니다.
+
+```bash
+sha256sum -c SHA256SUMS
+tar xzf sac-prism-*.tar.gz && cd sac-prism-*/
+python3.12 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements.lock
+.venv/bin/python -m prism setup --allow ~/projects --admin 내이름
+.venv/bin/python -m prism start
+```
+
+저장소를 직접 받았다면 `setup` 전에 화면을 빌드합니다(Node 24): `(cd web && npm ci --ignore-scripts && npm run build)`
+
+- `--allow`는 Prism이 읽어도 되는 상위 폴더입니다. 여러 번 적을 수 있습니다. 홈 전체, `.ssh`, `.aws` 같은 폴더는 받지 않습니다.
+- 비밀번호는 `setup`이 물어봅니다(10자 이상).
+- 주소는 http://127.0.0.1:18730 입니다. 이미 쓰는 포트면 `setup --port 번호`로 바꿉니다.
+- 처음 로그인한 뒤 **설정**에서 "점검기 내려받아 설치"와 "취약점 DB 받기"를 누릅니다. Prism이 인터넷을 쓰는 것은 이 두 버튼뿐입니다. 터미널에서는 `python -m prism tools install`과 `tools db`입니다.
+
+Prism이 VM에 있고 브라우저가 Windows에 있으면 Windows 터미널에서 아래를 실행한 채로 같은 주소를 엽니다. VS Code Remote SSH를 쓰면 "포트" 탭에서 18730을 전달해도 됩니다.
+
+```bash
+ssh -L 18730:127.0.0.1:18730 사용자@VM주소
+```
+
+## 실행과 종료
+
+```bash
+.venv/bin/python -m prism status     # 상태와 주소
+.venv/bin/python -m prism restart
+.venv/bin/python -m prism stop
+.venv/bin/python -m prism logs --lines 100
+```
+
+화면 없이 한 번만 점검하려면(저장하지 않음):
+
+```bash
+.venv/bin/python -m prism scan --source ~/projects/shop --image ~/projects/shop.tar
+```
+
+## 처음 쓰는 순서
+
+1. **프로젝트**를 만들고 **점검하기**에서 폴더(또는 zip, Git bundle)와 이미지 파일(`docker save 이미지 -o shop.tar`)을 고릅니다.
+2. **점검 결과**의 "먼저 할 일"부터 고칩니다. 비밀값은 이력을 지우는 것보다 값을 교체하는 것이 먼저입니다.
+3. **검토 범위**에서 목표 커밋, 이미지, 서버를 정합니다. 점검한 값에서 가져옵니다.
+4. **근거**에서 교체 기록을 남기고, 서버마다 `docker inspect 컨테이너 > app-a.json` 결과와 재검증 결과를 올립니다. inspect를 실행한 시각은 파일 저장 시각으로 채워지니, 다른 서버에서 복사해 온 파일이면 맞는지 확인하세요.
+5. **판정과 결정**에서 C1~C6을 보고 승인하거나 보류합니다. 나중에 배포가 달라지면 무엇을 다시 확인해야 하는지 알려 줍니다.
+
+연습하려면 이름이 `shop-demo`인 "수업용 예제" 프로젝트를 만들고 목표 커밋 `c2`, 이미지 `img2`, 서버 `app-a, app-b`로 범위를 정한 뒤 `tests/fixtures/lesson/01.json`부터 차례로 넣어 보세요.
+
+## 데이터 폴더와 백업
+
+모든 자료는 `~/.local/share/prism`에 있습니다(`PRISM_HOME`으로 바꿀 수 있음).
+
+| 경로 | 내용 | 백업 |
+|---|---|---|
+| `prism.db`(와 `-wal`, `-shm`) | 프로젝트, 발견, 근거, 판정, 결정 | 필요 |
+| `keys/` | 프로젝트별 비밀값 지문 키. 없으면 예전 발견과 새 점검의 값을 이어 볼 수 없습니다 | 필요 |
+| `imports/` | 반입한 파일의 원본(환경 변수와 라벨 값은 지움) | 필요 |
+| `config.json` | 허용 폴더와 포트 | 필요 |
+| `tools/`, `trivy-cache/` | 점검기와 취약점 DB(약 2.1GB). 다시 받을 수 있습니다 | 선택 |
+
+백업과 되돌리기는 **서비스를 멈춘 뒤** 폴더를 복사합니다.
+
+```bash
+.venv/bin/python -m prism stop
+(umask 077 && tar czf ~/prism-backup.tar.gz -C ~/.local/share --exclude=prism/tools --exclude=prism/trivy-cache prism)
+.venv/bin/python -m prism start
+```
+
+```bash
+# 되돌리기: 지금 폴더를 지우지 않고 옆으로 옮긴 다음 푼다
+.venv/bin/python -m prism stop
+before=~/.local/share/prism.before-$(date +%Y%m%d-%H%M%S)
+mv ~/.local/share/prism "$before"
+tar xzf ~/prism-backup.tar.gz -C ~/.local/share
+mv "$before"/{tools,trivy-cache} ~/.local/share/prism/
+.venv/bin/python -m prism start
+```
+
+백업에는 근거 원본과 지문 키가 들어 있으므로 다른 사람에게 보내지 마세요. 공유하려면 화면의 **보고서**를 내려받습니다.
+
+## 개발
+
+```bash
+.venv/bin/pip install --require-hashes -r requirements-dev.lock
+.venv/bin/playwright install chromium-headless-shell   # 브라우저 시험용
+.venv/bin/python -m pytest tests                       # 점검기가 설치되어 있어야 모두 실행됨
+.venv/bin/python -m tests.perf                         # 성능 측정
+```
+
+- 바뀐 점 [CHANGELOG.md](CHANGELOG.md), 확인하지 못한 것과 한계 [docs/TO_VERIFY.md](docs/TO_VERIFY.md)
+- 진행 상황 [STATUS.md](STATUS.md), 결정과 이유 [docs/DECISIONS.md](docs/DECISIONS.md), 자료 형식 [docs/CONTRACT.md](docs/CONTRACT.md)
+- 시험 결과와 한계 [docs/VERIFICATION.md](docs/VERIFICATION.md), 보안 경계 [SECURITY.md](SECURITY.md), 의존성 라이선스 [docs/LICENSES.md](docs/LICENSES.md)
