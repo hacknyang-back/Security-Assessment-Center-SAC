@@ -56,6 +56,7 @@ def create_approval(s, project, user, body):
 
 
 def revoke(s, project, user, approval_id):
+    db.lock(s)
     ap = s.get(db.SiteApproval, approval_id)
     if not ap or ap.project_id != project.id:
         raise Problem("승인 기록을 찾을 수 없음")
@@ -85,8 +86,8 @@ def start(s, project, user, rev, confirmed):
     run = db.SiteRun(uuid=str(uuidlib.uuid4()), project_id=project.id, approval_id=ap.id, policy_confirmed=confirmed is True, requested_by=user.username)
     s.add(run)
     svc.audit(s, project, user, "site.start", run=run.uuid, rev=ap.rev, policy_confirmed=confirmed is True)
+    svc.CANCEL[run.uuid] = threading.Event()  # 저장하기 전에 둔다. 저장한 바로 뒤에 승인을 취소해도 멈출 수 있다
     s.commit()
-    svc.CANCEL[run.uuid] = threading.Event()
     POOL.submit(_worker, run.uuid)
     return run
 
@@ -333,7 +334,7 @@ def _declared(tier, run, inv, note, chosen):
         return ([("unknown", note)] if run else []), facts, "" if run else note
     mine = [x for x in inv["items"] if chosen.get(f"declared:{x['key']}") == tier]
     gone = [k for k, t in chosen.items() if t == tier and k.startswith("declared:") and k not in {f"declared:{x['key']}" for x in inv["items"]}]
-    out = [("unknown", f"연결한 {k[9:]}이(가) 최근 점검에 없음") for k in gone]
+    out = [("unknown", f"연결한 선언이 최근 점검에 없음: {k[9:]}") for k in gone]
     for x in mine:
         name = x["name"]
         if x["kind"] == "compose":
@@ -403,7 +404,7 @@ def _server(tier, reports, chosen, sc):
             b = _bind(re.fullmatch(LISTEN, x).groups() for x in h.data["listening"])
             facts["public"] = (facts["public"] or set()) | b["public"]
             hit = b["public"] & DB_PORTS
-            out.append(("problem", f"{name}: DB 포트 {_ports(hit)}을(를) 모든 주소에서 듣고 있음") if hit else
+            out.append(("problem", f"{name}: 모든 주소에서 듣는 DB 포트 {_ports(hit)}") if hit else
                        ("ok" if tier == "db" else "info", f"{name}: " + ("DB 포트를 모든 주소에서 듣고 있지 않음" if tier == "db" else f"모든 주소에서 듣는 포트 {_ports(b['public']) or '없음'}")))
             if tier == "db" and b["inner"] & DB_PORTS:
                 out.append(("info", f"{name}: 내부 주소에서 듣는 DB 포트 {_ports(b['inner'] & DB_PORTS)}"))
@@ -474,19 +475,19 @@ def _differences(tier, decl, ext, srv):
     if decl["compose"] is not None and srv["box_public"] is not None and not srv.get("host_network"):
         extra = {p for p in srv["box_public"] if not covers(decl["compose"], p)}
         if extra and decl["sure"]:
-            out.append(("risk", f"Compose에는 없는 공개 포트 {_ports(extra)}이(가) 서버에서 열려 있습니다"))
+            out.append(("risk", f"Compose에는 없는 공개 포트 {_ports(extra)}번이 서버에서 열려 있습니다"))
         lost = [r for r in decl["compose"] if not any(r[0] <= p <= r[1] for p in srv["box_public"])]
         if lost:
-            out.append(("check", f"Compose에 적힌 공개 포트 {_ranges(lost)}이(가) 서버에서는 공개되어 있지 않습니다"))
+            out.append(("check", f"Compose에는 공개한다고 적혔지만 서버에서는 공개되어 있지 않은 포트: {_ranges(lost)}"))
     if decl["services"] and boxes:
         for k, text in (("privileged", "높은 권한(privileged)"), ("docker_socket", "Docker 소켓 연결")):
             if any(c[k] for c in boxes) and not any(x[k] for x in decl["services"]):
-                out.append(("risk", f"Compose에는 없는 {text}이(가) 서버에서 켜져 있습니다"))
+                out.append(("risk", f"Compose에는 없는 설정이 서버에서 켜져 있습니다: {text}"))
     if len(decl["services"]) == len(boxes) == 1 and decl["services"][0]["image"] and boxes[0]["image_ref"] and _name(decl["services"][0]["image"]) != _name(boxes[0]["image_ref"]):
         out.append(("check", f"Compose의 이미지 이름은 {decl['services'][0]['image']}, 서버는 {boxes[0]['image_ref']}입니다"))
     users = {x["user"] for x in (*decl["dockerfiles"], *decl["services"])} - {None}
     if users and not users & {"?", "root", "0", "0:0"} and (roots := [c["name"] for c in boxes if (c["user"] or "root").split(":")[0] in ("root", "0")]):
-        out.append(("risk", f"선언에는 {', '.join(sorted(users))} 사용자로 실행한다고 적혀 있지만 서버의 {', '.join(roots)}은(는) root로 실행 중입니다"))
+        out.append(("risk", f"선언에는 {', '.join(sorted(users))} 사용자로 실행한다고 적혀 있지만 서버에서는 root로 실행 중입니다: {', '.join(roots)}"))
     if srv.get("other_version"):
         out.insert(0, ("risk", "검토 범위의 목표와 다른 버전이 서버에서 돌고 있습니다"))
     return [{"level": lv, "text": t} for lv, t in sorted(out, key=lambda x: x[0] != "risk")]
@@ -520,7 +521,9 @@ def tiers(s, project):
                  "external": _cell(e_rows, e_note, run and run.finished_at, run and f"{run.report['url']} ({'내부망에서 봄' if run.report['network'] == 'private' else 'Prism을 실행한 곳에서 봄'})", "측정", "운영"),
                  "server": _cell(s_rows, s_note, s_at, ", ".join(sorted(used)), "도구 결과", "운영")}
         times |= {J.when(c["at"]) for c in cells.values() if c["at"]}
-        out.append({"key": key, "question": question, "columns": cells, "differences": _differences(key, d_facts, e_facts, s_facts)})
+        diff, seen = _differences(key, d_facts, e_facts, s_facts), sum(c["state"] not in ("unchecked", "unknown") for c in cells.values())
+        out.append({"key": key, "question": question, "columns": cells, "differences": diff, "note": "" if diff else
+                    "견줄 수 있는 내용 안에서는 다른 점을 찾지 못했습니다" if seen > 1 else "두 칸 이상을 채워야 서로 견줄 수 있습니다"})
     items = [{**x, "tier": chosen.get(x["key"])} for x in linkable(s, project, env, (inv or {}).get("items"), reports)]
     return {"environment": env, "tiers": out, "links": items, "saved": {"at": saved.created_at, "by": saved.created_by} if saved else None,
             "gap": bool(times) and max(times) - min(times) > timedelta(days=1), "private": bool(run and run.report["network"] == "private")}
