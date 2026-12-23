@@ -226,6 +226,13 @@ def test_root_group_and_isolated_neighbours(web, tmp_path, monkeypatch):
     assert not any("batch" in x for x in near) and any("web" in x for x in near)
 
 
+def test_source_without_declarations_says_why(web, tmp_path, monkeypatch):
+    P = project(web)
+    scan_with(web, P, monkeypatch, declared(tmp_path, "services: {}\n"))
+    c = tier(web, P, "web")["columns"]["declared"]
+    assert c["state"] == "unchecked" and "커밋한 파일만" in c["note"]
+
+
 def test_docker_without_permission_stays_unknown(web, tmp_path):
     P = project(web)
     put_host(web, P, collect(tmp_path, [], docker_fails=True)[0])

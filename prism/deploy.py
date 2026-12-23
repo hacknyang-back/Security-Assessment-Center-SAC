@@ -359,7 +359,8 @@ def _declared(tier, run, inv, note, chosen):
             out.append(("unknown", f"{name}: 변수나 다른 곳에 적힌 부분이 있어 공개 포트를 모두 알 수는 없음"))
     if mine and note:
         out.append(("unknown", note))
-    return out, facts, "" if out else "이 계층에 연결한 선언이 없습니다. 아래에서 정하세요"
+    return out, facts, "" if out else "이 계층에 연결한 선언이 없습니다. 아래에서 정하세요" if inv["items"] else \
+        "최근 점검한 소스에서 Compose, Terraform, Dockerfile을 찾지 못했습니다. Git 저장소는 커밋한 파일만 읽습니다"
 
 
 def _external(tier, run, tried, current, moved):
