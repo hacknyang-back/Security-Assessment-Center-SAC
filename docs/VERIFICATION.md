@@ -6,7 +6,7 @@ v0.1.0, 2026-12-23, Ubuntu 24.04.5, Python 3.12.3, Node 24.24.0, Gitleaks 8.30.1
 ## 다시 실행하는 방법
 
 ```bash
-.venv/bin/python -m pytest tests                       # 전체(브라우저 포함, 약 14분)
+.venv/bin/python -m pytest tests                       # 전체(브라우저 포함, 약 11~14분)
 .venv/bin/python tests/run_chain_product.py ~/.local/share/prism/tools/gitleaks-8.30.1/gitleaks
 .venv/bin/python tests/offline.py .venv/bin/python -m pytest tests/test_e2e.py tests/test_browser.py -k "shop or lesson"
 .venv/bin/python -m tests.perf                         # 성능(다른 작업이 없을 때)
@@ -17,11 +17,11 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 
 | 시험 | 결과 |
 |---|---|
-| `pytest tests` | 221개 모두 통과(13분 49초) |
+| `pytest tests` | 224개 모두 통과(10분 35초) |
 | `run_chain_product.py` | 24개 모두 PASS(3.3의 18개 상황, 망가뜨린 판정기 5개, 원문 비밀값 없음) |
-| 인터넷을 막은 실행(`offline.py`) | 3개 모두 통과(2분 11초) |
+| 인터넷을 막은 실행(`offline.py`) | 3개 모두 통과(2분 6초) |
 
-릴리스 전에 독립 검토를 두 번 받았습니다. 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤고, 그 시험은 `tests/test_review.py`와 `tests/test_release.py`에 있습니다.
+릴리스 전에 독립 검토를 두 번, 커밋 보안 검토를 두 번 받았습니다. 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤고, 그 시험은 `tests/test_review.py`와 `tests/test_release.py`에 있습니다.
 
 ## A01~A28
 
