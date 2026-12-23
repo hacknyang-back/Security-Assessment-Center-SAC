@@ -1,0 +1,46 @@
+/* SAC Prism 바탕과 글자: 잉크 네이비. 공통 디자인(HSF 1.0.0)의 파일은 고치지 않고 여기서 덮는다. 상태 색은 바꾸지 않는다. */
+:root, [data-theme="light"] {
+  --hn-bg-page: #edf1f7;
+  --hn-bg-side: #f3f6fa;
+  --hn-bg-bar: #f3f6fa;
+  --hn-bg-panel: #fcfdfe;
+  --hn-bg-head: #f1f5fa;
+  --hn-bg-surface: #ffffff;
+  --hn-bg-hover: #e9eff6;
+  --hn-bg-muted: #dfe6ef;
+  --hn-bg-active: #d6dfeb;
+  --hn-bg-select: #dcf1ee;
+  --hn-ink: #14213d;
+  --hn-ink-hover: #22335a;
+  --hn-on-ink: #ffffff;
+  --hn-text: #14213d;
+  --hn-text-2: #47546d;
+  --hn-text-3: #56627a;
+  --hn-text-nav: #2a3857;
+  --hn-line: #d3dce8;
+  --hn-line-strong: #b4c1d3;
+  --hn-line-soft: #e2e9f1;
+}
+[data-theme="dark"] {
+  --hn-bg-page: #0a1120;
+  --hn-bg-side: #0d1628;
+  --hn-bg-bar: #0d1628;
+  --hn-bg-panel: #111c31;
+  --hn-bg-head: #16233b;
+  --hn-bg-surface: #1a2944;
+  --hn-bg-hover: #1b2b47;
+  --hn-bg-muted: #22324f;
+  --hn-bg-active: #243654;
+  --hn-bg-select: #0f302f;
+  --hn-ink: #eaf1fb;
+  --hn-ink-hover: #cfdcee;
+  --hn-on-ink: #0a1120;
+  --hn-text: #eaf1fb;
+  --hn-text-2: #a9b8cf;
+  --hn-text-3: #97a7c0;
+  --hn-text-nav: #c6d3e6;
+  --hn-text-inv: #0a1120;
+  --hn-line: #24344f;
+  --hn-line-strong: #3a4e70;
+  --hn-line-soft: #1b2942;
+}

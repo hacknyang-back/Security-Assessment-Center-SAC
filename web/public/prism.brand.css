@@ -1,0 +1,15 @@
+/* SAC Prism 브랜드 색 다섯 자리(청록). 바탕과 글자색은 prism.theme.css */
+:root, [data-theme="light"] {
+  --hn-brand: #0f766e;
+  --hn-brand-strong: #115e59;
+  --hn-brand-soft: #dcf1ee;
+  --hn-brand-text: #0c5f58;
+  --hn-brand-ring: rgba(15, 118, 110, .4);
+}
+[data-theme="dark"] {
+  --hn-brand: #2dd4bf;
+  --hn-brand-strong: #5eead4;
+  --hn-brand-soft: #0f302f;
+  --hn-brand-text: #5eead4;
+  --hn-brand-ring: rgba(45, 212, 191, .45);
+}

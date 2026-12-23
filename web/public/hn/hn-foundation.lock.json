@@ -1,0 +1,23 @@
+{
+ "package": "hacknyang-shared-foundation",
+ "version": "1.0.0",
+ "commit": null,
+ "files": {
+  "dist/SHA256SUMS": "26f6e64e0490779184229ea580fed80fbd1b6d6ac5e29b25b05a3d276a679adf",
+  "dist/VERSION": "59854984853104df5c353e2f681a15fc7924742f9a2e468c29af248dce45ce03",
+  "dist/brands/_template.css": "0c89454910bee991a0a54e364ec75aa4fd82c2021cbac7d867d8cf385f609c9b",
+  "dist/hn-fonts.css": "0f1f68ffe858792ec56b0c16c71edde1dbf011621870fede8e94f4406e009a2b",
+  "dist/hn-foundation.css": "53cd720d0b79619580bb224dbbe2a7697c16cbf3fee5e4ab58fe13101ba28d3a",
+  "dist/hn-foundation.esm.js": "ac2aeb0e5e22a8bd36dade88801bf1925dcb39bc7d5d6dc8435915b598f7efb1",
+  "dist/hn-foundation.js": "ea584a8e6a6ab792ca71f7d3f8f8e30435357693cbcf238242c899e61911225f",
+  "dist/hn-tokens.css": "47ce513f0b1c7c20460b08757b62a8cb5b4e2614ff6f28e66c88446df9b4ad4a",
+  "dist/tokens.json": "22c7baa0105bf52652a9a56eda8de45d772d5fb9c012d1d3f6b0cbd977e93860",
+  "fonts/JetBrainsMono-Regular.woff2": "a9cb1cd82332b23a47e3a1239d25d13c86d16c4220695e34b243effa999f45f2",
+  "fonts/JetBrainsMono-SemiBold.woff2": "918edad542a1da608fd2ba8daebaff9ac802309103fe760eed465b8b4e47faf1",
+  "fonts/LICENSE.JetBrainsMono.txt": "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad",
+  "fonts/LICENSE.Pretendard.txt": "b04538c9abec39a3db75108cf0af0fd9c77032fe8aa2cf38345b4d250e98e38e",
+  "fonts/PretendardVariable.woff2": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4",
+  "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  "NOTICE": "2c112dd49f354b551980cc223b127d817fa936b69fcc3c7aa35b00c538d4cba8"
+ }
+}
