@@ -83,7 +83,7 @@ class Scope(Base):
 
 
 class Asset(Base):
-    """서버 등 자산. 이름으로만 구분하고 IP만으로 합치지 않는다. 계층(web·app·db)은 Phase 3 준비."""
+    """서버 등 자산. 이름으로만 구분하고 IP만으로 합치지 않는다. 계층(web·app·db)은 3티어 비교의 짐작에 쓴다."""
     __tablename__ = "assets"
     __table_args__ = (UniqueConstraint("project_id", "environment", "name"),)
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -223,6 +223,67 @@ class Decision(Base):
     at: Mapped[str] = mapped_column(String(32), default=utcnow)
     kind: Mapped[str] = mapped_column(String(16))  # approve | hold | comment
     comment: Mapped[str] = mapped_column(Text)
+
+
+class SiteApproval(Base):
+    """배포된 사이트를 확인해도 된다는 승인 기록. 고치지 않고 새 버전을 만든다. 소유 확인 값은 버전마다 새로 만든다."""
+    __tablename__ = "site_approvals"
+    __table_args__ = (UniqueConstraint("project_id", "rev"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    rev: Mapped[int] = mapped_column(Integer)
+    environment: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict] = mapped_column(JSON)  # 주소, 소유자, 승인한 사람, 기간, 항목, 한도, 연락처, 사업자(site.FIELDS)
+    token: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    created_by: Mapped[str] = mapped_column(String(64))
+    revoked_at: Mapped[str | None] = mapped_column(String(32))
+    revoked_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class SiteRun(Base):
+    """외부 확인 실행 하나. 시작 전 확인에서 멈춘 시도도 남긴다."""
+    __tablename__ = "site_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid: Mapped[str] = mapped_column(String(36), unique=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    approval_id: Mapped[int] = mapped_column(ForeignKey("site_approvals.id"))
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|ok|partial|refused|failed|aborted
+    policy_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    requested_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    finished_at: Mapped[str | None] = mapped_column(String(32))
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    report: Mapped[dict | None] = mapped_column(JSON)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class HostReport(Base):
+    """소유자가 서버에서 수집기로 모아 올린 자료. 정해진 칸만 저장하고 원본 파일은 남기지 않는다."""
+    __tablename__ = "host_reports"
+    __table_args__ = (UniqueConstraint("project_id", "environment", "server", "sha256"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    environment: Mapped[str] = mapped_column(String(64))
+    server: Mapped[str] = mapped_column(String(120))
+    at: Mapped[str] = mapped_column(String(40))
+    imported_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    by: Mapped[str] = mapped_column(String(64))
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict] = mapped_column(JSON)
+    withdrawn_at: Mapped[str | None] = mapped_column(String(32))
+    withdrawn_note: Mapped[str | None] = mapped_column(Text)
+
+
+class TierMap(Base):
+    """사람이 정한 연결: 선언, 서버, 컨테이너가 어느 계층(web·app·db)인가. 저장할 때마다 새 행이다."""
+    __tablename__ = "tier_maps"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    environment: Mapped[str] = mapped_column(String(64))
+    links: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    created_by: Mapped[str] = mapped_column(String(64))
 
 
 class Audit(Base):

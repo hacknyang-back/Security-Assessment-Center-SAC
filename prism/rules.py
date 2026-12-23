@@ -158,6 +158,99 @@ def run(root):
     return found, errors
 
 
+MAX_ITEMS = 500
+
+
+def _published(spec):
+    """Compose ports 한 줄이 서버에 여는 TCP 포트. 반환: (이 컴퓨터에서만 닿는가, [처음, 끝]). 포트를 알 수 없으면 (…, None), TCP가 아니면 None."""
+    if isinstance(spec, dict):
+        ip, port, proto = str(spec.get("host_ip") or ""), spec.get("published"), str(spec.get("protocol") or "tcp")
+        port = "" if port is None else str(port)
+    else:
+        text, _, proto = str(spec).partition("/")
+        ip, rest = re.fullmatch(r"(?:(\[[^\]]*\]|[^:]*):(?=[^:]*:))?(.*)", text, re.S).groups() if "$" not in text else ("", "")
+        port = rest.rpartition(":")[0]
+    if (proto or "tcp") != "tcp":
+        return None
+    local = (ip or "").startswith(("127.", "[::1]", "::1", "localhost"))
+    m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", port)
+    return local, [int(m[1]), int(m[2] or m[1])] if m else None
+
+
+def _compose_items(path, rel):
+    doc = _load_yaml(path.read_text(errors="replace"))
+    for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
+        if not isinstance(svc, dict):
+            continue
+        ports = [x for x in map(_published, svc.get("ports") or []) if x]
+        image, user = str(svc.get("image") or ""), str(svc.get("user") or "")
+        yield {"kind": "compose", "name": str(name), "public": [r for local, r in ports if r and not local], "local": [r for local, r in ports if r and local],
+               "unknown": any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
+               "user": user if re.fullmatch(r"[\w.:-]{1,64}", user) else None, "privileged": svc.get("privileged") is True,
+               "host_network": svc.get("network_mode") == "host", "docker_socket": "docker.sock" in str(svc.get("volumes") or "")}
+
+
+def _tf_items(path, rel):
+    doc = hcl2.loads(path.read_text(errors="replace"))
+    for block in doc.get("resource", []):
+        for kind, body in block.items():
+            kind = _s(kind)
+            for name, conf in body.items():
+                item = {"name": f"{kind}.{_s(name)}"}
+                if kind in ("aws_db_instance", "aws_rds_cluster_instance"):
+                    v = _u(conf.get("publicly_accessible", False))  # 적지 않으면 공개하지 않는 것이 기본값이다
+                    yield item | {"kind": "rds", "public_access": v if isinstance(v, bool) else None}
+                rules = (conf.get("ingress") or []) if kind == "aws_security_group" else [conf] if kind == "aws_vpc_security_group_ingress_rule" or \
+                    kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress" else None
+                if rules is None:
+                    continue
+                world, unknown = [], False
+                for r in rules:
+                    if not isinstance(r, dict):  # dynamic 블록 등은 펼치지 못한다
+                        unknown = True
+                        continue
+                    cidrs = str([r.get(k) for k in ("cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6")])
+                    try:
+                        lo, hi = int(_u(r.get("from_port", 0))), int(_u(r.get("to_port", 0)))
+                    except (TypeError, ValueError):
+                        lo = hi = None
+                    if any(w in cidrs for w in WORLD):
+                        everything = _s(r.get("protocol", r.get("ip_protocol", ""))) == "-1"
+                        unknown |= lo is None and not everything
+                        world += [[0, 65535]] if everything else [[lo, hi]] if lo is not None else []
+                    elif "${" in cidrs:
+                        unknown = True
+                yield item | {"kind": "sg", "public": world, "unknown": unknown or "dynamic" in conf}
+
+
+def _dockerfile_items(path, rel):
+    user = None
+    for line in path.read_text(errors="replace").splitlines():
+        word, _, rest = line.strip().partition(" ")
+        if word.upper() == "FROM":
+            user = None
+        elif word.upper() == "USER":
+            user = rest.strip() if re.fullmatch(r"[\w.:-]{1,64}", rest.strip()) else "?"
+    yield {"kind": "dockerfile", "name": rel, "user": user}
+
+
+def declared(root):
+    """선언된 것의 목록: 어떤 서비스가 어느 포트를 여는가. 발견이 아니라 배포한 뒤의 비교에 쓴다. 환경 변수 등의 값은 읽지 않는다."""
+    root, out = Path(root), []
+    for p in sorted(root.rglob("*")):
+        n, rel = p.name, p.relative_to(root).as_posix()
+        fn = _compose_items if n.startswith(("docker-compose", "compose")) and n.endswith((".yml", ".yaml")) else _tf_items if n.endswith(".tf") else \
+            _dockerfile_items if n == "Dockerfile" or n.startswith("Dockerfile.") or n.endswith(".Dockerfile") else None
+        if not fn or not p.is_file() or p.stat().st_size > MAX_BYTES:
+            continue
+        try:
+            for x in fn(p, rel):
+                out.append({"key": f"{rel}#{x['name']}"[:300], "file": rel[:200], **x, "name": x["name"][:120]})
+        except Exception:  # 읽지 못한 파일은 run()이 '확인 못 함'으로 적는다
+            continue
+    return {"items": out[:MAX_ITEMS], "cut": len(out) > MAX_ITEMS}
+
+
 def routes(root):
     """도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
     out = []
@@ -197,4 +290,4 @@ def routes(root):
 if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세스에서 읽는다. 큰 입력이 서버의 메모리와 시간을 쓰지 못하게 한다
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     found_, errors_ = run(sys.argv[1])
-    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1])}, sys.stdout)
+    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1])}, sys.stdout)

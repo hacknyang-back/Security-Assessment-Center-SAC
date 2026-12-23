@@ -271,7 +271,7 @@ class Scan:
         self.empty = self.ws / "empty"
         self.empty.mkdir()
         self.env = tools.clean_env(self.ws)
-        self.areas, self.findings, self.review, self.secrets, self.critical = {}, [], [], {}, set()
+        self.areas, self.findings, self.review, self.secrets, self.critical, self.declared = {}, [], [], {}, set(), None
         self.raw = set()  # 찾은 원문. 다른 점검기의 설명에 섞인 것을 지우는 데만 쓰고 저장하지 않는다
         self.input = {}
 
@@ -668,7 +668,7 @@ class Scan:
             self.area("rules", r.status if r.status != "ok" else "failed", f"Prism 규칙 {r.note or '실행 실패'}", tool="prism-rules", version=rules.VERSION)
             return
         out = json.loads(r.out)
-        found, errors, self.review = out["found"], out["errors"], out["review"]
+        found, errors, self.review, self.declared = out["found"], out["errors"], out["review"], out["declared"]
         for x in found:
             f = {"tool": "prism", "rule": x["rule"], "area": "rules", "category": x["category"], "severity": x["severity"],
                  "severity_raw": None, "target": "declaration", "grade": "measured", "file": x["file"], "line": None,
@@ -699,7 +699,7 @@ class Scan:
         def clean(x):
             return pat.sub("***", x) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
                 {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
-        self.findings, self.review, self.input, self.areas = map(clean, (self.findings, self.review, self.input, self.areas))
+        self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
 
     # ---- 전체
     def guard(self, area, fn, *args):
@@ -757,7 +757,7 @@ class Scan:
         status = "aborted" if self.cancel.is_set() else "ok" if states <= {"ok", "not_applicable", "not_checked"} else "partial"
         return {"format": "prism.scan/1", "started_at": started, "finished_at": now(), "status": status,
                 "input": self.input, "areas": self.areas, "findings": self.findings, "secrets": self.secrets,
-                "critical": sorted(self.critical), "review": self.review, "rules_version": rules.VERSION}
+                "critical": sorted(self.critical), "review": self.review, "declared": self.declared, "rules_version": rules.VERSION}
 
 
 def observations(report, run_id, project=None):

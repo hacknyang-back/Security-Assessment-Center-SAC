@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, auth, config, db, findings as F, importer, judge as J, service as svc, tools, views
+from . import __version__, auth, collect_host, config, db, deploy, findings as F, importer, judge as J, service as svc, tools, views
 
 STATIC = Path(__file__).parent / "static"
 
@@ -118,7 +118,7 @@ def change_password(body: Password, request: Request, s=Db, user=User):
 @app.get("/api/system")
 def system(user=User):
     cfg = config.load()
-    out = {"version": __version__, "tools": svc.tool_summary(), "allowed_roots": cfg["allowed_roots"], "offline": "점검 중에는 네트워크를 쓰지 않습니다",
+    out = {"version": __version__, "tools": svc.tool_summary(), "allowed_roots": cfg["allowed_roots"], "offline": "소스와 이미지를 점검할 때는 네트워크를 쓰지 않습니다",
            "install_need_mb": sum(t["size_mb"] for t in tools.TOOLS.values()) + tools.DB_MB}
     out["labels"] = {"areas": F.AREAS, "scan": F.STATUS, "checks": F.CHECK, "states": F.CHECK_STATE, "finding": F.STATE, "kinds": F.KIND, "trust": views.TRUST}
     if user.is_admin:
@@ -217,6 +217,7 @@ def archive(pid: str, s=Db, user=User):
     if role != "owner":
         raise HTTPException(403, "읽기 전용 사용자는 바꿀 수 없습니다")
     p.archived_at = None if p.archived_at else svc.now()
+    deploy.stop_runs(s, p)
     svc.audit(s, p, user, "project.archive", archived=bool(p.archived_at))
     s.commit()
     return project_json(s, p, role)
@@ -701,6 +702,120 @@ def save_asset(pid: str, body: NewAsset, s=Db, user=User):
     svc.save_asset(s, p, user, body.name, body.environment, body.tier, body.address)
     s.commit()
     return {"ok": True}
+
+
+# ---------------- 배포된 3티어: 승인과 외부 확인, 서버 자료, 비교
+class NewApproval(BaseModel):
+    """빠진 칸은 어느 칸인지 서버가 한국어로 알린다. 그래서 여기서는 모두 비울 수 있다."""
+    model_config = {"extra": "forbid", "strict": True}
+    url: str | None = Field(None, max_length=300)
+    owner: str | None = Field(None, max_length=300)
+    approved_by: str | None = Field(None, max_length=300)
+    contact: str | None = Field(None, max_length=300)
+    valid_from: str | None = Field(None, max_length=40)
+    valid_until: str | None = Field(None, max_length=40)
+    checks: list[str] | None = Field(None, max_length=20)
+    max_requests: int | None = None
+    provider: str | None = Field(None, max_length=20)
+    provider_service: str | None = Field(None, max_length=100)
+    provider_record: str | None = Field(None, max_length=300)
+    private_ip: str | None = Field(None, max_length=45)
+    proof: str | None = Field(None, max_length=10)
+    app_port: int | None = None
+    note: str | None = Field(None, max_length=300)
+
+
+class StartSite(BaseModel):
+    model_config = {"strict": True}
+    approval: int | None = None
+    policy_confirmed: bool = False
+
+
+@app.get("/api/projects/{pid}/site")
+def site_state(pid: str, s=Db, user=User):
+    p, role = auth.project_access(s, user, pid)
+    current = deploy.latest_approval(s, p)
+    aps = s.scalars(select(db.SiteApproval).where(db.SiteApproval.project_id == p.id).order_by(db.SiteApproval.rev.desc()).limit(50)).all()
+    runs = s.execute(select(db.SiteRun, db.SiteApproval.rev).join(db.SiteApproval).where(db.SiteRun.project_id == p.id).order_by(db.SiteRun.id.desc()).limit(20)).all()
+    return {**deploy.CATALOG, "approvals": [deploy.approval_view(a, current, role == "owner") for a in aps], "runs": [deploy.run_view(r, rev) for r, rev in runs]}
+
+
+@app.post("/api/projects/{pid}/site/approvals")
+def new_approval(pid: str, body: NewApproval = NewApproval(), s=Db, user=User):
+    p = proj(s, user, pid, write=True)
+    ap = deploy.create_approval(s, p, user, body.model_dump())
+    s.commit()
+    return {"rev": ap.rev}
+
+
+@app.post("/api/projects/{pid}/site/approvals/{oid}/revoke")
+def revoke_approval(pid: str, oid: int, s=Db, user=User):
+    deploy.revoke(s, proj(s, user, pid, write=True), user, oid)
+    s.commit()
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/site/runs")
+def start_site(pid: str, body: StartSite = StartSite(), s=Db, user=User):
+    return {"id": deploy.start(s, proj(s, user, pid, write=True), user, body.approval, body.policy_confirmed).uuid}
+
+
+@app.post("/api/projects/{pid}/site/runs/{rid}/cancel")
+def cancel_site(pid: str, rid: str, s=Db, user=User):
+    p = proj(s, user, pid, write=True)
+    run = s.scalar(select(db.SiteRun).where(db.SiteRun.uuid == rid, db.SiteRun.project_id == p.id))
+    if not run:
+        raise HTTPException(404, "외부 확인을 찾을 수 없습니다")
+    return {"cancelled": svc.cancel_scan(run)}
+
+
+@app.get("/api/collector")
+def collector(user=User):
+    """서버에서 소유자가 직접 실행할 수집기. Prism은 서버에 접속하지 않는다."""
+    return FileResponse(collect_host.__file__, media_type="text/x-python", filename="collect_host.py")
+
+
+@app.get("/api/projects/{pid}/hosts")
+def hosts(pid: str, s=Db, user=User):
+    p = proj(s, user, pid)
+    return [deploy.host_view(h) for h in s.scalars(select(db.HostReport).where(db.HostReport.project_id == p.id).order_by(db.HostReport.id.desc()).limit(50))]
+
+
+@app.post("/api/projects/{pid}/hosts")
+def add_host(pid: str, s=Db, user=User, file: UploadFile | None = File(None), server: str = Form(""), save: bool = Form(False)):
+    p = proj(s, user, pid, write=True)
+    if not file:
+        raise HTTPException(400, "수집기가 만든 JSON 파일을 고르세요")
+    raw = file.file.read((5 << 20) + 1)
+    if len(raw) > 5 << 20:
+        raise HTTPException(400, "5MB 이하의 파일만 받습니다")
+    out = deploy.add_host(s, p, user, server, raw, save)
+    s.commit()
+    return out
+
+
+@app.post("/api/projects/{pid}/hosts/{oid}/withdraw")
+def withdraw_host(pid: str, oid: int, body: Reason, s=Db, user=User):
+    deploy.withdraw_host(s, proj(s, user, pid, write=True), user, oid, body.reason)
+    s.commit()
+    return {"ok": True}
+
+
+class TierLinks(BaseModel):
+    links: dict[str, str] = Field(default_factory=dict)
+
+
+@app.get("/api/projects/{pid}/tiers")
+def tiers(pid: str, s=Db, user=User):
+    return deploy.tiers(s, proj(s, user, pid))
+
+
+@app.post("/api/projects/{pid}/tiers")
+def save_tiers(pid: str, body: TierLinks = TierLinks(), s=Db, user=User):
+    p = proj(s, user, pid, write=True)
+    deploy.save_links(s, p, user, body.links)
+    s.commit()
+    return deploy.tiers(s, p)
 
 
 @app.get("/api/projects/{pid}/audit")

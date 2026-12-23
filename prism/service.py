@@ -255,8 +255,9 @@ def recover():
     """서버가 점검이나 반입 중에 멈췄다면: 끝나지 않은 점검을 중단으로 표시하고 남은 임시 파일을 지운다."""
     s = db.SessionLocal()
     try:
-        for run in s.scalars(select(db.ScanRun).where(db.ScanRun.status.in_(("queued", "running")))):
-            run.status, run.error, run.finished_at = "aborted", "서버가 다시 시작되어 중단됨: 다시 점검하세요", now()
+        for kind in (db.ScanRun, db.SiteRun):
+            for run in s.scalars(select(kind).where(kind.status.in_(("queued", "running")))):
+                run.status, run.error, run.finished_at = "aborted", "서버가 다시 시작되어 중단됨: 다시 점검하세요", now()
         s.commit()
         done = set(s.scalars(select(db.Import.raw_path)))
     finally:
