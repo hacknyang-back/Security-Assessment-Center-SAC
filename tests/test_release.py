@@ -365,3 +365,41 @@ def test_outdated_ready_judgment_cannot_be_approved(web, monkeypatch):
     bring(web, P, "i.json", raw(inspect("bb", OLD)), instance="app-b")
     assert "바뀌" in web("POST", f"{P}/judgments/{jid}/decisions", 400, json={"kind": "approve", "comment": "x"})["detail"]
     web("POST", f"{P}/judgments/{jid}/decisions", json={"kind": "comment", "comment": "x"})
+
+
+# ---- 커밋 보안 검토에서 나온 것
+def test_git_folder_that_is_a_link_is_not_followed(tmp_path):
+    other = leaky(tmp_path / "other", "x")
+    (tmp_path / "r").mkdir()
+    (tmp_path / "r/a.py").write_text("x = 1\n")
+    (tmp_path / "r/.git").symlink_to(other / ".git")
+    r = Scan(KEY).run_all(("folder", str(tmp_path / "r")), None)
+    assert not r["secrets"].get("history") and r["areas"]["history"]["status"] != "ok" and r["input"].get("commit") is None
+
+
+def test_image_file_cannot_exhaust_memory(tmp_path):
+    from .test_review import layer_tar
+    subprocess.run(["gzip", "-k", str(make_image(tmp_path / "ok.tar", [{"a": b"a"}]) and tmp_path / "ok.tar")], check=True)
+    r = Scan(KEY).run_all(None, tmp_path / "ok.tar.gz")  # 바깥 파일의 압축은 풀지 않는다
+    assert r["areas"]["image"]["status"] == "failed" and "docker save" in r["areas"]["image"]["reason"]
+    with tarfile.open(tmp_path / "ok.tar") as t:
+        files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
+    cfg = json.loads(files["manifest.json"])[0]["Config"]
+    (tmp_path / "big.tar").write_bytes(layer_tar((files | {cfg: b" " * (20 << 20)}).items()))
+    r = Scan(KEY).run_all(None, tmp_path / "big.tar")
+    assert r["areas"]["image"]["status"] == "failed" and "너무 큼" in r["areas"]["image"]["reason"]
+
+
+def test_ignore_comments_in_config_files_do_not_hide_findings(tmp_path):
+    files = {"Dockerfile": "FROM alpine:3.20\n{0}RUN echo hi\n",
+             "main.tf": '{0}resource "aws_db_instance" "d" {{\n  engine = "mysql"\n  publicly_accessible = true\n  storage_encrypted = false\n}}\n',
+             "pod.yaml": "{0}apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n    - name: c\n      image: nginx:1\n      securityContext:\n        privileged: true\n"}
+    found = []
+    for note in ("", "# trivy:ignore:*\n#tfsec:ignore:*\n"):
+        d = tmp_path / f"r{len(found)}"
+        d.mkdir()
+        for n, text in files.items():
+            (d / n).write_text(text.format(note))
+        r = Scan(KEY).run_all(("folder", str(d)), None)
+        found.append({(f["rule"], f["file"]) for f in r["findings"] if f["area"] == "config"})
+    assert {f for _, f in found[0]} == set(files) and found[1] == found[0]

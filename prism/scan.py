@@ -24,6 +24,7 @@ EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt"
                 ".mypy_cache", ".pytest_cache", ".gradle", ".cache"}
 IGNORED_CONFIG = {".bandit"}  # 대상이 넣은 점검 설정. 따르지 않고 지운다
 MAX_FILES, MAX_TOTAL, MAX_FILE = 100_000, 2 << 30, 50 << 20
+MAX_META = 10 << 20
 MAX_UPLOAD_RATIO = 200
 CRITICAL = ("aws", "gcp", "google", "azure", "private-key", "github", "gitlab", "slack", "stripe", "openai",
             "anthropic", "twilio", "sendgrid", "npm", "pypi", "heroku", "digitalocean", "hashicorp", "jwt")
@@ -53,6 +54,9 @@ def now():
 
 def tag(key, value):
     return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()[:16]
+
+
+IGNORE_NOTE = re.compile(rb"(?i)(?:trivy|tfsec)\s*:\s*ignore")
 
 
 def mark(f):
@@ -102,6 +106,8 @@ def bad_name(name):
 
 def outside_git(git):
     """.git이 폴더 밖을 읽게 하는가: 다른 저장소의 객체(alternates, commondir)나 링크. 훅은 읽지 않으므로 보지 않는다."""
+    if os.path.islink(git):
+        return "링크 .git"
     for name in ("commondir", "objects/info/alternates"):
         if os.path.lexists(git / name):
             return name
@@ -453,28 +459,34 @@ class Scan:
         root.mkdir(parents=True)
         files = skipped = total = 0
         try:
-            t = tarfile.open(path)
+            t = tarfile.open(path, mode="r:")  # 바깥 파일이 압축되어 있으면 풀지 않는다(작은 파일이 몇 GB로 풀릴 수 있다)
         except (tarfile.TarError, OSError) as e:
-            raise Stop("docker save 형식의 tar가 아님") from e
+            raise Stop("압축하지 않은 docker save tar가 아님") from e
+
+        def meta(name):
+            """이미지 설명 파일. 층과 달리 통째로 읽으므로 크기를 먼저 본다."""
+            if t.getmember(name).size > MAX_META:
+                raise Stop(f"이미지 설명 파일이 너무 큼: {name[:80]}")
+            return t.extractfile(name).read()
         with t:
             names = set(t.getnames())
             if "manifest.json" not in names:
                 raise Stop("docker save 형식이 아님(manifest.json 없음)")
-            saved = json.load(t.extractfile("manifest.json"))
+            saved = json.loads(meta("manifest.json"))
             if len(saved) != 1:
                 raise Stop(f"이미지가 {len(saved)}개 들어 있음. 점검할 이미지 하나만 docker save로 저장하세요")
             m = saved[0]
-            raw = t.extractfile(m["Config"]).read()
+            raw = meta(m["Config"])
             cfg = json.loads(raw)
             ids = {"config": "sha256:" + hashlib.sha256(raw).hexdigest()}
             if "index.json" in names:
                 def blob(digest):
                     b = "blobs/" + digest.replace(":", "/")
-                    return json.load(t.extractfile(b)) if b in names else {}
+                    return json.loads(meta(b)) if b in names else {}
 
                 # 실제로 점검한 이미지(config)로 이어지는 index와 manifest만 이 이미지의 식별자로 남긴다
                 tops, mans = [], []
-                for top in [x["digest"] for x in json.load(t.extractfile("index.json"))["manifests"]]:
+                for top in [x["digest"] for x in json.loads(meta("index.json"))["manifests"]]:
                     listed = blob(top).get("manifests")
                     mine = [d for d in ([top] if listed is None else [x["digest"] for x in listed])
                             if (blob(d).get("config") or {}).get("digest") == ids["config"]]
@@ -564,6 +576,10 @@ class Scan:
                 self.findings.append(f)
 
     def scan_deps_config(self, tree):
+        for _, p in tree.walk():  # 대상이 주석으로 결과를 숨기지 못하게 사본의 표시만 바꾼다. 길이와 행은 그대로다
+            data = p.read_bytes()
+            if IGNORE_NOTE.search(data):
+                p.write_bytes(IGNORE_NOTE.sub(lambda m: m[0][:-1] + b"_", data))
         doc, info = self.trivy("deps", ["fs", str(tree.root)], ["vuln", "misconfig"])
         db = info.get("db", {})
         if doc is False:
