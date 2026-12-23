@@ -254,7 +254,7 @@ def links(s, project, env):
     return s.scalar(select(db.TierMap).where(db.TierMap.project_id == project.id, db.TierMap.environment == env).order_by(db.TierMap.id.desc()))
 
 
-def linkable(s, project, env, items, reports):
+def linkable(s, project, env, items, reports, chosen=()):
     """계층을 정할 수 있는 것: 선언 항목, 서버, 컨테이너. guess는 이름으로 짐작한 값이며 저장하기 전에는 비교에 쓰지 않는다."""
     tier = {a.name: a.tier for a in s.scalars(select(db.Asset).where(db.Asset.project_id == project.id, db.Asset.environment == env, db.Asset.name.in_(list(reports))))}
     out = [{"key": f"declared:{x['key']}", "label": x["name"], "source": x["file"], "kind": x["kind"], "guess": guess(f"{x['name']} {x.get('image') or ''}") or guess(x.get("group") or "")} for x in items or []]
@@ -262,7 +262,8 @@ def linkable(s, project, env, items, reports):
         boxes = h.data["containers"] or []
         out += [{"key": f"server:{name}/{c['name']}", "label": c["name"], "source": name, "kind": "container", "guess": guess(f"{c['name']} {c['image_ref'] or ''}")} for c in boxes]
         out.append({"key": f"server:{name}", "label": f"{name} 서버 전체", "source": name, "kind": "server", "guess": tier.get(name) or ("other" if boxes else guess(name))})
-    return out
+    known = {x["key"] for x in out}  # 연결해 둔 것이 사라지면 사람이 풀 때까지 보인다
+    return out + [{"key": k, "label": k.partition(":")[2], "source": "최근 자료에 없음", "kind": "gone", "guess": None} for k in chosen if k not in known]
 
 
 def save_links(s, project, user, chosen):
@@ -320,7 +321,7 @@ def _exposure(tier, name, public, udp, some=(), local=(), what="공개한 TCP �
 
 
 def _caps(x):
-    return x["caps"] if "caps" in x else sorted(rules.RISKY_CAPS & {c.removeprefix("CAP_") for c in x["cap_add"]})
+    return x["caps"] if "caps" in x else rules.risky_caps(x["cap_add"])
 
 
 def _rights(name, x):
@@ -370,8 +371,9 @@ def _external(tier, run, tried, current, moved):
     for x in rep["results"]:
         if x["id"].startswith("port:") and x["tier"] == tier and x["state"] != "unknown":
             facts[int(x["id"][5:])] = x["state"] == "problem"
-    if tier == "web" and rep["answered"]:
+    if tier == "web" and rep.get("answered"):
         facts[site.site_port(site.urlsplit(rep["url"]))] = True
+    note = "이 주소에 연결한 결과입니다. CDN이나 로드밸런서를 거치면 원래 서버의 포트가 아닙니다" if tier != "web" and out else ""
     skipped = [site.CHECKS[c] for c in checks if c not in {x["check"] for x in rep["results"]}]
     if out and run.approval_id != current.id:
         out.append(("unknown", "승인 범위가 바뀐 뒤로는 확인하지 않음"))
@@ -379,7 +381,7 @@ def _external(tier, run, tried, current, moved):
         out.append(("unknown", "승인을 취소한 뒤로는 확인하지 않음"))
     if out and tried and tried.id != run.id:
         out.append(("unknown", "이 뒤의 시도는 결과를 얻지 못함: " + (tried.error or next((g["detail"] for g in ((tried.report or {}).get("gates") or {}).values() if g["state"] == "fail"), "끝나지 않음"))))
-    return out, facts, ("승인 항목에 없어 확인하지 않음: " + ", ".join(skipped)) if skipped else ""
+    return out, facts, ("승인 항목에 없어 확인하지 않음: " + ", ".join(skipped)) if skipped else note
 
 
 def _image(c):
@@ -450,7 +452,8 @@ def _version(box, c, sc):
         return [("unknown", f"{box}: 목표 이미지를 정한 검토 범위가 없어 고친 버전인지 알 수 없음")]
     out = []
     if sc.image:
-        same = J.image_match(_image(c), sc.image) if _image(c) else None
+        # containerd 저장소를 쓰는 예전 Docker는 index 다이제스트를 종류 없이 준다. 값이 같으면 같은 이미지다
+        same = True if c["image_id"] in sc.image.values() else J.image_match(_image(c), sc.image) if _image(c) else None
         out.append({True: ("ok", f"{box}: 목표 이미지와 같은 이미지가 돌고 있음"), False: ("problem", f"{box}: 목표 이미지와 다른 이미지가 돌고 있음")}.get(same, ("unknown", f"{box}: 이미지 식별자의 종류가 달라 목표 이미지와 견줄 수 없음")))
     if sc.commit:
         out.append(("unknown", f"{box}: 이미지에 커밋 라벨이 없어 어느 소스인지 알 수 없음") if not c["revision"] else
@@ -485,7 +488,7 @@ def _differences(tier, decl, ext, srv):
             if some := [n for n, r, sm, _ in layers if covers(sm, port) and not covers(r, port)]:
                 out.append(("check", f"선언({', '.join(some)})에는 {port} 포트를 일부 주소에만 여는데 Prism을 실행한 곳에서 연결됩니다. 허용한 주소인지 확인하세요"))
             if closed := [n for n, r, sm, sure in layers if sure and not covers(r, port) and not covers(sm, port)]:
-                out.append(("check" if tier == "web" else "risk", f"선언({', '.join(closed)})에는 {port} 포트를 열지 않는데 외부에서 연결됩니다. 선언과 다르게 떠 있거나 다른 프로그램이 열고 있습니다"))
+                out.append(("check" if tier == "web" else "risk", f"선언({', '.join(closed)})에는 {port} 포트를 열지 않는데 외부에서 연결됩니다. 선언과 다르게 떠 있거나, 다른 프로그램이나 앞단(CDN, 로드밸런서)이 답한 것입니다"))
             if srv["public"] is not None and port not in srv["public"] | srv["inner"] and not srv.get("host_network"):
                 out.append(("check", f"외부에서는 {port} 포트에 연결되지만 서버 자료에는 공개되어 있지 않습니다. 그 뒤에 바뀌었거나 다른 서버가 답하는 것일 수 있습니다"))
         elif where:
@@ -498,14 +501,18 @@ def _differences(tier, decl, ext, srv):
         if lost:
             out.append(("check", f"Compose에는 공개한다고 적혔지만 서버에서는 공개되어 있지 않은 포트: {_ranges(lost)}"))
     if decl["services"] and boxes:
-        if extra := {x for c in boxes for x in _caps(c)} - {x for d in decl["services"] for x in _caps(d)}:
+        vague = {k for d in decl["services"] for k in d["vague"]}
+        if "caps" not in vague and (extra := {x for c in boxes for x in _caps(c)} - {x for d in decl["services"] for x in _caps(d)}):
             out.append(("risk", f"Compose에는 없는 설정이 서버에서 켜져 있습니다: 리눅스 권한 {', '.join(sorted(extra))}"))
         for k, text in (("privileged", "높은 권한(privileged)"), ("docker_socket", "Docker 소켓 연결")):
-            if any(c[k] for c in boxes) and not any(x[k] for x in decl["services"]):
+            if k not in vague and any(c[k] for c in boxes) and not any(x[k] for x in decl["services"]):
                 out.append(("risk", f"Compose에는 없는 설정이 서버에서 켜져 있습니다: {text}"))
     if len(decl["services"]) == len(boxes) == 1 and decl["services"][0]["image"] and boxes[0]["image_ref"] and _name(decl["services"][0]["image"]) != _name(boxes[0]["image_ref"]):
         out.append(("check", f"Compose의 이미지 이름은 {decl['services'][0]['image']}, 서버는 {boxes[0]['image_ref']}입니다"))
-    users = {x["user"] for x in (*decl["dockerfiles"], *decl["services"])} - {None}
+    # Dockerfile의 사용자는 그 Dockerfile로 만드는 서비스에만 견준다. 사용자를 적지 않은 서비스가 섞이면 누구의 것인지 알 수 없다
+    svcs = decl["services"]
+    said = svcs if any(x["user"] for x in svcs) else decl["dockerfiles"] if not svcs or len(svcs) == 1 and svcs[0]["built"] else []
+    users = {x["user"] or "root" for x in said}
     if users and not {u.split(":")[0] for u in users} & {"?", "root", "0"} and (roots := [c["name"] for c in boxes if (c["user"] or "root").split(":")[0] in ("root", "0")]):
         out.append(("risk", f"선언에는 {', '.join(sorted(users))} 사용자로 실행한다고 적혀 있지만 서버에서는 root로 실행 중입니다: {', '.join(roots)}"))
     if srv.get("other_version"):
@@ -544,7 +551,7 @@ def tiers(s, project):
         diff, seen = _differences(key, d_facts, e_facts, s_facts), sum(c["state"] not in ("unchecked", "unknown") for c in cells.values())
         out.append({"key": key, "question": question, "columns": cells, "differences": diff, "note": "" if diff else
                     "견줄 수 있는 내용 안에서는 다른 점을 찾지 못했습니다" if seen > 1 else "두 칸 이상을 채워야 서로 견줄 수 있습니다"})
-    items = [{**x, "tier": chosen.get(x["key"])} for x in linkable(s, project, env, (inv or {}).get("items"), reports)]
+    items = [{**x, "tier": chosen.get(x["key"])} for x in linkable(s, project, env, (inv or {}).get("items"), reports, chosen)]
     return {"environment": env, "tiers": out, "links": items, "saved": {"at": saved.created_at, "by": saved.created_by} if saved else None,
             "gap": bool(times) and max(times) - min(times) > timedelta(days=1), "private": bool(run and run.report["network"] == "private")}
 

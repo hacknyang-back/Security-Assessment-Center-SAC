@@ -68,17 +68,25 @@ def test_three_tiers_from_scan_to_revoked_approval(site, page, tmp_path):  # noq
     expect(runs).to_contain_text("시작 안 함", timeout=20_000)
     expect(runs).to_contain_text("내부망은 그 IP를 승인 기록에 따로 적은 경우에만")
     shot(page, "live-2-refused")
+    now.get_by_role("checkbox").check()
     page.get_by_text("주소, 기간, 항목을 바꿔 새 버전 만들기").click()
     page.get_by_text("내부망에 있는 서버인가요?").click()
     page.get_by_label("승인한 내부 IP").fill(shop.ip)
     page.get_by_role("button", name="승인 버전 2 만들기").click()
     now = panel(page, "승인 버전 2")
+    expect(now.get_by_role("checkbox")).not_to_be_checked()  # 정책을 확인했다는 표시는 새 승인으로 넘어가지 않는다
     fresh = re.search(r"\b[0-9a-f]{32}\b", now.inner_text()).group(0)
     assert fresh != token
     shop.put(fresh)
     with shop:
         now.get_by_role("checkbox").check()
         now.get_by_role("button", name="외부 확인 시작").click()
+        expect(runs).to_contain_text("확인 중")
+        assert page.problems == []
+        page.route(re.compile(r"/site$"), lambda r: r.abort(), times=1)  # 진행 조회가 한 번 끊겨도 화면이 남고 이어서 조회한다
+        expect(page.get_by_role("alert").first).to_be_visible(timeout=10_000)
+        expect(now).to_be_visible()
+        page.problems.clear()
         expect(runs).to_contain_text("끝남", timeout=60_000)
         assert [x["method"] for x in shop.seen()] == ["GET"] * 6
     expect(runs).to_contain_text("누구나 읽을 수 있음(내용은 저장하지 않음)")

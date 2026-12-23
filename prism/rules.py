@@ -33,6 +33,10 @@ WORLD = ("0.0.0.0/0", "::/0")
 RISKY_CAPS = {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"}
 
 
+def risky_caps(caps):
+    return sorted(RISKY_CAPS & {str(c).upper().removeprefix("CAP_") for c in caps or []})
+
+
 def _u(v):
     return v[0] if isinstance(v, list) and len(v) == 1 else v
 
@@ -100,7 +104,7 @@ def compose(path, rel):
                 yield "compose-docker-socket", name
         if svc.get("network_mode") == "host" or svc.get("pid") == "host":
             yield "compose-host-namespace", name
-        if RISKY_CAPS & {str(c).upper() for c in svc.get("cap_add") or []}:
+        if risky_caps(svc.get("cap_add")):
             yield "compose-dangerous-capability", name
 
 
@@ -178,14 +182,14 @@ def _published(spec):
     """Compose ports 한 줄이 서버에 여는 포트. 반환: (public | inner | local, UDP면 앞에 udp-를 붙임, [처음, 끝]). 포트를 알 수 없으면 (…, None)."""
     if isinstance(spec, dict):
         ip, port, proto = str(spec.get("host_ip") or ""), spec.get("published"), str(spec.get("protocol") or "tcp")
-        port = "" if port is None else str(port)
+        port = "" if port is None or "$" in f"{ip}{port}{proto}" else str(port)
     else:
         text, _, proto = str(spec).partition("/")
         ip, rest = re.fullmatch(r"(?:(\[[^\]]*\]|[^:]*):(?=[^:]*:))?(.*)", text, re.S).groups() if "$" not in text else ("", "")
         port = rest.rpartition(":")[0]
     where, proto = reach(ip or ""), (proto or "tcp").lower()
     m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", port)
-    return where if proto == "tcp" else f"udp-{where}", [int(m[1]), int(m[2] or m[1])] if m else None
+    return where if proto == "tcp" else f"udp-{where}", [int(m[1]), int(m[2] or m[1])] if m and int(m[1]) else None  # 0은 임의 포트
 
 
 def _compose_items(path, rel):
@@ -193,13 +197,20 @@ def _compose_items(path, rel):
     for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
         if not isinstance(svc, dict):
             continue
-        ports, host = list(map(_published, svc.get("ports") or [])), svc.get("network_mode") == "host"
+        ports, net, rights = list(map(_published, svc.get("ports") or [])), str(svc.get("network_mode") or ""), str(svc.get("privileged"))
+        # 변수나 다른 파일에 적혀 읽지 못한 설정. 서버와 견줄 때 '선언에 없다'고 하지 않는다
+        vague = {"privileged": "$" in rights, "caps": "$" in str(svc.get("cap_add")), "docker_socket": any(re.fullmatch(r"\$\w+|\$\{[^}]*\}", str(v)) for v in svc.get("volumes") or [])}
         at = {k: [r for w, r in ports if r and w == k] for k in ("public", "inner", "local", "udp-public")}
         image, user = str(svc.get("image") or ""), str(svc.get("user") or "")
         yield {"kind": "compose", "name": str(name), "public": at["public"], "some": at["inner"], "local": at["local"], "udp": at["udp-public"],
-               "unknown": host or "extends" in svc or any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
-               "user": user if re.fullmatch(r"[\w.:-]{1,64}", user) else None, "privileged": svc.get("privileged") is True,
-               "caps": sorted(RISKY_CAPS & {str(c).upper().removeprefix("CAP_") for c in svc.get("cap_add") or []}), "host_network": host, "docker_socket": "docker.sock" in str(svc.get("volumes") or "")}
+               "unknown": "extends" in svc or "$" in net or net.startswith(("host", "service:", "container:")) or any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
+               "user": user if re.fullmatch(r"[\w.:-]{1,64}", user) else None, "privileged": rights.lower() == "true",
+               "caps": risky_caps(svc.get("cap_add")), "host_network": net == "host",
+               "docker_socket": "docker.sock" in str(svc.get("volumes") or ""), "built": "build" in svc, "vague": [k for k, v in vague.items() if v or "extends" in svc]}
+
+
+def _flat(v):
+    return [x for y in v for x in _flat(y)] if isinstance(v, list) else [_s(v)]
 
 
 def _tf_items(path, rel):
@@ -221,7 +232,7 @@ def _tf_items(path, rel):
                     if not isinstance(r, dict):  # dynamic 블록 등은 펼치지 못한다
                         unknown = True
                         continue
-                    cidrs = str([r.get(k) for k in ("cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6")])
+                    cidrs = _flat([r.get(k) for k in ("cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6")])
                     proto = _s(r.get("protocol", r.get("ip_protocol", ""))).lower()
                     try:
                         ports = [0, 65535] if proto in ("-1", "all") else [int(_u(r.get("from_port", 0))), int(_u(r.get("to_port", 0)))]
@@ -229,8 +240,8 @@ def _tf_items(path, rel):
                         ports = None
                     if proto not in ("tcp", "6", "udp", "17", "-1", "all") and "${" not in proto and proto:
                         continue  # ICMP 등은 포트가 없다
-                    everyone = any(w in cidrs for w in WORLD)
-                    vague = "${" in cidrs and not everyone or any(r.get(k) for k in ("prefix_list_ids", "prefix_list_id"))
+                    everyone = any(w in cidrs for w in WORLD)  # 조건식 안에 든 것은 세지 않는다
+                    vague = any("${" in c for c in cidrs) and not everyone or any(r.get(k) for k in ("prefix_list_ids", "prefix_list_id"))
                     if ports is None or "${" in proto or not proto:
                         unknown = True
                         continue
@@ -246,9 +257,15 @@ def _tf_items(path, rel):
 
 
 def _dockerfile_items(path, rel):
-    user, stage, stages = None, None, {}
-    for line in path.read_text(errors="replace").splitlines():
-        word, _, rest = line.strip().partition(" ")
+    user, stage, stages, end = None, None, {}, None
+    text = re.sub(r"(?m)^[ \t]*#.*\n", "", path.read_text(errors="replace"))
+    for line in re.sub(r"\\[ \t]*\r?\n", " ", text).splitlines():
+        if end:  # 여러 줄로 적은 스크립트(heredoc) 안
+            end = None if line.strip() == end else end
+            continue
+        word, rest = (line.split(None, 1) + ["", ""])[:2]
+        if word.upper() in ("RUN", "COPY", "ADD") and (m := re.search(r"(?:^|\s)\d*<<-?[\"']?(\w+)", rest)):
+            end = m[1]
         if word.upper() == "FROM":  # 앞 단계를 이어 쓰면 그 단계의 사용자도 이어진다
             base, *more = [x.lower() for x in rest.split() if not x.startswith("--")] or [""]
             user, stage = stages.get(base), more[1] if more[:1] == ["as"] and len(more) > 1 else None

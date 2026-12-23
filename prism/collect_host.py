@@ -4,7 +4,7 @@
     python3 collect_host.py > host.json
 
 표준 라이브러리만 쓰고 네트워크로 보내지 않는다. 실행하는 명령은 아래 COMMANDS의 세 개뿐이다.
-환경 변수는 이름만 적고 값은 버린다. 라벨, 실행 인자, 로그, 파일 내용은 읽어도 적지 않는다.
+환경 변수는 이름만 적고 값은 버린다. 라벨은 커밋 라벨(org.opencontainers.image.revision)만 적고, 실행 인자와 로그는 적지 않는다.
 결과 파일을 눈으로 확인한 뒤 Prism에 올린다. Docker를 볼 권한이 없으면 그 부분은 "확인 못 함"으로 남는다.
 """
 import json
@@ -38,8 +38,10 @@ def keep(value, pattern):
     return value if isinstance(value, str) and re.fullmatch(pattern, value) else None
 
 
-def container(c):
+def container(c, every):
     cfg, host, net = c.get("Config") or {}, c.get("HostConfig") or {}, c.get("NetworkSettings") or {}
+    joined = [x for x in every if "container:%s" % x.get("Id") == host.get("NetworkMode")]  # 다른 컨테이너의 네트워크를 같이 쓴다
+    networks = ((joined[0].get("NetworkSettings") or {}) if joined else net).get("Networks") or {}
     published = set()
     for inner, binds in (net.get("Ports") or {}).items():
         for b in binds or []:
@@ -58,7 +60,7 @@ def container(c):
         "cap_add": sorted(x for x in host.get("CapAdd") or [] if keep(x, r"[A-Z_]{2,40}")),
         "host_network": host.get("NetworkMode") == "host",
         "docker_socket": "docker.sock" in mounts,
-        "networks": sorted(x for x in net.get("Networks") or {} if keep(x, r"[\w.-]{1,128}")),
+        "networks": sorted(x for x in networks if keep(x, r"[\w.-]{1,128}")),
         "published": sorted(x for x in published if keep(x, r"[0-9a-fA-F.:]{2,45}:\d{1,5}->\d{1,5}/(tcp|udp|sctp)")),
         "env_names": sorted({x.split("=", 1)[0] for x in cfg.get("Env") or [] if keep(x.split("=", 1)[0], r"[A-Za-z_][\w.-]{0,127}") and "=" in x}),
     }
@@ -73,7 +75,8 @@ def containers():
         return []
     raw = run("inspect", *ids)
     try:
-        return None if raw is None else [container(c) for c in json.loads(raw)]
+        found = None if raw is None else json.loads(raw)
+        return None if raw is None else [container(c, found) for c in found]
     except (ValueError, AttributeError, TypeError):
         missing[SHOWN["inspect"]] = "결과를 읽지 못함"
         return None

@@ -15,7 +15,7 @@ Prism이 하지 않는 것: 취약점을 실제로 뚫어 보기, 로그인 시�
 
 필요한 것: Python 3.12(`python3.12-venv` 포함), Git, 디스크 여유 4GB 이상(점검기와 취약점 DB가 약 2.1GB). `sudo`는 쓰지 않습니다.
 
-[릴리스](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/latest)에서 `sac-prism-버전.tar.gz`와 `SHA256SUMS`를 같은 폴더에 받습니다. 화면이 빌드되어 있어 Node가 필요 없습니다.
+[릴리스](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/latest)에서 `sac-prism-버전.tar.gz`와 `SHA256SUMS`를 **새 빈 폴더**에 받습니다(예전 버전 파일이 함께 있으면 아래 명령이 멈춥니다). 화면이 빌드되어 있어 Node가 필요 없습니다.
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -44,7 +44,7 @@ ssh -L 18730:127.0.0.1:18730 사용자@VM주소
 자료는 데이터 폴더에 따로 있으므로 프로그램 폴더만 바꿉니다. 처음 시작할 때 데이터베이스에 새 표가 더해집니다. 이전 버전으로 되돌릴 수 있게 **먼저 [백업](#데이터-폴더와-백업)하세요.**
 
 1. 이전 폴더에서 `.venv/bin/python -m prism stop`을 실행하고 백업합니다.
-2. 새 릴리스를 받아 풀고, 위 명령에서 `setup`만 빼고 실행합니다. 허용 폴더, 사용자, 점검기는 그대로 씁니다.
+2. 새 릴리스를 새 빈 폴더에 받아 풀고, 위 명령에서 `setup`만 빼고 실행합니다. 허용 폴더, 사용자, 점검기는 그대로 씁니다.
 
 ## 실행과 종료
 

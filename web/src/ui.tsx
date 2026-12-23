@@ -23,7 +23,8 @@ export const useProject = () => {
 }
 
 // ---------------- 읽기와 바꾸기
-export function useData<T>(path: string | null) {
+/** keep: 다시 읽다 실패해도 앞서 받은 것을 남긴다. 진행 중 조회가 한 번 끊겨도 화면과 쓰던 내용이 사라지지 않는다. 오류는 화면이 함께 보여야 한다. */
+export function useData<T>(path: string | null, keep = false) {
   const [st, set] = useState<{ path: string | null; data?: T; error?: string }>({ path: null })
   const last = useRef(0)
   const reload = useCallback(async () => {
@@ -33,9 +34,9 @@ export function useData<T>(path: string | null) {
       const data = await api<T>('GET', path)
       if (n === last.current) set({ path, data }) // 늦게 온 이전 응답은 버린다
     } catch (e) {
-      if (n === last.current) set({ path, error: (e as Error).message })
+      if (n === last.current) set(old => ({ path, error: (e as Error).message, data: keep && old.path === path ? old.data : undefined }))
     }
-  }, [path])
+  }, [path, keep])
   useEffect(() => { void reload(); return () => { last.current++ } }, [reload])
   return st.path === path ? { data: st.data, error: st.error, reload } : { data: undefined, error: undefined, reload }
 }

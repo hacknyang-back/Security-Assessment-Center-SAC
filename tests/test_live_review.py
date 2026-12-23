@@ -1,11 +1,14 @@
 """v0.2.0 릴리스 전 독립 검토에서 나온 결함. 모두 고치기 전에 실패하는 것을 확인한 시험이다.
 대부분 '결과 문장이 사실과 다른 것'이라 화면에 나가는 문장을 그대로 본다."""
 import json
+import subprocess
+import sys
 
 import pytest
 
 from prism import deploy, rules, site
 
+from .helpers import ROOT
 from .shop3 import Shop
 from .test_api import home, project, report, web  # noqa: F401
 from .test_deploy import (COMPOSE, SECRET, THREE, approve, body, check, collect, container, declared, diffs, finished, linked, put_host, scan_with, shop_for, texts,  # noqa: F401
@@ -26,6 +29,12 @@ def test_200_that_is_neither_page_nor_file_is_unknown(tmp_path, path, text):
     with Shop(tmp_path, token=TOKEN, routes={path: {"body": text}}) as shop:
         r = go(approval(shop.url, checks=["files"]))
         assert states(r)[f"file:{path}"] == "unknown" and r["status"] == "partial"
+
+
+def test_hostile_body_cannot_hang_the_check():
+    """받은 내용으로 정규식을 오래 돌게 할 수 없다. 고치기 전에는 2KB로 끝나지 않았다."""
+    code = "from prism import site\nfor b in (b'<!---->'*290, b'<!--'*512, b' \\n'*1024, b'{'*2048, b'A'*2048, b'a='*1024):\n    [site.check_file(p, site.Response(200, {}, b)) for p in site.FILES]"
+    subprocess.run([sys.executable, "-c", code], cwd=ROOT, timeout=10, check=True)
 
 
 def test_header_and_cookie_details(tmp_path):
@@ -140,6 +149,12 @@ def test_user_from_an_earlier_stage(tmp_path):
         assert rules.declared(d)["items"][0]["user"] == user
 
 
+def test_capability_prefix_does_not_hide_the_finding(tmp_path):
+    (tmp_path / "compose.yml").write_text("services:\n  a: {cap_add: [CAP_SYS_ADMIN]}\n  b: {cap_add: [sys_admin]}\n  c: {cap_add: [CAP_CHOWN]}\n")
+    assert [(x["rule"], x["resource"]) for x in rules.run(tmp_path)[0]] == [("compose-dangerous-capability", "a"), ("compose-dangerous-capability", "b")]
+    assert {x["name"]: x["caps"] for x in rules.declared(tmp_path)["items"]} == {"a": ["SYS_ADMIN"], "b": ["SYS_ADMIN"], "c": []}
+
+
 def test_odd_service_name_does_not_break_the_page(web, tmp_path, monkeypatch):
     P = project(web)
     inv = declared(tmp_path, 'services:\n  "web\\ud800": {image: "a:1"}\n')
@@ -217,3 +232,80 @@ def test_docker_without_permission_stays_unknown(web, tmp_path):
     web("POST", f"{P}/tiers", json={"links": {"server:vm-1": "db"}})
     c = tier(web, P, "db")["columns"]["server"]
     assert c["state"] == "partial" and any("컨테이너" in x for x in texts(c, "unknown"))
+
+
+# ---------------- 두 번째 검토
+def test_compose_values_that_cannot_be_known(tmp_path):
+    x = items(tmp_path, """services:
+  ip: {ports: [{target: 5432, published: 5432, host_ip: "${BIND:-127.0.0.1}"}]}
+  proto: {ports: [{target: 5432, published: 5432, protocol: "${P}"}]}
+  mode: {network_mode: "${NET:-host}"}
+  vpn: {network_mode: "service:gw"}
+  random: {ports: ["0:8000"]}
+  plain: {network_mode: bridge, ports: ["80:80"]}
+""")
+    assert {n: v["unknown"] for n, v in x.items()} == {"ip": True, "proto": True, "mode": True, "vpn": True, "random": True, "plain": False}
+    assert not any(v["public"] for n, v in x.items() if n != "plain")
+
+
+def test_condition_in_a_group_is_unknown(tmp_path):
+    x = items(tmp_path, tf=sg('from_port=5432\n to_port=5432\n protocol="tcp"\n cidr_blocks=var.open ? ["0.0.0.0/0"] : ["10.0.0.0/8"]'))["aws_security_group.db"]
+    assert (x["public"], x["some"], x["unknown"]) == ([], [], True)
+
+
+def test_dockerfile_instructions_only(tmp_path):
+    for text, user in (("FROM a\nUSER\tapp\n", "app"), ("FROM a\nUSER app\nRUN x \\\nFROM t\n", "app"), ("FROM a\nUSER app\nRUN cat <<EOF >> f\nUSER root\nEOF\n", "app"),
+                       ("FROM a\nRUN echo $((1<<2)) && cat <<< x\nUSER app\n", "app"), ("FROM a\nRUN a \\\n# 설명\n b\nUSER app\n", "app")):
+        (tmp_path / "Dockerfile").write_text(text)
+        assert rules.declared(tmp_path)["items"][0]["user"] == user, text
+
+
+def server_against(web, monkeypatch, tmp, compose, boxes):
+    P = project(web)
+    scan_with(web, P, monkeypatch, declared(tmp, compose))
+    put_host(web, P, collect(tmp, boxes)[0])
+    linked(web, P)
+    return P
+
+
+RIGHTS = {"Privileged": True, "CapAdd": ["SYS_ADMIN"], "Binds": ["/var/run/docker.sock:/var/run/docker.sock"]}
+
+
+@pytest.mark.parametrize("compose,said", [("services:\n  app: {image: 'shop:1'}\n", 3), ("services:\n  app: {extends: {file: base.yml, service: app}}\n", 0),
+                                          ("services:\n  app: {privileged: '${P:-true}', cap_add: ['${C}'], volumes: ['${V}']}\n", 0), ("services:\n  app: {privileged: 'true', volumes: ['${DATA}:/data']}\n", 2)])
+def test_rights_that_were_not_read_are_not_called_missing(web, tmp_path, monkeypatch, compose, said):
+    P = server_against(web, monkeypatch, tmp_path, compose, [container("app", **RIGHTS)])
+    assert diffs(web, P, "app", "risk").count("Compose에는 없는 설정") == said
+
+
+def test_user_of_another_service_is_not_borrowed(web, tmp_path, monkeypatch):
+    P = server_against(web, monkeypatch, tmp_path, "services:\n  api: {image: 'shop:1', user: app}\n  app-worker: {image: 'busybox:1'}\n", [container("app-worker", "busybox:1", user="")])
+    assert "root로 실행" not in diffs(web, P, "app")
+
+
+def test_container_in_another_containers_network(web, tmp_path):
+    db = container("db", "mysql:8", nets=("back",))
+    peer = container("batch", nets=(), NetworkMode=f"container:{db['Id']}")
+    raw = collect(tmp_path, [db, peer])[0]
+    assert {c["name"]: c["networks"] for c in json.loads(raw)["containers"]} == {"db": ["back"], "batch": ["back"]}
+
+
+def test_vanished_container_stays_visible_until_a_person_clears_it(web, tmp_path):
+    P = project(web)
+    put_host(web, P, collect(tmp_path, THREE)[0])
+    linked(web, P)
+    put_host(web, P, collect(tmp_path, THREE[:2])[0])
+    for _ in range(2):  # 화면은 보이는 줄을 모두 다시 보낸다. 저장해도 조용히 사라지지 않는다
+        web("POST", f"{P}/tiers", json={"links": {x["key"]: x["tier"] or "" for x in web("GET", f"{P}/tiers")["links"]}})
+        assert any("최근 자료에 없음" in x for x in texts(tier(web, P, "db")["columns"]["server"], "unknown"))
+    web("POST", f"{P}/tiers", json={"links": {x["key"]: "" if x["kind"] == "gone" else x["tier"] or "" for x in web("GET", f"{P}/tiers")["links"]}})
+    assert tier(web, P, "db")["columns"]["server"]["state"] == "unchecked"
+
+
+def test_index_digest_without_descriptor_is_the_same_image():
+    box = container("app")
+    c = {"image_id": box["Image"], "manifest": None, "revision": None}
+    scope = type("S", (), {"commit": None})
+    for image, state in (({"config": "sha256:" + "1" * 64, "index": box["Image"]}, "ok"), ({"config": box["Image"]}, "ok"), ({"config": "sha256:" + "1" * 64}, "problem")):
+        scope.image = image
+        assert deploy._version("app", c, scope)[0][0] == state

@@ -33,7 +33,8 @@ HEADERS = {"content-security-policy": "Content-Security-Policy", "x-content-type
 # 상태 코드 200만으로는 판단하지 않는다. 모든 주소에 첫 화면을 돌려주는 사이트(SPA)가 많다. 웹 화면도 그 파일도 아니면 '확인 못 함'이다.
 FILES = {"/.git/HEAD": rb"\A(ref: refs/|[0-9a-f]{40}([0-9a-f]{24})?\s*\Z)", "/.env": rb"(?m)^\s*(export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=",
          **dict.fromkeys(("/docker-compose.yml", "/compose.yaml"), rb"(?m)^[\s{]*[\"']?services[\"']?\s*:")}
-HTML = re.compile(rb"(?is)\A(\xef\xbb\xbf)?\s*(<!--.*?-->\s*)*<(!doctype|html|head|body|script)")
+# 악의적인 응답이 정규식을 끝없이 돌리지 못하게 주석은 한 번만 맞춰 본다
+HTML = re.compile(rb"(?is)\A(\xef\xbb\xbf)?\s*(<!--(?>.*?-->)\s*)*+<(!doctype|html|head|body|script)")
 FIELDS = {"url": "주소", "owner": "소유자", "approved_by": "승인한 사람", "contact": "연락처", "valid_from": "시작일", "valid_until": "종료일",
           "checks": "허용한 확인 항목", "max_requests": "요청 한도", "provider": "서버가 있는 곳", "proof": "소유 확인 방법"}
 PROVIDERS = {"own": "직접 운영하는 서버(클라우드 아님)", "aws": "AWS", "naver": "네이버 클라우드", "other": "그 밖의 클라우드·호스팅"}

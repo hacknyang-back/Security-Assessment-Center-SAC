@@ -14,7 +14,7 @@ type SiteRun = {
 type Data = { checks: Record<string, string>; providers: Record<string, string>; aws_services: string[]; max_requests: number; run_labels: Record<string, string>; approvals: Approval[]; runs: SiteRun[] }
 
 const live = (r: SiteRun) => r.status === 'queued' || r.status === 'running'
-const day = (iso: string) => new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+const day = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
 
 function ApprovalForm({ d, now, done }: { d: Data; now?: Approval; done: () => Promise<void> }) {
   const { base } = useProject()
@@ -45,9 +45,9 @@ function ApprovalForm({ d, now, done }: { d: Data; now?: Approval; done: () => P
         {checks.includes('app_port') && proof === 'file' && <Field label="앱 포트" hint="web 뒤에 있어야 하는 앱의 포트 하나. 연결되는지만 봅니다."><input className="hn-input" name="app_port" type="number" min={1} max={65535} required defaultValue={now?.app_port ?? 8000} /></Field>}</fieldset>
       <Field label="서버가 있는 곳"><select className="hn-input" value={provider} onChange={e => setProvider(e.target.value)} required><option value="">고르세요</option>{Object.entries(d.providers).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></Field>
       {provider === 'aws' && <Field label="AWS 서비스" hint="AWS가 사전 승인 없이 점검을 허용하는 서비스입니다. 목록에 없으면 AWS와 협의한 기록을 아래에 적으세요."><select className="hn-input" name="service" defaultValue={now?.provider_service ?? ''}><option value="">목록에 없음</option>{d.aws_services.map(x => <option key={x}>{x}</option>)}</select></Field>}
-      {['aws', 'naver', 'other'].includes(provider) && <Field label={provider === 'naver' ? '네이버 클라우드와 사전 협의한 기록' : '정책을 확인하거나 협의한 기록'} hint={provider === 'naver' ? '모의 침투 테스트 신청 뒤 5영업일 안에 회신이 옵니다. 신청일, 회신일, 결과를 적으세요.' : '언제 무엇을 보고 확인했는지 적으세요.'}><input className="hn-input" name="record" maxLength={300} required={provider !== 'aws'} defaultValue={now?.provider_record ?? ''} /></Field>}
+      {['aws', 'naver', 'other'].includes(provider) && <Field key={provider} label={provider === 'naver' ? '네이버 클라우드와 사전 협의한 기록' : '정책을 확인하거나 협의한 기록'} hint={provider === 'naver' ? '모의 침투 테스트 신청 뒤 5영업일 안에 회신이 옵니다. 신청일, 회신일, 결과를 적으세요.' : '언제 무엇을 보고 확인했는지 적으세요.'}><input className="hn-input" name="record" maxLength={300} required={provider !== 'aws'} defaultValue={now?.provider === provider ? now.provider_record ?? '' : ''} /></Field>}
       <details open={!!now?.private_ip}><summary>내부망에 있는 서버인가요?</summary><Field label="승인한 내부 IP" hint="학교나 집 안의 서버라면 그 IP 하나를 적습니다. 비워 두면 내부망 주소를 거부합니다."><input className="hn-input" name="private_ip" defaultValue={now?.private_ip ?? ''} placeholder="192.168.0.10" /></Field></details>
-      <Field label="메모"><input className="hn-input" name="note" maxLength={300} /></Field>
+      <Field label="메모"><input className="hn-input" name="note" maxLength={300} defaultValue={now?.note ?? ''} /></Field>
       <Fail>{act.error}</Fail><Btn type="submit" className="primary" busy={act.busy}>{now ? `승인 버전 ${now.rev + 1} 만들기` : '승인 기록 만들기'}</Btn>
     </form>
   )
@@ -71,7 +71,7 @@ function Current({ d, a, reload }: { d: Data; a: Approval; reload: () => Promise
   return (
     <Panel title={`승인 버전 ${a.rev}`} meta={a.problem ? <span className="hn-badge err">{a.problem}</span> : <span className="hn-badge ok">기간 안</span>}>
       <dl className="facts"><dt>주소</dt><dd><code>{a.url}</code>{a.private_ip && ` (내부망 ${a.private_ip} 승인)`}</dd><dt>소유자와 승인</dt><dd>{a.owner} 소유, {a.approved_by} 승인, 연락처 {a.contact}</dd><dt>기간</dt><dd><Time at={a.valid_from} />부터 <Time at={a.valid_until} />까지</dd>
-        <dt>확인 항목</dt><dd>{a.checks.map(c => d.checks[c] + (c === 'app_port' ? ` ${a.app_port}` : '')).join(', ')}</dd><dt>요청 한도</dt><dd>한 번에 {a.max_requests}회</dd><dt>서버가 있는 곳</dt><dd>{[d.providers[a.provider], a.provider_service, a.provider_record].filter(Boolean).join(', ')}</dd></dl>
+        <dt>확인 항목</dt><dd>{a.checks.map(c => d.checks[c] + (c === 'app_port' ? ` ${a.app_port}` : '')).join(', ')}</dd><dt>요청 한도</dt><dd>한 번에 {a.max_requests}회</dd><dt>서버가 있는 곳</dt><dd>{[d.providers[a.provider], a.provider_service, a.provider_record].filter(Boolean).join(', ')}</dd>{a.note && <><dt>메모</dt><dd>{a.note}</dd></>}</dl>
       <h4>소유 확인</h4><Proof a={a} />
       {canWrite && !a.revoked_at && <div className="stackf">
         <label className="inline"><input type="checkbox" checked={ok} onChange={e => setOk(e.target.checked)} /> {a.provider === 'own' ? '클라우드 서버가 아니며, 지금 확인해도 되는 것을 다시 확인했습니다' : `${d.providers[a.provider]}의 점검 정책을 지금 다시 확인했습니다`}</label>
@@ -86,7 +86,7 @@ function RunRow({ r, label, open, reload }: { r: SiteRun; label: string; open: b
   const { base, canWrite } = useProject()
   const act = useAct()
   return (
-    <li><details className="grow" open={open}><summary><b><Time at={r.created_at} /></b> 승인 버전 {r.rev}, 요청 {r.requests}{r.limit ? `/${r.limit}` : ''}회 <span role={live(r) ? 'status' : undefined} className={`hn-badge ${r.status === 'ok' ? 'ok' : r.status === 'refused' || r.status === 'failed' ? 'err' : live(r) ? '' : 'warn'}`}>{label}</span></summary>
+    <li><details className="grow" open={open}><summary><b><Time at={r.created_at} /></b> 승인 버전 {r.rev}, 요청 {r.requests}{r.limit ? `/${r.limit}` : ''}회 <span role={open ? 'status' : undefined} className={`hn-badge ${r.status === 'ok' ? 'ok' : r.status === 'refused' || r.status === 'failed' ? 'err' : live(r) ? '' : 'warn'}`}>{label}</span></summary>
       {r.error && <Note tone="warn">{r.error}</Note>}
       {r.gates.length > 0 && <ol className="gates" aria-label="시작 전 확인">{r.gates.map(g => <li key={g.key} data-state={g.state}><Mark state={g.state} /><div><b>{g.name}</b><span className={`area-state ${toneOf(g.state)}`}>{g.state === 'pass' ? '통과' : g.state === 'fail' ? '통과 못 함' : '하지 않음'}</span><small>{g.detail}</small></div></li>)}</ol>}
       {r.results.length > 0 && <>
@@ -98,7 +98,7 @@ function RunRow({ r, label, open, reload }: { r: SiteRun; label: string; open: b
 
 export default function Site() {
   const { p, base, canWrite, to } = useProject()
-  const { data, error, reload } = useData<Data>(`${base}/site`)
+  const { data, error, reload } = useData<Data>(`${base}/site`, true)
   const busy = data?.runs.some(live)
   useEffect(() => {
     if (!busy) return
@@ -112,9 +112,10 @@ export default function Site() {
   return (
     <>
       <Head title="사이트 외부 확인" lead="소유자가 승인한 사이트 하나를 밖에서 봅니다. 승인 기록, 소유 확인, 사업자 정책, 주소 안전을 모두 통과해야 시작합니다."><a className="hn-btn" href={to('tiers')}>3티어 비교 보기</a></Head>
+      <Fail>{error}</Fail>
       {!canWrite && <ReadOnly />}
       <div className="hn-bento">
-        <div className="s8">{now ? <Current d={data} a={now} reload={reload} /> : canWrite ? <Panel title="승인 기록 만들기">{form}</Panel> : <Panel title="승인 기록"><Empty>아직 승인 기록이 없습니다.</Empty></Panel>}</div>
+        <div className="s8">{now ? <Current key={now.id} d={data} a={now} reload={reload} /> : canWrite ? <Panel title="승인 기록 만들기">{form}</Panel> : <Panel title="승인 기록"><Empty>아직 승인 기록이 없습니다.</Empty></Panel>}</div>
         <div className="s4"><Panel title="하는 일과 하지 않는 일">
           <ul className="dos"><li>HTTPS 인증서, 보안 헤더, 쿠키 속성을 봅니다.</li><li>.git, .env, Compose 파일이 밖에서 읽히는지 봅니다. 내용은 저장하지 않습니다.</li><li>DB 포트 네 개와 승인한 앱 포트 하나에 연결되는지만 봅니다.</li><li>한 번에 최대 {data.max_requests}회, 간격을 두고 요청합니다. 오류가 세 번 이어지면 멈춥니다.</li></ul>
           <ul className="donts"><li>로그인하거나 비밀번호를 추측하지 않습니다.</li><li>정해진 파일 말고 다른 경로를 찾아보지 않습니다.</li><li>입력값 공격, 전체 포트 확인, DB 접속, 부하 시험을 하지 않습니다.</li><li>다른 주소로 보내는 응답을 따라가지 않습니다.</li></ul>

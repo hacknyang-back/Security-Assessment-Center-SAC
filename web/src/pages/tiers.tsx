@@ -7,7 +7,7 @@ type Link = { key: string; label: string; source: string; kind: string; guess: s
 type Data = { environment: string; tiers: Tier[]; links: Link[]; saved: { at: string; by: string } | null; gap: boolean; private: boolean }
 
 const COLUMNS = { declared: '선언', external: '외부에서 본 것', server: '서버에서 본 것' } as const
-const KIND: Record<string, string> = { compose: 'Compose 서비스', sg: '보안 그룹', rds: '관리형 DB', dockerfile: 'Dockerfile', container: '컨테이너', server: '서버' }
+const KIND: Record<string, string> = { compose: 'Compose 서비스', sg: '보안 그룹', rds: '관리형 DB', dockerfile: 'Dockerfile', container: '컨테이너', server: '서버', gone: '사라짐' }
 const TIER = [['web', 'web'], ['app', 'app'], ['db', 'db'], ['other', '비교하지 않음']]
 
 function View({ name, c }: { name: string; c: Cell }) {

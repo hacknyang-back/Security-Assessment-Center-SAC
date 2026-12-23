@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, formOf } from '../api'
 import { Btn, Empty, Fail, Field, Head, Note, Panel, ReadOnly, submit, Time, useAct, useData, useProject, Wait } from '../ui'
 
-type Box = { name: string; image_ref: string | null; image_id: string | null; user: string | null; privileged: boolean; cap_add: string[]; host_network: boolean; docker_socket: boolean; published: string[]; networks: string[]; env_names: string[] }
+type Box = { name: string; image_ref: string | null; image_id: string | null; user: string | null; privileged: boolean; cap_add: string[]; host_network: boolean; docker_socket: boolean; published: string[]; networks: string[]; env_names: string[]; revision: string | null; started_at: string | null }
 type Host = { id?: number; server: string; environment: string; at: string; by?: string; listening: string[] | null; containers: Box[] | null; not_collected: Record<string, string>; withdrawn?: { at: string; note: string } | null }
 
 function Detail({ h }: { h: Host }) {
@@ -13,7 +13,7 @@ function Detail({ h }: { h: Host }) {
       <p><b>듣고 있는 포트</b> {h.listening === null ? '확인 못 함' : h.listening.length ? <code>{h.listening.join('  ')}</code> : '없음'}</p>
       {h.containers === null ? <p><b>컨테이너</b> 확인 못 함</p> : !h.containers.length ? <p>실행 중인 컨테이너가 없습니다.</p> : (
         <div className="hn-table-wrap"><table className="hn-table stack"><thead><tr><th>컨테이너</th><th>이미지</th><th>공개한 포트</th><th>실행 사용자와 권한</th><th>환경 변수(이름만)</th></tr></thead><tbody>{h.containers.map(c => (
-          <tr key={c.name}><td data-label="컨테이너"><b>{c.name}</b><small>{c.networks.join(', ')}</small></td><td data-label="이미지">{c.image_ref ?? '-'}<small><code>{c.image_id?.slice(7, 19)}</code></small></td><td data-label="공개한 포트">{c.published.join(', ') || '없음'}</td>
+          <tr key={c.name}><td data-label="컨테이너"><b>{c.name}</b><small>{c.networks.join(', ')}</small></td><td data-label="이미지">{c.image_ref ?? '-'}<small><code>{c.image_id?.slice(7, 19)}</code>{c.revision && <> 커밋 라벨 <code>{c.revision.slice(0, 10)}</code></>}</small>{c.started_at && <small>시작 <Time at={c.started_at} /></small>}</td><td data-label="공개한 포트">{c.published.join(', ') || '없음'}</td>
             <td data-label="실행 사용자와 권한">{[c.user ?? 'root(지정 없음)', c.privileged && 'privileged', ...c.cap_add, c.docker_socket && 'Docker 소켓', c.host_network && '서버 네트워크 공유'].filter(Boolean).join(', ')}</td><td data-label="환경 변수(이름만)">{c.env_names.join(', ') || '없음'}</td></tr>))}</tbody></table></div>)}
     </>
   )
@@ -50,7 +50,7 @@ export default function Hosts() {
           </Panel></div>
           <div className="s5"><Panel title="수집기가 하는 일">
             <ul className="dos"><li>실행 중인 컨테이너의 이미지, 공개한 포트, 권한, 네트워크를 읽습니다.</li><li>서버가 듣고 있는 TCP 포트를 읽습니다.</li><li>실행한 명령을 결과에 적습니다.</li></ul>
-            <ul className="donts"><li>환경 변수의 값, 라벨, 실행 인자, 로그를 적지 않습니다.</li><li>아무것도 바꾸거나 멈추지 않습니다.</li><li>네트워크로 보내지 않습니다. 결과는 파일로만 남습니다.</li></ul>
+            <ul className="donts"><li>환경 변수의 값, 실행 인자, 로그를 적지 않습니다. 라벨은 커밋 라벨만 적습니다.</li><li>아무것도 바꾸거나 멈추지 않습니다.</li><li>네트워크로 보내지 않습니다. 결과는 파일로만 남습니다.</li></ul>
           </Panel></div>
         </div>)}
       {draft && (
