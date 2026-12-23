@@ -1,14 +1,16 @@
 # 검증 기록
 
-v0.2.0, 2026-12-23, Ubuntu 24.04.5, Python 3.12.3, Node 24.24.0, Gitleaks 8.30.1, Trivy 0.77.0(DB 2026-12-22 19:13 UTC), Bandit 1.9.4.
-시험 자료는 모두 가짜 값이고 외부 시스템은 점검하지 않았습니다. 사이트 외부 확인은 이 VM의 루프백에 프로세스로 띄운 가상 3티어에만 했습니다.
+v0.3.0, 2026-12-23, 클라우드 컨테이너(Ubuntu 24.04.5, Python 3.12.3, Node 22.24.0), Gitleaks 8.30.1, Trivy 0.77.0(DB 2026-12-23 07:13 UTC), Bandit 1.9.4.
+v0.2.0까지는 개발 VM(Ubuntu 24.04.5, Node 24.24.0)에서 확인했습니다. v0.3.0은 그 VM에서 실행하지 않았습니다.
+시험 자료는 모두 가짜 값이고 외부 시스템은 점검하지 않았습니다. 사이트 외부 확인은 같은 컴퓨터의 루프백에 프로세스로 띄운 가상 3티어에만 했습니다.
 
 ## 다시 실행하는 방법
 
 ```bash
 .venv/bin/python -m pytest tests                       # 전체(브라우저 포함, 약 11~14분)
 .venv/bin/python tests/run_chain_product.py ~/.local/share/prism/tools/gitleaks-8.30.1/gitleaks
-.venv/bin/python tests/offline.py .venv/bin/python -m pytest tests/test_e2e.py tests/test_browser.py -k "shop or lesson"
+.venv/bin/python tests/offline.py .venv/bin/python -m pytest tests/test_e2e.py tests/test_browser.py -k "shop or lesson or knowledge"
+.venv/bin/python prism/knowledge/tools/validate.py      # 지식센터 자료의 형식과 규칙
 .venv/bin/python -m tests.perf                         # 성능(다른 작업이 없을 때)
 PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화면 저장
 ```
@@ -17,11 +19,14 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 
 | 시험 | 결과 |
 |---|---|
-| `pytest tests` | 500개 모두 통과(12분 23초). v0.1.0의 224개와 새 시험 276개. 앞의 224개는 화면 크기 시험에 새 화면 세 개를 더한 한 줄 말고는 바꾸지 않았습니다 |
+| `pytest tests` | 513개 모두 통과(2분 40초, 일반 사용자로 네 묶음을 동시에 실행). v0.2.0의 500개와 새 시험 13개. 앞의 500개는 화면 크기 시험에 새 화면 다섯 개를 더한 것 말고는 바꾸지 않았습니다 |
 | `run_chain_product.py` | 24개 모두 PASS(3.3의 18개 상황, 망가뜨린 판정기 5개, 원문 비밀값 없음) |
-| 인터넷을 막은 실행(`offline.py`) | 3개 모두 통과(2분 8초) |
+| 인터넷을 막은 실행(`offline.py`) | 4개 모두 통과(1분 12초). 지식센터도 포함 |
+| `validate.py` | 해설 카드 100개, 기본 카드 1,793개, 오류 0개, 주의 0개 |
 
-릴리스마다 독립 검토를 두 번 받았고 커밋할 때마다 보안 검토를 받았습니다. 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤고, 그 시험은 `tests/test_review.py`와 `tests/test_release.py`(v0.1.0), `tests/test_live_review.py`(v0.2.0)에 있습니다. v0.2.0의 화면과 문서에 대한 작은 지적 일부는 자동 시험 없이 고쳤습니다.
+첫 실행에서는 두 개가 실패했습니다. 하나는 시험용 사용자가 읽을 수 없는 인증서 경로가 환경 변수에 있어서였고, 하나는 데이터베이스 포트를 함께 쓰는 두 시험을 동시에 돌려서였습니다. 제품과 시험은 고치지 않고 실행 환경을 바로잡아 513개를 처음부터 다시 실행했습니다.
+
+v0.1.0과 v0.2.0은 독립 검토를 두 번씩 받았고 커밋할 때마다 보안 검토를 받았습니다. 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤고, 그 시험은 `tests/test_review.py`와 `tests/test_release.py`(v0.1.0), `tests/test_live_review.py`(v0.2.0)에 있습니다. v0.3.0은 만든 쪽에서 다시 읽어 보았을 뿐 독립 검토를 받지 않았습니다. v0.2.0의 화면과 문서에 대한 작은 지적 일부는 자동 시험 없이 고쳤습니다.
 
 ## A01~A28
 
@@ -71,6 +76,19 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 
 수집기 시험의 `docker`와 `ss`는 정해진 답을 하는 가짜 명령입니다. 실제로는 Docker가 없는 이 VM에서만 실행했습니다(`test_collector_runs_for_real_on_this_machine`).
 
+## 취약점 지식센터(v0.3.0)
+
+| 확인한 것 | 시험 |
+|---|---|
+| 모든 카드가 열리고 목록, 상세, 월별 자료가 서로 맞음. 이상한 이름으로는 다른 파일을 읽지 못함. 로그인해야 보임 | `tests/test_knowledge.py` |
+| 점검에서 나온 CVE가 카드에 이어지고, 판정과 발견의 순서와 상태는 그대로임 | `tests/test_knowledge.py` |
+| 점수가 없으면 "점수 없음", 기본 카드에는 해설이 없다는 안내 | `test_knowledge_center_in_browser` |
+| 예제 쇼핑몰을 실제 Trivy로 점검해 발견 180건 가운데 16건이 카드로 이어짐(Log4Shell, Struts, Spring4Shell, Rapid Reset 등) | 직접 실행 |
+| 배포 파일 v0.2.0으로 점검한 자료를 v0.3.0으로 열면 발견 180건이 그대로 있고 16건에 카드가 이어짐. 다시 v0.2.0으로 되돌려도 열림 | 직접 실행 |
+| `update.py --check`: GitHub의 KEV 목록 1,863개와 비교해 새것 0, 바뀐 것 0, 빠진 것 0 | 직접 실행 |
+
+확인하지 못한 것: `update.py`가 CISA 누리집과 NVD API에서 바로 받는 것(개발 환경에서 막힘). 카드의 한국어 요약은 AI가 옮기고 스크립트로 원본과 대조했으며, 사람이 모두 읽지는 않았습니다.
+
 ## 브라우저
 
 Chromium(headless)으로 실제 서버를 새로 설치해 확인했습니다. 콘솔 오류·경고나 외부 요청이 하나라도 있으면 실패합니다.
@@ -80,7 +98,8 @@ Chromium(headless)으로 실제 서버를 새로 설치해 확인했습니다. �
 | `test_shop_in_browser` | 3.1 점검, 업로드와 결과 비교, 재시작, 재점검 비교, 3.3 정상 → 되돌아감 → 정상, 그래프 app-b, 시점 비교, 보고서 |
 | `test_lesson_in_browser` | 3.2 T1~T3, 승인 당시 자료, CSV 중복 |
 | `test_review_roles_cancel_and_conflict_in_browser` | 오탐 별도 검토, 위험 수용, 읽기 전용, 점검 취소, 서버 목록, 충돌한 기록 제외 |
-| `test_sizes_themes_and_keyboard` | 1440×900, 1366×768, 1920×1080, 1024, 390px × 두 테마 × 14개 화면의 가로 넘침, 키보드 포커스 |
+| `test_sizes_themes_and_keyboard` | 1440×900, 1366×768, 1920×1080, 1024, 390px × 두 테마 × 19개 화면의 가로 넘침, 키보드 포커스 |
+| `test_knowledge_center_in_browser` | 목록 → 찾기 → 해설 카드 → 공격 흐름 한 단계씩 → 뒤로 가면 찾던 자리 → 기본 카드 → 점검 결과와 발견에서 카드로, 실제 공격에 쓰인 것만 보기 |
 | `test_three_tiers_from_scan_to_revoked_approval` | 점검 → 서버 자료 미리보기와 저장 → 계층 정하기 → 내부망을 승인하지 않아 시작 안 함 → 새 승인 → 소유 확인 → 외부 확인(조회가 한 번 끊김) → 비교 → 승인 취소, 자료가 채워진 세 화면의 크기와 테마 |
 
 확인하지 않은 것: Windows의 실제 브라우저와 SSH 터널, Firefox·Safari, 화면 읽기 프로그램.
@@ -91,6 +110,24 @@ README의 명령을 임시 데이터 폴더에서 실행했습니다. 백업 뒤
 되돌린 뒤 다시 점검한 비밀값 3개의 지문이 예전과 같아 발견 29건이 새로 늘지 않았습니다.
 
 ## 성능
+
+### 취약점 지식센터(v0.3.0)
+
+클라우드 컨테이너, Intel Xeon 2.10GHz 논리 CPU 4개, RAM 16GB, 서버와 브라우저가 같은 컴퓨터. 개발 VM보다 빠른 환경이므로 아래 표와 바로 비교할 수 없습니다.
+
+| 측정 | 횟수 | 평균 | p95 |
+|---|---|---|---|
+| 목록 API(1,893개, 0.88MB, 압축해서 0.14MB) | 50 | 6.4ms | 7.0ms |
+| 카드 하나 API | 200 | 4.0ms | 4.6ms |
+| 새 창에서 바로 열기(캐시 없음) | 20 | 517ms | 531ms |
+| 앱 안에서 이동 | 20 | 53ms | 66ms |
+| 1,893개에서 찾기 | 60 | 18ms | 40ms |
+
+- 카드를 600번 여닫는 동안 자바스크립트 메모리는 5.6MB에서 6.2, 6.4, 6.5MB로 늘어나는 폭이 줄었고, DOM(5,216개)과 이벤트(373개)는 그대로였습니다.
+- 서버 메모리는 105MB였습니다. 같은 환경에서 v0.2.0은 재지 않았습니다.
+- 지식센터 화면의 코드는 이 화면을 열 때만 받습니다.
+
+### 그 밖의 화면(v0.2.0까지, 개발 VM)
 
 AMD Ryzen 5 3600의 가상 CPU 2개, RAM 3.8GB, GPU 없음. 측정 중 데스크톱(gnome-shell)이 CPU 하나의 절반 정도를 계속 썼습니다. 합성 자료이며 서버와 브라우저가 같은 VM에 있습니다.
 
