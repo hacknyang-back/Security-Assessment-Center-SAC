@@ -1,0 +1,46 @@
+[
+  {
+    "snapshot": "T1",
+    "unique": 5,
+    "states": [
+      "PASS",
+      "NOT_TESTED",
+      "PARTIAL",
+      "PASS",
+      "FAIL",
+      "NOT_TESTED"
+    ],
+    "stale": [],
+    "eligible": false
+  },
+  {
+    "snapshot": "T2",
+    "unique": 9,
+    "states": [
+      "PASS",
+      "PASS",
+      "PASS",
+      "PASS",
+      "PASS",
+      "PASS"
+    ],
+    "stale": [],
+    "eligible": true
+  },
+  {
+    "snapshot": "T3",
+    "unique": 10,
+    "states": [
+      "PASS",
+      "PASS",
+      "PASS",
+      "PASS",
+      "FAIL",
+      "NOT_TESTED"
+    ],
+    "stale": [
+      "C6"
+    ],
+    "eligible": false
+  }
+]

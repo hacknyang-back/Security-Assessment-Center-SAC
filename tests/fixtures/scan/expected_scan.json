@@ -1,0 +1,27 @@
+{
+  "note": "make_shop.sh 결과를 gitleaks 8.30.1과 Trivy 0.77.0, Bandit 1.9.4로 점검한 기대값. 취약점 DB는 매일 바뀌므로 CVE 개수는 비교하지 않는다. 이미지의 비밀값 3건은 image_secrets.py의 결과다. Trivy 기본 규칙은 DB 비밀번호를 알아보지 못해 2건만 찾는다.",
+  "gitleaks_dir_current": 0,
+  "gitleaks_git_history": 3,
+  "trivy_image_secrets": 2,
+  "trivy_must_include": [
+    "CVE-2020-14343",
+    "DS-0002",
+    "AWS-0080",
+    "AWS-0180"
+  ],
+  "prism_rules_must_include": [
+    "compose-privileged",
+    "compose-db-port-published",
+    "compose-default-password",
+    "sg-db-open-to-world"
+  ],
+  "tools_do_not_report": [
+    "GET /orders/<id> 소유자 확인 없음",
+    "POST /admin/price 로그인 확인 없음"
+  ],
+  "bandit_must_include": [
+    "B608",
+    "B201"
+  ],
+  "prism_image_secrets": 3
+}
