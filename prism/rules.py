@@ -1,0 +1,200 @@
+"""Prism 자체 규칙: 점검기 기본 규칙이 놓치는 Compose·보안 그룹의 흔한 실수. 파일을 읽기만 한다.
+참고: tests/fixtures/scan/reference_rules.py (네 규칙). 여기서는 열 개로 넓히고 입력 크기를 제한한다."""
+import ast
+import json
+import os
+import re
+import resource
+import sys
+from pathlib import Path
+
+import hcl2
+import yaml
+
+VERSION = "prism-rules/1"
+DB = {3306, 5432, 1433, 1521, 27017, 6379, 9200, 5984, 11211}
+ADMIN = {22, 3389, 2375, 2376, 5900, 6443, 10250}
+WEAK = ("root", "admin", "password", "1234", "changeme", "test", "secret", "qwerty")
+MAX_BYTES, MAX_NODES = 1 << 20, 100_000
+RULES = {
+    "compose-privileged": ("exposure", "HIGH", "권한 상승 컨테이너(privileged)"),
+    "compose-db-port-published": ("exposure", "HIGH", "DB 포트를 모든 주소에 공개"),
+    "compose-admin-port-published": ("exposure", "HIGH", "관리 포트(SSH·Docker API 등)를 모든 주소에 공개"),
+    "compose-default-password": ("secret-like", "HIGH", "쉬운 기본 비밀번호"),
+    "compose-docker-socket": ("exposure", "HIGH", "Docker 소켓을 컨테이너에 연결"),
+    "compose-host-namespace": ("exposure", "MEDIUM", "호스트 네트워크·PID 공유"),
+    "compose-dangerous-capability": ("exposure", "MEDIUM", "위험한 리눅스 권한(cap_add) 추가"),
+    "sg-db-open-to-world": ("exposure", "CRITICAL", "DB 포트가 전 세계에 열린 보안 그룹"),
+    "sg-admin-open-to-world": ("exposure", "HIGH", "관리 포트가 전 세계에 열린 보안 그룹"),
+    "sg-all-ports-open-to-world": ("exposure", "CRITICAL", "모든 포트가 전 세계에 열린 보안 그룹"),
+}
+WORLD = ("0.0.0.0/0", "::/0")
+
+
+def _u(v):
+    return v[0] if isinstance(v, list) and len(v) == 1 else v
+
+
+def _s(v):
+    return str(_u(v)).strip('"')
+
+
+def _port(spec):
+    """Compose ports 한 줄에서 (컨테이너 포트 범위, 외부에 열리는가)를 얻는다."""
+    if isinstance(spec, dict):
+        target = str(spec.get("target", ""))
+        return target, spec.get("published") is not None and str(spec.get("host_ip", "")) not in ("127.0.0.1", "::1", "localhost")
+    text = str(spec).split("/")[0]
+    loopback = text.startswith(("127.0.0.1:", "[::1]:", "localhost:"))
+    return text.rsplit(":", 1)[-1], not loopback  # "3306"만 적어도 임의 포트로 공개된다
+
+
+def _hits(port_range, ports):
+    try:
+        lo, _, hi = port_range.partition("-")
+        lo, hi = int(lo), int(hi or lo)
+    except ValueError:
+        return []
+    return [p for p in ports if lo <= p <= hi]
+
+
+def _load_yaml(text):
+    """별칭(&, *)을 펼친 크기를 먼저 센다. 몇백 바이트로 메모리를 다 쓰게 만드는 파일을 막는다."""
+    root, sizes = yaml.compose(text, yaml.SafeLoader), {}
+
+    def size(node):
+        if id(node) not in sizes:
+            sizes[id(node)] = MAX_NODES + 1  # 자기 자신을 가리키는 별칭도 한도를 넘게 한다
+            kids = [x for pair in node.value for x in pair] if isinstance(node, yaml.MappingNode) else node.value if isinstance(node, yaml.SequenceNode) else []
+            sizes[id(node)] = 1 + sum(map(size, kids))
+        return sizes[id(node)]
+
+    if root and size(root) > MAX_NODES:
+        raise ValueError("별칭을 펼친 크기가 한도를 넘음")
+    return yaml.safe_load(text) or {}
+
+
+def compose(path, rel):
+    doc = _load_yaml(path.read_text(errors="replace"))
+    for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
+        if not isinstance(svc, dict):
+            continue
+        if svc.get("privileged") is True:
+            yield "compose-privileged", name
+        for spec in svc.get("ports") or []:
+            rng, public = _port(spec)
+            if public and _hits(rng, DB):
+                yield "compose-db-port-published", f"{name}:{rng}"
+            if public and _hits(rng, ADMIN):
+                yield "compose-admin-port-published", f"{name}:{rng}"
+        env = svc.get("environment") or {}
+        env = env if isinstance(env, dict) else dict(str(e).split("=", 1) for e in env if "=" in str(e))
+        for k, v in env.items():
+            if any(w in k.upper() for w in ("PASSWORD", "PASSWD", "PWD")) and v and not str(v).startswith("${") \
+                    and any(w in str(v).lower() for w in WEAK):
+                yield "compose-default-password", f"{name}.{k}"  # 값은 남기지 않는다
+        for vol in svc.get("volumes") or []:
+            if "docker.sock" in str(vol if not isinstance(vol, dict) else vol.get("source", "")):
+                yield "compose-docker-socket", name
+        if svc.get("network_mode") == "host" or svc.get("pid") == "host":
+            yield "compose-host-namespace", name
+        if {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"} & {str(c).upper() for c in svc.get("cap_add") or []}:
+            yield "compose-dangerous-capability", name
+
+
+def _ingress(rule, name):
+    cidrs = str(rule.get("cidr_blocks")) + str(rule.get("ipv6_cidr_blocks")) + str(rule.get("cidr_ipv4")) + str(rule.get("cidr_ipv6"))
+    if not any(w in cidrs for w in WORLD):
+        return
+    try:
+        lo, hi = int(_u(rule.get("from_port", 0))), int(_u(rule.get("to_port", 0)))
+    except (TypeError, ValueError):
+        return
+    if _s(rule.get("protocol", rule.get("ip_protocol", ""))) == "-1" or (lo, hi) in ((0, 0), (0, 65535)):
+        yield "sg-all-ports-open-to-world", name
+    elif any(lo <= p <= hi for p in DB):
+        yield "sg-db-open-to-world", name
+    elif any(lo <= p <= hi for p in ADMIN):
+        yield "sg-admin-open-to-world", name
+
+
+def terraform(path, rel):
+    doc = hcl2.loads(path.read_text(errors="replace"))
+    for block in doc.get("resource", []):
+        for kind, body in block.items():
+            kind = _s(kind)
+            for name, conf in body.items():
+                name = _s(name)
+                if kind == "aws_security_group":
+                    for rule in conf.get("ingress", []) or []:
+                        yield from _ingress(rule, name)
+                elif kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress":
+                    yield from _ingress(conf, name)
+                elif kind == "aws_vpc_security_group_ingress_rule":
+                    yield from _ingress(conf, name)
+
+
+def run(root):
+    """root 아래의 Compose와 Terraform 파일을 읽는다. 반환: (발견 목록, 읽지 못한 파일)."""
+    root = Path(root)
+    found, errors = [], []
+    for dirpath, _, names in os.walk(root):
+        for n in sorted(names):
+            p = Path(dirpath, n)
+            rel = p.relative_to(root).as_posix()
+            fn = compose if (n.startswith(("docker-compose", "compose")) and n.endswith((".yml", ".yaml"))) else \
+                terraform if n.endswith(".tf") else None
+            if not fn:
+                continue
+            if p.stat().st_size > MAX_BYTES:
+                errors.append(f"{rel}: 1MB보다 커서 읽지 않음")
+                continue
+            try:
+                for rule, resource in fn(p, rel):
+                    cat, sev, title = RULES[rule]
+                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title})
+            except Exception as e:  # 잘못된 YAML·HCL은 그 파일만 '확인 못 함'
+                errors.append(f"{rel}: 읽지 못함({type(e).__name__})")
+    return found, errors
+
+
+def routes(root):
+    """도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
+    out = []
+    for p in sorted(Path(root).rglob("*.py")):
+        rel = p.relative_to(root).as_posix()
+        if not p.is_file() or p.stat().st_size > MAX_BYTES:
+            continue
+        try:
+            mod = ast.parse(p.read_bytes())
+        except (SyntaxError, ValueError, MemoryError, RecursionError):
+            continue
+        for node in ast.walk(mod):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for d in node.decorator_list:
+                if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args
+                        and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str)):
+                    continue
+                verb, route = d.func.attr.lower(), d.args[0].value
+                if verb not in ("get", "post", "put", "patch", "delete", "route", "api_route"):
+                    continue
+                methods = [verb.upper()] if verb not in ("route", "api_route") else ["GET"]
+                for kw in d.keywords:
+                    if kw.arg == "methods" and isinstance(kw.value, (ast.List, ast.Tuple)):
+                        methods = [e.value.upper() for e in kw.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                where = f"{rel}:{node.lineno}"
+                label = f"{'/'.join(methods)} {route}"
+                if re.search(r"<[^>]+>|\{[^}]+\}", route) and "GET" in methods:
+                    out.append({"kind": "owner", "route": label, "where": where,
+                                "text": f"{label}: ID로 자료를 여는 경로. 요청한 사람이 그 자료의 주인인지 확인하는지는 도구로 알 수 없음"})
+                if set(methods) & {"POST", "PUT", "PATCH", "DELETE"} or "admin" in route.lower():
+                    out.append({"kind": "auth", "route": label, "where": where,
+                                "text": f"{label}: 바꾸거나 관리하는 기능. 로그인과 권한을 확인하는지는 도구로 알 수 없음"})
+    return out
+
+
+if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세스에서 읽는다. 큰 입력이 서버의 메모리와 시간을 쓰지 못하게 한다
+    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+    found_, errors_ = run(sys.argv[1])
+    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1])}, sys.stdout)
