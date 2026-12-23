@@ -1,0 +1,333 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "activemq-jolokia",
+ "cve": [
+  "CVE-2026-34197"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2024-32114",
+   "note": "6.0.0~6.1.1에서 이 주소의 인증이 빠진 취약점. 함께 있으면 로그인 없이 공격됨"
+  }
+ ],
+ "name": "관리 기능이 문이 된 ActiveMQ",
+ "nickname": "ActiveMQ Jolokia",
+ "summary": "메시지 서버의 관리 창구가 \"이 주소에 연결해라\"는 요청을 받아 원격 설정 파일까지 실행해 버린 취약점입니다. 13년 동안 숨어 있었습니다.",
+ "category": "web",
+ "tags": [
+  "Java",
+  "메시지 서버",
+  "관리 API",
+  "AI 발견"
+ ],
+ "date": {
+  "value": "2026-04-07",
+  "label": "공개",
+  "src": [
+   "h3"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "Red Hat"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-34197",
+   "cve_published": "2026-04-07",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-94",
+    "CWE-78"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-04-16",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Apache ActiveMQ Classic 5.x",
+   "versions": "5.19.4 미만",
+   "fixed": "5.19.4",
+   "src": [
+    "apache",
+    "cve"
+   ]
+  },
+  {
+   "product": "Apache ActiveMQ Classic 6.x",
+   "versions": "6.0.0 이상 6.2.3 미만",
+   "fixed": "6.2.3",
+   "src": [
+    "apache",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "ActiveMQ는 시스템끼리 주고받는 메시지를 맡아 두는 우체국 같은 프로그램입니다. 은행과 공장의 안쪽 깊은 곳에서 많이 씁니다.",
+   "src": [
+    "apache"
+   ]
+  },
+  {
+   "text": "Horizon3의 Naveen Sunkavally는 AI 모델 Claude에게 소스를 먼저 읽혀 약 10분 만에 이 길을 찾았다고 적었습니다. 글 제목부터 \"Claude와 함께한 10분\"입니다.",
+   "src": [
+    "h3"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "관리 창구(Jolokia)는 원래 상태를 보는 용도지만 기본 정책이 ActiveMQ의 모든 관리 기능을 실행하도록 허락했습니다. 그중 \"다른 서버와 연결하기\" 기능은 받은 주소를 풀이하면서 원격 설정 파일을 가져와 읽습니다. 자바의 Spring 설정 파일은 읽는 것만으로 안에 적힌 객체를 만들고 실행하므로, 연결 요청이 곧 명령 실행이 됩니다.",
+  "src": [
+   "apache",
+   "h3"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "j",
+    "label": "관리 창구(Jolokia)",
+    "role": "component"
+   },
+   {
+    "id": "b",
+    "label": "ActiveMQ 서버",
+    "role": "victim"
+   },
+   {
+    "id": "x",
+    "label": "공격자의 설정 파일",
+    "role": "attacker"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "j",
+    "title": "기본 비밀번호로 들어감",
+    "detail": "admin과 admin 그대로 둔 서버가 많습니다. 일부 6.x 버전은 인증 자체가 빠져 있었습니다."
+   },
+   {
+    "from": "a",
+    "to": "j",
+    "title": "서버 연결 기능을 부름",
+    "detail": "연결할 주소 자리에 \"내부 서버를 새로 만들되 설정은 이 주소에서 가져오라\"는 뜻의 글자를 넣습니다."
+   },
+   {
+    "from": "b",
+    "to": "x",
+    "title": "원격 설정 파일을 가져옴",
+    "detail": "ActiveMQ가 밖으로 나가 파일을 내려받습니다."
+   },
+   {
+    "from": "x",
+    "to": "b",
+    "title": "설정을 읽는 순간 명령이 실행됨",
+    "detail": "설정이 올바른지 확인하기도 전에 객체가 만들어집니다."
+   }
+  ],
+  "result": "메시지 서버에서 명령을 실행하고 내부망으로 퍼집니다.",
+  "src": [
+   "h3",
+   "h3v",
+   "apache"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "java",
+  "vulnerable": "public String addNetworkConnector(String discoveryAddress) throws Exception {\n    // 어떤 종류의 주소든 그대로 연결을 시도\n    NetworkConnector connector =\n        brokerService.addNetworkConnector(discoveryAddress);",
+  "fixed": "public String addNetworkConnector(String discoveryAddress) throws Exception {\n    validateAllowedUrl(discoveryAddress);   // vm 방식은 거절\n    NetworkConnector connector =\n        brokerService.addNetworkConnector(discoveryAddress);\n\nprivate static void validateAllowedScheme(String scheme) {\n    if (scheme.equals(\"vm\"))\n        throw new IllegalArgumentException(\"VM scheme is not allowed\");\n}",
+  "why": "고친 코드는 위험한 주소 방식(vm)을 막고, 주소 안에 주소가 겹쳐 들어간 경우도 풀어서 확인합니다. 겹침을 5단계까지만 허용해 검사 자체를 마비시키는 것도 막았습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "관리 화면 계정이 필요함. 6.0.0~6.1.1은 다른 취약점 때문에 필요 없음",
+  "interaction": "필요 없음",
+  "reach": "관리 화면 포트(8161)에 닿을 수 있으면 됨",
+  "settings": [
+   "기본 계정(admin, admin)을 바꾸지 않은 서버가 가장 위험합니다."
+  ],
+  "src": [
+   "h3v"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "ActiveMQ 로그",
+    "what": "`vm://`로 시작하고 `brokerConfig=xbean:http`가 들어간 연결 기록"
+   },
+   {
+    "where": "웹 접속 기록",
+    "what": "`/api/jolokia/`로 온 POST 요청 안의 addNetworkConnector"
+   },
+   {
+    "where": "네트워크와 프로세스",
+    "what": "메시지 서버가 밖으로 HTTP 접속을 하고 자바가 낯선 자식 프로세스를 만듦"
+   }
+  ],
+  "detect": [
+   "위의 글자를 로그에서 찾습니다. 정상 운영에서는 거의 나오지 않는 조합입니다."
+  ],
+  "limits": "명령은 경고 로그가 남기 전에 실행됩니다. 경고가 있다면 이미 실행됐다고 봅니다.",
+  "src": [
+   "h3"
+  ]
+ },
+ "defense": {
+  "now": [
+   "5.19.4 또는 6.2.3 이상으로 올립니다.",
+   "기본 비밀번호를 바꾸고 관리 화면은 믿을 수 있는 주소에서만 열리게 합니다."
+  ],
+  "later": [
+   "메시지 서버가 인터넷으로 나가는 접속을 막습니다. 이 공격은 밖에서 파일을 가져오지 못하면 실패합니다.",
+   "관리 API는 \"보기\"만 허용하고 \"실행\"은 필요한 것만 엽니다."
+  ],
+  "src": [
+   "apache",
+   "h3v"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 4월 16일에 실제 공격 목록에 넣었습니다. Fortinet은 한 주 동안 수십 건의 시도를 봤다고 밝혔습니다.",
+   "src": [
+    "kev",
+    "secweek"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "발견자가 \"Claude가 80%, 사람이 20% 포장했다\"고 적었습니다. 소스 첫 검토를 AI에게 맡기는 방식입니다.",
+   "src": [
+    "h3"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "관리용 기능은 일반 기능보다 힘이 셉니다. 보기 위해 열어 둔 창구가 실행까지 허락하지 않는지 확인해야 합니다.",
+ "unverified": [
+  "고친 버전이 자료마다 조금 다릅니다. Apache는 5.19.4와 6.2.3, Horizon3는 5.19.6과 6.2.5를 적었습니다."
+ ],
+ "related": [
+  "log4shell",
+  "weblogic-deser",
+  "freebsd-rpcsec"
+ ],
+ "sources": [
+  {
+   "id": "h3",
+   "title": "10 Minutes with Claude: Remote Code Execution in Apache ActiveMQ (CVE-2026-34197)",
+   "publisher": "Horizon3.ai",
+   "kind": "research",
+   "url": "https://horizon3.ai/intelligence/blogs/cve-2026-34197-activemq-rce-jolokia/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "h3v",
+   "title": "CVE-2026-34197 ActiveMQ Code Injection RCE",
+   "publisher": "Horizon3.ai",
+   "kind": "research",
+   "url": "https://horizon3.ai/attack-research/vulnerabilities/cve-2026-34197/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "apache",
+   "title": "CVE-2026-34197 announcement",
+   "publisher": "Apache ActiveMQ",
+   "kind": "vendor",
+   "url": "https://activemq.apache.org/security-advisories.data/CVE-2026-34197-announcement.txt",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "secweek",
+   "title": "Recent Apache ActiveMQ Vulnerability Exploited in the Wild",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/recent-apache-activemq-vulnerability-exploited-in-the-wild/amp/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "apache/activemq 5.19.3과 5.19.4의 차이(BrokerView.java)",
+   "publisher": "Apache(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/apache/activemq/compare/activemq-5.19.3...activemq-5.19.4",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-34197 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-34197",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-34197 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-34197",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

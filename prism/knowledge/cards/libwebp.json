@@ -1,0 +1,312 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "libwebp",
+ "cve": [
+  "CVE-2023-4863"
+ ],
+ "related_cve": [],
+ "name": "그림 한 장이 모든 브라우저를 흔든 웹피",
+ "nickname": "libwebp",
+ "summary": "웹에서 널리 쓰는 WebP 그림을 푸는 부품이 표의 크기를 잘못 계산해, 그림을 보기만 해도 공격자의 코드가 실행될 수 있던 취약점입니다. 크롬, 파이어폭스와 수많은 앱이 같은 부품을 썼습니다.",
+ "category": "memory",
+ "tags": [
+  "이미지",
+  "허프만 표",
+  "브라우저",
+  "공용 부품",
+  "제로데이"
+ ],
+ "date": {
+  "value": "2023-09-11",
+  "label": "크롬 긴급 수정",
+  "src": [
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-4863",
+   "cve_published": "2023-09-12",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-787"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-09-13",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "libwebp",
+   "versions": "1.3.2 미만",
+   "fixed": "1.3.2",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "Google Chrome",
+   "versions": "116.0.5845.187 미만",
+   "fixed": "116.0.5845.187",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "처음에는 \"크롬의 취약점\"으로만 알려졌습니다. 며칠 뒤에야 같은 부품을 쓰는 파이어폭스, Electron으로 만든 앱, 파이썬의 그림 도구까지 모두 고쳐야 한다는 것이 드러났습니다.",
+   "src": [
+    "cve",
+    "gh"
+   ]
+  },
+  {
+   "text": "애플의 보안팀이 9월 6일 크롬 팀에 알렸고 다음 날 고친 코드가 나왔습니다. 같은 날 애플도 아이폰을 노린 NSO의 공격(BLASTPASS)을 막는 수정판을 냈습니다. 보안 연구자 Ben Hawkes는 두 사건이 같은 결함일 가능성이 높다고 봤습니다.",
+   "src": [
+    "iso"
+   ]
+  },
+  {
+   "text": "자동으로 이상한 그림을 만들어 넣는 검사(퍼징)로는 찾기 어려운 결함이었습니다. 올바른 표를 여러 개 지나간 뒤에야 잘못된 표가 나와야 터지기 때문입니다.",
+   "src": [
+    "iso"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "그림을 작게 줄이려고 자주 나오는 값에 짧은 부호를 붙입니다. 푸는 쪽은 부호표를 만들어 두는데, \"가장 커도 이만큼\"이라고 미리 계산한 크기로 자리를 잡았습니다. 이 계산은 올바르게 만든 표에만 맞았습니다. 일부러 균형을 깨뜨린 표는 더 커서 자리를 넘쳤습니다. 표가 올바른지는 다 쓴 다음에야 확인했습니다.",
+  "src": [
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "브라우저나 메신저",
+    "role": "component"
+   },
+   {
+    "id": "l",
+    "label": "libwebp",
+    "role": "component"
+   },
+   {
+    "id": "u",
+    "label": "사용자의 기기",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "b",
+    "title": "특별히 만든 그림을 보여 줌",
+    "detail": "웹 페이지에 넣거나 메시지로 보냅니다."
+   },
+   {
+    "from": "b",
+    "to": "l",
+    "title": "그림을 풀어 달라고 맡김",
+    "detail": "미리보기를 만들 때도 풀기 때문에 누르지 않아도 됩니다."
+   },
+   {
+    "from": "l",
+    "to": "l",
+    "title": "부호표가 자리를 넘침",
+    "detail": "옆에 있던 다른 자료를 공격자가 고른 값으로 덮어씁니다."
+   },
+   {
+    "from": "l",
+    "to": "u",
+    "title": "덮인 자료를 이용해 코드를 실행함",
+    "detail": "브라우저에서는 울타리를 넘는 다른 결함을 이어 붙입니다."
+   }
+  ],
+  "result": "그림을 본 것만으로 기기에 감시 프로그램이 들어올 수 있습니다.",
+  "src": [
+   "cve",
+   "patch"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 미리 계산한 최대 크기로 한 번만 자리를 잡음 */\nhuffman_tables = (HuffmanCode*)WebPSafeMalloc(\n    num_htree_groups * table_size, sizeof(*huffman_tables));\n...\n/* 표를 쓰면서 앞으로 나아감. 남은 자리는 확인하지 않음 */\nsize = ReadHuffmanCode(alphabet_size, dec, code_lengths, huffman_table);\nhuffman_table += size;",
+  "fixed": "/* 먼저 크기만 재고 올바른 표인지 확인 */\nconst int total_size =\n    BuildHuffmanTable(NULL, root_bits, code_lengths, code_lengths_size, NULL);\nif (total_size == 0 || root_table == NULL) return total_size;\nif (root_table->curr_segment->curr_table + total_size >=\n    root_table->curr_segment->start + root_table->curr_segment->size) {\n    /* 자리가 모자라면 새로 잡음 */\n    ...\n}",
+  "why": "\"이보다 클 리 없다\"는 계산을 믿지 않고, 실제 크기를 먼저 재고 나서 씁니다. 재고, 확인하고, 쓰는 순서입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "그림이 화면에 나오면 됨",
+  "reach": "웹 페이지, 메시지, 그림을 처리하는 서버",
+  "settings": [
+   "특별한 설정이 없어도 됩니다."
+  ],
+  "src": [
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "브라우저나 앱의 오류 기록",
+    "what": "그림을 푸는 도중 비정상으로 꺼짐"
+   },
+   {
+    "where": "회사의 프로그램 목록",
+    "what": "낡은 libwebp가 든 앱"
+   }
+  ],
+  "detect": [
+   "소프트웨어 부품 목록(SBOM)에서 `libwebp` 1.3.2 미만을 찾습니다."
+  ],
+  "limits": "성공한 공격은 흔적이 거의 없습니다. 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "cve",
+   "gh"
+  ]
+ },
+ "defense": {
+  "now": [
+   "브라우저와 메신저, 그림을 다루는 서버 프로그램을 모두 업데이트합니다."
+  ],
+  "later": [
+   "앱 안에 함께 들어 있는 부품까지 목록으로 관리합니다.",
+   "그림을 푸는 일은 권한이 거의 없는 격리된 곳에서 합니다."
+  ],
+  "src": [
+   "cve",
+   "gh"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA는 2023년 9월 13일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "Pillow, Electron을 비롯한 많은 프로젝트가 같은 수정판을 따로따로 내야 했습니다.",
+   "src": [
+    "gh"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "취약점은 \"크롬\"이 아니라 \"부품\"에 있었습니다. 내가 쓰는 앱에 어떤 부품이 들었는지 모르면 고쳤는지도 알 수 없습니다.",
+ "unverified": [
+  "BLASTPASS와 같은 결함이라는 것은 연구자의 추정이고 공식 기록에는 나오지 않습니다."
+ ],
+ "related": [
+  "forcedentry",
+  "imagetragick",
+  "heartbleed",
+  "sqlite-bigsleep"
+ ],
+ "sources": [
+  {
+   "id": "patch",
+   "title": "Fix OOB write in BuildHuffmanTable(902bc91)",
+   "publisher": "libwebp(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/webmproject/libwebp/commit/902bc9190331343b2017211debcec8d2ab87e17a",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "gh",
+   "title": "libwebp: OOB write in BuildHuffmanTable(GHSA-j7hp-h8jx-5ppr)",
+   "publisher": "GitHub Advisory Database",
+   "kind": "vendor",
+   "url": "https://github.com/advisories/GHSA-j7hp-h8jx-5ppr",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "iso",
+   "title": "The WebP 0day",
+   "publisher": "Isosceles",
+   "kind": "research",
+   "url": "https://blog.isosceles.com/the-webp-0day/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-4863 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-4863",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-4863 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-4863",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

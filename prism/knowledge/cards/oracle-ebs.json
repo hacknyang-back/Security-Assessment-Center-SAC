@@ -1,0 +1,289 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "oracle-ebs",
+ "cve": [
+  "CVE-2025-61882"
+ ],
+ "related_cve": [],
+ "name": "회사 살림 프로그램이 털린 Oracle EBS",
+ "nickname": "Oracle EBS 제로데이",
+ "summary": "회계와 인사를 맡는 회사용 프로그램 Oracle E-Business Suite를 로그인 없이 뚫어, 여러 회사의 자료를 훔치고 돈을 요구한 사건입니다.",
+ "category": "web",
+ "tags": [
+  "Oracle",
+  "자료 탈취",
+  "협박",
+  "제로데이",
+  "랜섬웨어 조직"
+ ],
+ "date": {
+  "value": "2025-10-04",
+  "label": "Oracle의 긴급 공지",
+  "src": [
+   "ora"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Oracle"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-61882",
+   "cve_published": "2025-10-05",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Oracle",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-287"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2025-10-06",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Oracle E-Business Suite",
+   "versions": "12.2.3부터 12.2.14까지",
+   "fixed": "2025년 10월 긴급 패치(2023년 10월 정기 패치가 먼저 필요)",
+   "src": [
+    "ora",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "9월 29일, 여러 회사가 자료를 훔쳤다고 주장하는 메일을 받았습니다. CrowdStrike는 이 메일을 보낸 이들을 랜섬웨어 조직 Cl0p과 이어진 GRACEFUL SPIDER로 봤습니다.",
+   "src": [
+    "cs"
+   ]
+  },
+  {
+   "text": "공격은 이미 8월 9일부터 시작된 상태였습니다. Oracle의 공지는 두 달 가까이 지난 10월 4일에 나왔습니다.",
+   "src": [
+    "cs",
+    "ora"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "로그인을 확인하지 않는 주소가 하나 있었고, 그 뒤에 보고서 틀을 올리고 미리 보는 기능이 있었습니다. 보고서 틀(XSLT)은 겉으로는 문서 모양이지만 프로그램 명령을 부를 수 있는 형식입니다. 남이 준 틀을 그대로 돌리면 남이 준 프로그램을 돌리는 것과 같습니다.",
+  "src": [
+   "cs",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격 조직",
+    "role": "attacker"
+   },
+   {
+    "id": "y",
+    "label": "SyncServlet(로그인 우회)",
+    "role": "component"
+   },
+   {
+    "id": "x",
+    "label": "보고서 틀 기능",
+    "role": "component"
+   },
+   {
+    "id": "e",
+    "label": "EBS 서버와 회사 자료",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "y",
+    "title": "로그인 없이 관리자 접속을 얻음",
+    "detail": "확인을 빠뜨린 주소를 이용합니다."
+   },
+   {
+    "from": "a",
+    "to": "x",
+    "title": "악성 보고서 틀을 올림",
+    "detail": "데이터베이스에 정상 틀처럼 저장됩니다."
+   },
+   {
+    "from": "x",
+    "to": "e",
+    "title": "미리 보기를 눌러 실행함",
+    "detail": "틀 속의 명령이 서버에서 돕니다. 서버가 공격자 쪽으로 443번 연결을 엽니다."
+   },
+   {
+    "from": "e",
+    "to": "a",
+    "title": "자료를 빼내고 협박함",
+    "detail": "웹셸로 머물며 자료를 옮긴 뒤 몇 주 지나 협박 메일을 보냅니다."
+   }
+  ],
+  "result": "회계, 인사, 거래처 자료가 한꺼번에 빠져나갑니다.",
+  "src": [
+   "cs"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "java",
+  "vulnerable": "// 받은 틀을 그대로 실행함. 틀 안에서 자바 기능을 부를 수 있음\nTransformer t = TransformerFactory.newInstance()\n    .newTransformer(new StreamSource(uploadedTemplate));\nt.transform(data, output);",
+  "fixed": "requireRole(user, \"REPORT_ADMIN\");               // 1) 권한 확인\nTransformerFactory f = TransformerFactory.newInstance();\nf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);\nf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, \"\");\nf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, \"\");\nf.newTransformer(new StreamSource(uploadedTemplate)) // 2) 기능을 뺀 채 실행\n .transform(data, output);",
+  "why": "틀, 서식, 매크로처럼 문서로 보이는 것도 명령이 들어갈 수 있으면 프로그램입니다. 위험한 기능을 끄고 믿는 사람만 올리게 합니다. 이 예시는 원리를 보여 주는 것이고 Oracle의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "EBS 웹 화면이 인터넷에 열려 있어야 합니다."
+  ],
+  "src": [
+   "ora",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "보고서 틀이 저장된 DB 표",
+    "what": "`xdo_templates_vl`에서 최근에 생긴 낯선 이름의 틀"
+   },
+   {
+    "where": "DB의 icx_sessions 표",
+    "what": "사용자 번호 0(sysadmin)이나 6(guest)의 수상한 접속"
+   },
+   {
+    "where": "서버 프로세스",
+    "what": "자바가 bash를 띄워 시스템 정보를 확인"
+   },
+   {
+    "where": "방화벽 기록",
+    "what": "EBS 서버의 자바가 바깥 443번으로 먼저 연결"
+   }
+  ],
+  "detect": [
+   "8월 9일 이후의 기록부터 봅니다."
+  ],
+  "limits": "공격자가 틀을 지웠을 수 있습니다. DB 백업과 비교하면 도움이 됩니다.",
+  "src": [
+   "cs"
+  ]
+ },
+ "defense": {
+  "now": [
+   "긴급 패치를 넣습니다. 2023년 10월 정기 패치가 먼저 들어가 있어야 합니다.",
+   "EBS를 인터넷에서 닫거나 웹 방화벽을 앞에 둡니다.",
+   "패치 전에 이미 들어왔는지 위의 흔적을 확인합니다."
+  ],
+  "later": [
+   "업무 서버가 바깥으로 먼저 연결하지 못하게 합니다.",
+   "이런 대형 프로그램의 패치 일정을 미리 정해 둡니다."
+  ],
+  "src": [
+   "ora",
+   "cs"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CrowdStrike는 여러 조직에서 자료 유출이 있었다고 봤지만 숫자는 밝히지 않았습니다.",
+   "src": [
+    "cs"
+   ]
+  },
+  {
+   "text": "CISA가 10월 6일에 실제 공격 목록에 넣었고 랜섬웨어 조직이 썼다고 표시했습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "요즘 랜섬웨어 조직은 파일을 잠그지 않고 훔치기만 합니다. 백업이 있어도 막을 수 없는 피해입니다.",
+ "unverified": [
+  "첫 공격 날짜는 CrowdStrike가 \"조사에 따라 바뀔 수 있다\"고 적었습니다.",
+  "조직의 정체도 \"중간 정도의 확신\"이라고 했습니다."
+ ],
+ "related": [
+  "moveit",
+  "toolshell",
+  "weblogic-deser"
+ ],
+ "sources": [
+  {
+   "id": "cs",
+   "title": "CrowdStrike Identifies Campaign Targeting Oracle E-Business Suite via Zero-Day Vulnerability Tracked as CVE-2025-61882",
+   "publisher": "CrowdStrike",
+   "kind": "vendor",
+   "url": "https://www.crowdstrike.com/en-us/blog/crowdstrike-identifies-campaign-targeting-oracle-e-business-suite-zero-day-CVE-2025-61882/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "ora",
+   "title": "Oracle Security Alerts CVE-2025-61882",
+   "publisher": "Oracle",
+   "kind": "vendor",
+   "url": "https://www.oracle.com/security-alerts/alert-cve-2025-61882.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-61882 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-61882",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-61882 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-61882",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

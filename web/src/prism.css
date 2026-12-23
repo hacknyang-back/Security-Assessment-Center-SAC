@@ -1,6 +1,6 @@
 /* 공통 디자인(.hn-*) 위에 Prism에 필요한 것만 더한다. 색은 토큰만 쓴다. */
 .hn-main > * + * { margin-top: 16px; }
-.hn-main { overflow-wrap: break-word; word-break: keep-all; } .hn-main p { margin-block: 0; } .hn-main p + p { margin-top: 8px; } .hn-main code { overflow-wrap: anywhere; }
+.hn-main { overflow-wrap: break-word; word-break: keep-all; } .hn-main p { margin-block: 0; } .hn-main p + p { margin-top: 8px; } .hn-main code { overflow-wrap: anywhere; } .hn-main td[data-label="위치"] { min-width: 100px; }
 .hn-main a:not(.hn-btn) { color: var(--hn-brand-text); text-underline-offset: 3px; }
 .hn-panel + .hn-panel { margin-top: 16px; }
 .hn-lead { max-width: 76ch; }
@@ -69,6 +69,7 @@ tr.more > td { background: var(--hn-bg-head); } tr.more > td > * + * { margin-to
 
 .graph { display: grid; grid-template-columns: minmax(0, 1fr); } .graph.open { grid-template-columns: minmax(0, 1fr) 360px; } .graph { gap: 16px; align-items: start; } .graph .hn-panel + .hn-panel { margin-top: 0; } .cy { min-height: 380px; } .graph > .hn-panel:nth-child(2) .hn-panel-body { max-height: min(66vh, 640px); overflow: auto; }
 .side-check + .side-check, .graph section section + section { border-top: 1px solid var(--hn-line); padding-top: 12px; } .graph h4 { margin: 0 0 8px; } .ev > li { display: block; }
+.learn { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--hn-fs-sm); } td .learn { margin-top: 4px; } .learns { display: grid; gap: 6px; justify-items: start; }
 .report { display: block; width: 100%; height: 72vh; border: 0; background: #fff; }
 
 /* 3티어 비교: 한 계층에 세 가지 시선. 다른 점을 위에, 세 칸을 아래에 둔다 */

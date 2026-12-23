@@ -1,0 +1,278 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "goto-fail",
+ "cve": [
+  "CVE-2014-1266"
+ ],
+ "related_cve": [],
+ "name": "한 줄 더 쓴 죄, 애플 goto fail",
+ "nickname": "goto fail",
+ "summary": "같은 줄이 실수로 두 번 들어가 서명 확인을 건너뛴 탓에, 아이폰과 맥의 암호화 통신을 중간에서 엿보고 바꿀 수 있던 취약점입니다.",
+ "category": "protocol",
+ "tags": [
+  "애플",
+  "TLS",
+  "서명 확인",
+  "복사 실수"
+ ],
+ "date": {
+  "value": "2014-02-21",
+  "label": "iOS 수정판 배포",
+  "src": [
+   "iv"
+  ]
+ },
+ "severity": {
+  "score": 7.4,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2014-1266",
+   "cve_published": "2014-02-22",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.4,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "2.0",
+     "score": 5.8,
+     "severity": "medium",
+     "vector": "AV:N/AC:M/Au:N/C:P/I:P/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-295"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "iOS 7",
+   "versions": "7.0.6 미만",
+   "fixed": "7.0.6",
+   "src": [
+    "cve",
+    "iv"
+   ]
+  },
+  {
+   "product": "iOS 6",
+   "versions": "6.1.6 미만",
+   "fixed": "6.1.6",
+   "src": [
+    "cve",
+    "iv"
+   ]
+  },
+  {
+   "product": "OS X 10.9",
+   "versions": "10.9.2 미만",
+   "fixed": "10.9.2",
+   "src": [
+    "cve",
+    "iv"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "애플이 짧은 안내만 남기고 급히 업데이트를 내자, 연구자들이 공개된 소스에서 원인을 찾아냈습니다. `goto fail;`이라는 줄이 두 번 적혀 있었습니다.",
+   "src": [
+    "iv"
+   ]
+  },
+  {
+   "text": "아이폰이 먼저 고쳐지고 맥은 며칠 뒤에 고쳐져 그 사이가 위험했습니다.",
+   "src": [
+    "iv"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "C 언어에서 중괄호가 없는 `if`는 바로 다음 한 줄만 다스립니다. 두 번째 `goto fail;`은 `if`에 딸리지 않아 언제나 실행됐습니다. 그때까지는 오류가 없었으므로 결과는 \"성공\"이었고, 그 아래에 있던 진짜 서명 확인은 한 번도 실행되지 않았습니다.",
+  "src": [
+   "iv"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "같은 와이파이의 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "i",
+    "label": "아이폰과 맥",
+    "role": "victim"
+   },
+   {
+    "id": "b",
+    "label": "진짜 은행 서버",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "i",
+    "to": "a",
+    "title": "은행에 접속하려 함",
+    "detail": "카페 와이파이처럼 중간에 낀 사람이 통신을 받습니다."
+   },
+   {
+    "from": "b",
+    "to": "a",
+    "title": "진짜 인증서를 받아 옴",
+    "detail": "인증서는 누구에게나 보여 주는 것이라 얻기 쉽습니다."
+   },
+   {
+    "from": "a",
+    "to": "i",
+    "title": "진짜 인증서와 가짜 서명을 보냄",
+    "detail": "그 인증서의 주인이라는 증거(서명)는 만들 수 없으니 아무 값이나 넣습니다."
+   },
+   {
+    "from": "i",
+    "to": "i",
+    "title": "서명을 확인하지 않고 성공으로 처리함",
+    "detail": "자물쇠 그림이 정상으로 보입니다."
+   },
+   {
+    "from": "a",
+    "to": "b",
+    "title": "가운데서 모두 읽고 바꿈",
+    "detail": "비밀번호와 화면을 마음대로 다룹니다."
+   }
+  ],
+  "result": "암호화된 것처럼 보이지만 공격자와 통신하고 있습니다.",
+  "src": [
+   "iv"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "if ((err = SSLHashSHA1.update(&hashCtx, &serverRandom)) != 0)\n    goto fail;\nif ((err = SSLHashSHA1.update(&hashCtx, &signedParams)) != 0)\n    goto fail;\n    goto fail;      /* 언제나 실행됨. 이때 err는 0(성공) */\nif ((err = SSLHashSHA1.final(&hashCtx, &hashOut)) != 0)\n    goto fail;\nerr = sslRawVerify(...);   /* 서명 확인: 여기까지 오지 못함 */",
+  "fixed": "if ((err = SSLHashSHA1.update(&hashCtx, &signedParams)) != 0) {\n    goto fail;\n}\nif ((err = SSLHashSHA1.final(&hashCtx, &hashOut)) != 0) {\n    goto fail;\n}\nerr = sslRawVerify(...);   /* 이제 실행됨 */",
+  "why": "중괄호를 늘 쓰면 이런 줄은 바로 눈에 띕니다. 더 중요한 것은 시험입니다. \"틀린 서명을 넣으면 거절하는가\"를 한 번만 시험했어도 잡혔습니다. 왼쪽은 공개된 애플 코드의 해당 부분이고, 오른쪽은 줄을 지우고 중괄호를 더한 예시입니다.",
+  "src": [
+   "iv"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "피해자가 평소처럼 접속하면 됨",
+  "reach": "같은 와이파이처럼 통신의 중간에 있어야 함",
+  "settings": [
+   "Chrome과 Firefox는 다른 암호 라이브러리를 써서 해당하지 않았습니다.",
+   "인증서를 고정해 두는 앱도 막지 못했습니다. 인증서는 진짜였기 때문입니다."
+  ],
+  "src": [
+   "iv"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "기기",
+    "what": "남는 흔적이 거의 없음"
+   }
+  ],
+  "detect": [
+   "일부러 틀린 서명을 주는 시험 서버에 접속해 연결이 되면 취약한 것입니다. 발견 당시 이런 시험 사이트가 공개됐습니다."
+  ],
+  "limits": "공격이 있었는지는 나중에 알 수 없습니다. 버전으로 판단합니다.",
+  "src": [
+   "iv"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판 이상인지 확인합니다. 지금 쓰는 기기에는 없는 결함입니다."
+  ],
+  "later": [
+   "암호 코드에는 \"실패해야 하는 경우\"의 시험을 반드시 넣습니다.",
+   "실행되지 않는 코드를 알려 주는 컴파일러 경고(`-Wunreachable-code`)를 켭니다.",
+   "중괄호를 늘 쓰도록 자동 검사에 넣습니다."
+  ],
+  "src": [
+   "iv"
+  ]
+ },
+ "impact": [
+  {
+   "text": "실제 피해가 확인됐다는 내용은 읽은 원문에 없습니다.",
+   "src": [
+    "iv"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"성공하는 경우\"만 시험하면 언제나 성공하는 프로그램을 만들게 됩니다.",
+ "unverified": [
+  "줄이 왜 두 번 들어갔는지는 애플이 밝히지 않았습니다."
+ ],
+ "related": [
+  "heartbleed",
+  "curveball",
+  "mysql-memcmp",
+  "poodle"
+ ],
+ "sources": [
+  {
+   "id": "iv",
+   "title": "ImperialViolet - Apple's SSL/TLS bug",
+   "publisher": "Adam Langley",
+   "kind": "research",
+   "url": "https://www.imperialviolet.org/2014/02/22/applebug.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2014-1266 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2014-1266",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2014-1266 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2014-1266",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

@@ -1,0 +1,292 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "nextjs-middleware",
+ "cve": [
+  "CVE-2025-29927"
+ ],
+ "related_cve": [],
+ "name": "머리말 한 줄로 문지기를 지나친 Next.js",
+ "nickname": "Next.js 미들웨어 우회",
+ "summary": "웹 뼈대 Next.js가 자기끼리 쓰는 표시를 바깥에서 온 요청에서도 믿어, 머리말 한 줄이면 로그인 검사를 건너뛸 수 있던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "Next.js",
+  "권한 검사",
+  "HTTP 머리말",
+  "내부 표시"
+ ],
+ "date": {
+  "value": "2025-03-21",
+  "label": "공개",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "severity": {
+  "score": 9.1,
+  "version": "3.1",
+  "level": "critical",
+  "by": "GitHub"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-29927",
+   "cve_published": "2025-03-21",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.1,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "by": "GitHub",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-285",
+    "CWE-863"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-12-16",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Next.js",
+   "versions": "11.1.4부터 각 계열의 수정판 미만",
+   "fixed": "12.3.5, 13.5.9, 14.2.25, 15.2.3",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Next.js의 미들웨어는 모든 요청이 먼저 지나는 문지기입니다. 많은 개발자가 로그인 검사를 여기에만 두었습니다.",
+   "src": [
+    "jf",
+    "sim"
+   ]
+  },
+  {
+   "text": "Allam Rachid와 Allam Yasser가 찾았습니다.",
+   "src": [
+    "ghsa"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "문지기가 자기 자신을 끝없이 다시 부르는 일을 막으려고, 이미 지나간 문지기의 이름을 `x-middleware-subrequest`라는 머리말에 적어 두었습니다. 그런데 바깥 손님이 이 머리말을 직접 적어 와도 그대로 믿었습니다. \"벌써 지나왔다\"고 적힌 쪽지를 손님이 직접 써 온 셈입니다.",
+  "src": [
+   "ghsa",
+   "jf"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "미들웨어(문지기)",
+    "role": "component"
+   },
+   {
+    "id": "p",
+    "label": "관리자 화면",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "내부용 머리말을 붙여 요청함",
+    "detail": "문지기의 이름은 정해진 몇 가지뿐이라 짐작하기 쉽습니다."
+   },
+   {
+    "from": "m",
+    "to": "m",
+    "title": "이미 검사했다고 판단함",
+    "detail": "같은 이름이 적혀 있으면 문지기 코드를 실행하지 않습니다."
+   },
+   {
+    "from": "m",
+    "to": "p",
+    "title": "검사 없이 넘김",
+    "detail": "관리자 화면이 스스로 다시 확인하지 않으면 그대로 열립니다."
+   }
+  ],
+  "result": "로그인 없이 보호된 화면과 기능에 닿습니다.",
+  "src": [
+   "ghsa",
+   "jf"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "ts",
+  "vulnerable": "// 바깥에서 온 요청의 머리말을 거르지 않고 안쪽으로 넘김\n// x-middleware-subrequest가 있으면 미들웨어를 건너뜀",
+  "fixed": "// 서버가 켜질 때 아무도 모르는 번호를 하나 만듦\nconst randomBytes = new Uint8Array(8);\ncrypto.getRandomValues(randomBytes);\nglobalThis[Symbol.for('@next/middleware-subrequest-id')] =\n  Buffer.from(randomBytes).toString('hex');\n\n// 그 번호가 함께 오지 않은 표시는 지움\nif (header === 'x-middleware-subrequest' &&\n    headers['x-middleware-subrequest-id'] !==\n      globalThis[Symbol.for('@next/middleware-subrequest-id')]) {\n  delete headers['x-middleware-subrequest'];\n}",
+  "why": "내부용 표시가 바깥에서도 올 수 있다면, 안에서 왔다는 증거를 함께 요구해야 합니다. 앞의 칸은 코드가 없던 자리를 말로 적은 것입니다. 뒤의 코드는 핵심만 줄여 옮겼습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "로그인 검사를 미들웨어에만 둔 앱이어야 합니다.",
+   "직접 운영하는 서버가 대상이고 Vercel에 올린 앱은 보호됐습니다."
+  ],
+  "src": [
+   "ghsa",
+   "sim"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "바깥에서 온 요청에 `x-middleware-subrequest` 머리말이 있음. 정상 브라우저는 보내지 않음"
+   },
+   {
+    "where": "앱 기록",
+    "what": "로그인 정보가 없는데 성공한 관리자 화면 요청"
+   }
+  ],
+  "detect": [
+   "앞단 서버에서 이 머리말이 든 요청을 기록하고 막습니다."
+  ],
+  "limits": "많은 서버가 머리말을 기록하지 않으므로 지난 공격은 알기 어렵습니다.",
+  "src": [
+   "jf"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다.",
+   "바로 올릴 수 없으면 앞단에서 `x-middleware-subrequest` 머리말이 든 요청을 막습니다."
+  ],
+  "later": [
+   "권한은 문지기뿐 아니라 자료를 꺼내는 곳에서도 다시 확인합니다.",
+   "HTTP 머리말로 내부 표시를 만들 때는 앞단에서 바깥 것을 지우도록 합니다."
+  ],
+  "src": [
+   "ghsa",
+   "jf"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 공개 1년 9개월 뒤인 2026년 12월 16일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "공개 당시에는 확인된 피해 숫자가 원문에 없었습니다.",
+   "src": [
+    "ghsa",
+    "jf"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "요청에 적힌 것은 모두 손님이 쓴 것입니다. 우리끼리 쓰는 표시도 예외가 아닙니다.",
+ "unverified": [
+  "CVE 기록에는 2026년 11월 이탈리아 기관의 AI 자동 공격 보고서가 참고 자료로 붙어 있습니다. 내용을 직접 읽지 못해 AI 공격 표시는 붙이지 않았습니다."
+ ],
+ "related": [
+  "starlette-host",
+  "gpustack",
+  "react2shell"
+ ],
+ "sources": [
+  {
+   "id": "ghsa",
+   "title": "Authorization Bypass in Next.js Middleware",
+   "publisher": "Next.js(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/vercel/next.js/security/advisories/GHSA-f82v-jwr5-mffw",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "jf",
+   "title": "CVE-2025-29927 - Authorization Bypass Vulnerability in Next.js: All You Need to Know",
+   "publisher": "JFrog",
+   "kind": "research",
+   "url": "https://jfrog.com/blog/cve-2025-29927-next-js-authorization-bypass/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "sim",
+   "title": "Next.js and the corrupt middleware: the authorizing artifact",
+   "publisher": "Simon Willison",
+   "kind": "reference",
+   "url": "https://simonwillison.net/2025/Mar/23/nextjs-and-the-corrupt-middleware",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "next.js 커밋 52a078d(내부 머리말 거르기)",
+   "publisher": "Next.js(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/vercel/next.js/commit/52a078da3884efe6501613c7834a3d02a91676d2",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-29927 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-29927",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-29927 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-29927",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

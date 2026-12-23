@@ -1,0 +1,354 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "eternalblue",
+ "cve": [
+  "CVE-2017-0144"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2017-0145",
+   "note": "같은 수정판에서 함께 고쳐진 SMBv1 취약점(EternalRomance)"
+  }
+ ],
+ "name": "워너크라이를 세계로 실어 나른 이터널블루",
+ "nickname": "EternalBlue",
+ "summary": "윈도우의 낡은 파일 공유 기능(SMBv1)에 로그인 없이 명령을 실행할 수 있던 취약점으로, 유출된 공격 도구가 한 달 뒤 워너크라이 랜섬웨어에 실려 150개가 넘는 나라로 퍼졌습니다.",
+ "category": "memory",
+ "tags": [
+  "SMB",
+  "랜섬웨어",
+  "웜",
+  "섀도 브로커스",
+  "정수 형 변환"
+ ],
+ "date": {
+  "value": "2017-04-14",
+  "label": "섀도 브로커스가 공격 도구를 유출한 날",
+  "src": [
+   "cp"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2017-0144",
+   "cve_published": "2017-03-17",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 9.3,
+     "severity": "high",
+     "vector": "AV:N/AC:M/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [],
+   "kev": {
+    "listed": true,
+    "added": "2022-02-10",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Windows Vista, 7, 8.1, 10(1607까지), Windows Server 2008부터 2016까지",
+   "versions": "2017년 3월 업데이트(MS17-010) 전",
+   "fixed": "MS17-010",
+   "src": [
+    "cve",
+    "cp"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Microsoft는 2017년 3월에 이미 고쳤습니다. 한 달 뒤인 4월 14일 \"섀도 브로커스\"가 공격 도구를 인터넷에 풀었고, 다시 한 달 뒤인 5월 12일 워너크라이가 터졌습니다. 고칠 시간이 두 달 있었습니다.",
+   "src": [
+    "cve",
+    "cp",
+    "nao"
+   ]
+  },
+  {
+   "text": "한 연구자가 악성 코드 안에 있던 \"멈춤 스위치\"를 켜서 확산이 멈췄습니다. 그러지 않았다면 영국 병원의 피해는 더 컸을 것이라고 영국 감사원은 봤습니다.",
+   "src": [
+    "nao"
+   ]
+  },
+  {
+   "text": "6월 27일에는 같은 방법을 쓴 NotPetya가 나왔습니다. 랜섬웨어처럼 보였지만 돈을 내도 되살릴 수 없는 파괴 프로그램이었습니다.",
+   "src": [
+    "np"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "서버는 받은 목록을 다른 모양으로 바꾸면서 필요한 크기를 다시 계산합니다. 이때 32비트 칸에 적힌 크기를 16비트로 잘못 다뤄 아래쪽 절반만 고쳤습니다. 큰 수에서는 위쪽 절반이 옛날 값 그대로 남아, 줄어야 할 크기가 오히려 늘었습니다. 서버는 자리는 작게 잡고 자료는 많이 복사해 커널 메모리의 옆 칸을 덮었습니다.",
+  "src": [
+   "cp"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "w",
+    "label": "감염된 컴퓨터",
+    "role": "attacker"
+   },
+   {
+    "id": "s",
+    "label": "SMBv1 파일 공유",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "윈도우 커널",
+    "role": "victim"
+   },
+   {
+    "id": "n",
+    "label": "옆 컴퓨터들",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "w",
+    "to": "s",
+    "title": "445번 포트가 열린 컴퓨터를 찾음",
+    "detail": "같은 회사망뿐 아니라 인터넷에서도 아무 주소나 두드립니다."
+   },
+   {
+    "from": "w",
+    "to": "s",
+    "title": "연결 여러 개로 메모리의 자리를 골라 둠",
+    "detail": "넘친 자료가 원하는 칸 위에 떨어지도록 미리 줄을 맞춥니다."
+   },
+   {
+    "from": "s",
+    "to": "k",
+    "title": "크기를 잘못 계산해 옆 칸을 덮음",
+    "detail": "옆 칸에는 연결이 끝날 때 부를 코드의 주소가 있습니다."
+   },
+   {
+    "from": "k",
+    "to": "w",
+    "title": "연결을 닫는 순간 공격자의 코드가 실행됨",
+    "detail": "로그인 없이 커널 권한을 얻습니다."
+   },
+   {
+    "from": "k",
+    "to": "n",
+    "title": "파일을 잠그고 다시 옆으로 퍼짐",
+    "detail": "사람이 아무것도 누르지 않아도 되풀이됩니다."
+   }
+  ],
+  "result": "한 대만 감염돼도 고치지 않은 회사망 전체가 몇 시간 안에 잠깁니다.",
+  "src": [
+   "cp",
+   "wc"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "ULONG  list_size;           /* 32비트 */\nUSHORT used;                /* 실제로 쓸 수 있는 크기 */\n...\n/* 아래쪽 16비트만 바뀌고 위쪽 16비트는 그대로 남음 */\n*(USHORT *)&list_size = used;\n/* 0x00010000에서 0x0000FF5D로 줄이려 했으나 0x0001FF5D가 됨 */",
+  "fixed": "ULONG list_size;\nULONG used;\n...\nif (used > list_size)\n    return STATUS_INVALID_PARAMETER;\nlist_size = used;           /* 32비트 전체를 바꿈 */",
+  "why": "같은 값을 어떤 곳에서는 32비트로, 다른 곳에서는 16비트로 다룬 것이 문제입니다. 주석의 수는 이해를 돕는 예입니다. 이 예시는 원리를 보여 주는 것이고 윈도우의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "SMB 포트(445)에 닿을 수 있으면 됨",
+  "settings": [
+   "오래된 SMBv1이 켜져 있어야 합니다. 당시에는 기본으로 켜져 있었습니다.",
+   "Check Point의 설명은 익명 접속이 기본으로 허용되던 윈도우 8 이전 버전을 기준으로 합니다."
+  ],
+  "src": [
+   "cp",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "네트워크 기록",
+    "what": "컴퓨터 한 대가 짧은 시간에 수많은 주소의 445번 포트로 접속함"
+   },
+   {
+    "where": "네트워크 탐지",
+    "what": "SMBv1의 크기가 비정상으로 큰 거래 요청(NT Trans)"
+   },
+   {
+    "where": "파일 서버",
+    "what": "확장자가 `.WNCRY`로 바뀐 파일"
+   }
+  ],
+  "detect": [
+   "회사망에서 SMBv1을 쓰는 통신이 남아 있는지 먼저 셉니다. 있으면 그것이 고칠 목록입니다."
+  ],
+  "limits": "첫째와 둘째 칸은 공격 방식에서 끌어낸 것이고, 셋째 칸의 확장자는 널리 알려진 값입니다.",
+  "src": [
+   "cp",
+   "wc"
+  ]
+ },
+ "defense": {
+  "now": [
+   "MS17-010 이후의 업데이트가 들어갔는지 확인합니다.",
+   "SMBv1을 끕니다.",
+   "인터넷에서 445번 포트로 들어오는 길을 막습니다. 영국 감사원은 고치지 못한 병원도 이것만으로 막을 수 있었다고 했습니다."
+  ],
+  "later": [
+   "의료기기처럼 업데이트하기 어려운 장비는 네트워크를 따로 나눕니다.",
+   "되살릴 수 있는 백업을 회사망과 떼어 둡니다."
+  ],
+  "src": [
+   "nao",
+   "cp"
+  ]
+ },
+ "impact": [
+  {
+   "text": "워너크라이는 2017년 5월에 150개가 넘는 나라로 퍼졌습니다.",
+   "src": [
+    "wc"
+   ]
+  },
+  {
+   "text": "영국에서는 병원 조직 236곳 중 적어도 81곳이 영향을 받았고, 확인된 것만 진료 예약 6,912건이 취소됐습니다. 전체는 19,000건이 넘는 것으로 추정됩니다. 응급실 다섯 곳은 환자를 다른 곳으로 보냈습니다.",
+   "src": [
+    "nao"
+   ]
+  },
+  {
+   "text": "영국 감사원은 \"기본적인 보안만 했어도 막을 수 있었다\"고 결론 냈습니다.",
+   "src": [
+    "nao"
+   ]
+  }
+ ],
+ "ai": {
+  "attack": {
+   "confirmed": true,
+   "text": "MITRE ATT&CK에 따르면 2025년 12월부터 멕시코 정부 기관을 노린 공격자가 AI 코딩 도구에 이 취약점의 공격을 시도하도록 시켰습니다. 시도로 기록돼 있고, 이것으로 뚫렸다는 뜻은 아닙니다.",
+   "src": [
+    "mx"
+   ]
+  },
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "고친 날과 터진 날 사이에 두 달이 있었습니다. 대부분의 재앙은 모르는 구멍이 아니라 이미 고칠 수 있던 구멍으로 옵니다.",
+ "unverified": [
+  "발견자와, 도구를 만든 곳에 관한 공식 확인은 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "conficker",
+  "sql-slammer",
+  "bluekeep",
+  "zerologon"
+ ],
+ "sources": [
+  {
+   "id": "cp",
+   "title": "EternalBlue - Everything There Is To Know",
+   "publisher": "Check Point Research",
+   "kind": "research",
+   "url": "https://research.checkpoint.com/2017/eternalblue-everything-know/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nao",
+   "title": "Investigation: WannaCry cyber attack and the NHS",
+   "publisher": "영국 감사원(NAO)",
+   "kind": "gov",
+   "url": "https://www.nao.org.uk/reports/investigation-wannacry-cyber-attack-and-the-nhs/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "wc",
+   "title": "WannaCry(S0366)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/software/S0366",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "np",
+   "title": "NotPetya(S0368)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/software/S0368",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "mx",
+   "title": "AI-Assisted Breach of Mexico's Government Infrastructure(C0064)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/campaigns/C0064",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2017-0144 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2017-0144",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2017-0144 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2017-0144",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

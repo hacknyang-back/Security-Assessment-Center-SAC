@@ -1,0 +1,311 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "cgroup-escape",
+ "cve": [
+  "CVE-2022-0492"
+ ],
+ "related_cve": [],
+ "name": "권한 검사 한 줄이 빠진 cgroup 탈출",
+ "nickname": "cgroup release_agent",
+ "summary": "자원 제한 기능인 cgroup에 \"끝나면 실행할 프로그램\"을 적는 칸이 있었는데, 누가 적는지 확인하지 않아 컨테이너에서 호스트로 나갈 수 있던 취약점입니다.",
+ "category": "cloud",
+ "tags": [
+  "Linux 커널",
+  "컨테이너 탈출",
+  "cgroup",
+  "권한 검사 누락"
+ ],
+ "date": {
+  "value": "2022-02-04",
+  "label": "리눅스의 공개",
+  "src": [
+   "unit42"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2022-0492",
+   "cve_published": "2022-03-03",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 6.9,
+     "severity": "medium",
+     "vector": "AV:L/AC:M/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-287",
+    "CWE-862"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-06-02",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Linux 커널(cgroup v1)",
+   "versions": "수정 반영 전 커널",
+   "fixed": "배포판별 2022년 2월 이후 커널",
+   "src": [
+    "cve",
+    "unit42"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "cgroup은 프로그램 묶음마다 CPU와 메모리를 나눠 주는 기능이고 컨테이너의 뼈대입니다. 옛 방식(v1)에는 묶음이 비면 정해 둔 프로그램을 실행해 주는 release_agent라는 칸이 있습니다.",
+   "src": [
+    "unit42"
+   ]
+  },
+  {
+   "text": "이 프로그램은 컨테이너 안이 아니라 호스트에서 최고 권한으로 실행됩니다. 그래서 관리자만 적을 수 있어야 하는데 검사가 없었습니다.",
+   "src": [
+    "unit42"
+   ]
+  },
+  {
+   "text": "2022년에 고쳐졌지만 CISA는 4년 뒤인 2026년 6월에 실제 공격 목록에 올렸습니다. 오래된 취약점도 끝난 것이 아닙니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "커널은 파일 주인이 root인지만 봤습니다. 컨테이너 안의 root나, 일반 사용자가 스스로 만든 공간(사용자 네임스페이스)의 root도 파일 주인으로는 통과합니다. 정말 필요한 질문은 \"호스트의 관리 권한(CAP_SYS_ADMIN)을 가졌는가\"였습니다.",
+  "src": [
+   "unit42",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "컨테이너 안의 root",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "cgroup v1",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "호스트 커널",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "호스트",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "a",
+    "title": "자기만의 공간을 만듦",
+    "detail": "새 사용자 공간을 만들면 그 안에서는 관리 권한을 가진 것처럼 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "cgroup을 쓰기 가능하게 연결함",
+    "detail": "원래 읽기 전용으로 보이던 cgroup을 그 공간 안에서 새로 붙입니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "끝날 때 실행할 프로그램을 적음",
+    "detail": "release_agent 칸에 원하는 경로를 적습니다. 커널은 누가 적었는지 따지지 않습니다."
+   },
+   {
+    "from": "c",
+    "to": "k",
+    "title": "묶음이 비었다고 알림",
+    "detail": "공격자가 마지막 프로세스를 끝내 신호를 일으킵니다."
+   },
+   {
+    "from": "k",
+    "to": "h",
+    "title": "호스트에서 최고 권한으로 실행함",
+    "detail": "컨테이너 밖에서 실행되므로 탈출이 완성됩니다."
+   }
+  ],
+  "result": "컨테이너 하나에서 호스트와 그 위의 모든 컨테이너를 얻습니다.",
+  "src": [
+   "unit42"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "static ssize_t cgroup_release_agent_write(...)\n{\n    BUILD_BUG_ON(sizeof(cgrp->root->release_agent_path) < PATH_MAX);\n    /* 누가 쓰는지 묻지 않고 바로 저장 */",
+  "fixed": "static ssize_t cgroup_release_agent_write(...)\n{\n    BUILD_BUG_ON(sizeof(cgrp->root->release_agent_path) < PATH_MAX);\n\n    /* 호스트의 공간이고, 관리 권한이 있을 때만 */\n    if ((of->file->f_cred->user_ns != &init_user_ns) ||\n        !capable(CAP_SYS_ADMIN))\n        return -EPERM;",
+  "why": "파일 권한은 \"누구의 파일인가\"를 말해 줄 뿐 \"이 일을 해도 되는 사람인가\"를 말해 주지 않습니다. 최고 권한으로 이어지는 기능에는 그 권한을 직접 확인하는 검사가 있어야 합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "컨테이너 안에서 코드를 실행할 수 있어야 함",
+  "interaction": "필요 없음",
+  "reach": "컨테이너 내부. 웹 앱이 뚫린 뒤 두 번째 단계로 쓰입니다.",
+  "settings": [
+   "AppArmor나 SELinux가 꺼져 있고 seccomp도 꺼진 컨테이너여야 합니다.",
+   "컨테이너 안에서 root이고, 일반 사용자의 네임스페이스 만들기가 허용돼 있어야 합니다.",
+   "cgroup v1을 써야 합니다. Docker의 기본 보호가 켜져 있으면 막힙니다."
+  ],
+  "src": [
+   "unit42"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "커널 감사 로그",
+    "what": "컨테이너 프로세스가 unshare와 cgroup 종류의 mount를 이어서 호출한 기록"
+   },
+   {
+    "where": "호스트 프로세스 목록",
+    "what": "커널이 직접 띄운(부모가 커널 스레드인) 낯선 스크립트나 셸"
+   }
+  ],
+  "detect": [
+   "컨테이너 안에서 cgroup을 새로 mount하는 행동을 경고로 잡습니다.",
+   "호스트의 cgroup 폴더에서 release_agent 값이 비어 있는지 확인합니다."
+  ],
+  "limits": "원문은 방어 설정을 중심으로 다룹니다. 위의 흔적은 동작 원리에서 끌어낸 것입니다.",
+  "src": [
+   "unit42"
+  ]
+ },
+ "defense": {
+  "now": [
+   "호스트 커널을 고친 버전으로 올립니다. 컨테이너 이미지를 바꿔도 해결되지 않습니다.",
+   "seccomp, AppArmor나 SELinux를 켭니다. Kubernetes는 seccomp를 따로 켜 줘야 하는 경우가 있습니다."
+  ],
+  "later": [
+   "컨테이너를 root로 실행하지 않고 권한 상승 금지(no_new_privs)를 겁니다.",
+   "cgroup v2로 옮깁니다. v2에는 release_agent가 없습니다."
+  ],
+  "src": [
+   "unit42"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 2026년 6월 2일에 실제 공격에 쓰인 취약점 목록에 넣었습니다. 공개되고 4년이 지난 뒤입니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "기본 보안 설정을 끈 컨테이너만 뚫렸습니다. 불편해서 끈 보호 기능이 사고의 조건이 됐습니다.",
+   "src": [
+    "unit42"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "컨테이너는 가상 머신이 아니라 같은 커널을 쓰는 프로세스입니다. 보호 기능을 여러 겹 켜 두면 한 겹에 구멍이 나도 버팁니다.",
+ "unverified": [
+  "2026년에 어떤 공격에서 쓰였는지는 CISA 목록만으로 확인하지 못했습니다."
+ ],
+ "related": [
+  "runc-escape",
+  "leaky-vessels",
+  "nvidiascape",
+  "dirty-pipe"
+ ],
+ "sources": [
+  {
+   "id": "unit42",
+   "title": "New Linux Vulnerability CVE-2022-0492 Affecting Cgroups: Can Containers Escape?",
+   "publisher": "Palo Alto Networks Unit 42",
+   "kind": "research",
+   "url": "https://unit42.paloaltonetworks.com/cve-2022-0492-cgroups/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "cgroup-v1: Require capabilities to set release_agent",
+   "publisher": "Linux 커널",
+   "kind": "patch",
+   "url": "https://git.kernel.org/linus/24f6008564183aa120d07c03d9289519c2fe02af",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2022-0492 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2022-0492",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2022-0492 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2022-0492",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

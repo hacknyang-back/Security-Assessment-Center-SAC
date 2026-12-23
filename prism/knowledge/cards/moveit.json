@@ -1,0 +1,294 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "moveit",
+ "cve": [
+  "CVE-2023-34362"
+ ],
+ "related_cve": [],
+ "name": "파일 전송 서버 하나로 수천 곳을 턴 무브잇",
+ "nickname": "MOVEit",
+ "summary": "회사들이 큰 파일을 주고받을 때 쓰는 서버에 SQL 주입 구멍이 있어, 한 범죄 조직이 며칠 만에 전 세계의 파일을 한꺼번에 빼 간 사건입니다.",
+ "category": "web",
+ "tags": [
+  "SQL 주입",
+  "파일 전송",
+  "자료 유출",
+  "협박",
+  "Cl0p"
+ ],
+ "date": {
+  "value": "2023-05-31",
+  "label": "제조사 공지",
+  "src": [
+   "gt"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-34362",
+   "cve_published": "2023-06-02",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-89"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-06-02",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Progress MOVEit Transfer",
+   "versions": "2021.0.6, 2021.1.4, 2022.0.4, 2022.1.5, 2023.0.1 미만의 모든 버전",
+   "fixed": "2021.0.6, 2021.1.4, 2022.0.4, 2022.1.5, 2023.0.1",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "첫 공격은 2023년 5월 27일이었습니다. 제조사가 알린 것은 나흘 뒤입니다. 어떤 곳에서는 들어온 지 몇 분 만에 파일이 빠져나갔습니다.",
+   "src": [
+    "gt"
+   ]
+  },
+  {
+   "text": "6월 6일 Cl0p이 자기들이 했다고 밝혔습니다. 파일을 잠그지 않고 훔치기만 한 뒤, 공개하겠다고 협박했습니다.",
+   "src": [
+    "gt"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "웹 화면이 받은 값을 SQL 문장에 그대로 이어 붙이는 곳이 있었습니다. 로그인하지 않은 손님도 닿는 자리여서, 데이터베이스를 읽고 고쳐 관리자로 행세할 수 있었습니다.",
+  "src": [
+   "cve",
+   "gt"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "범죄 조직 Cl0p",
+    "role": "attacker"
+   },
+   {
+    "id": "w",
+    "label": "파일 전송 웹 화면",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "데이터베이스",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "파일을 맡긴 회사들",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "w",
+    "title": "손님용 화면에 요청을 보냄",
+    "detail": "`guestaccess.aspx`는 계정이 없는 사람도 쓰는 화면입니다."
+   },
+   {
+    "from": "w",
+    "to": "d",
+    "title": "값이 SQL 문장으로 실행됨",
+    "detail": "데이터베이스가 공격자의 말을 듣습니다."
+   },
+   {
+    "from": "a",
+    "to": "w",
+    "title": "원래 파일과 비슷한 이름의 뒷문을 올림",
+    "detail": "`human.aspx`가 있는 자리에 `human2.aspx`를 뒀습니다."
+   },
+   {
+    "from": "w",
+    "to": "a",
+    "title": "파일 목록을 보고 골라서 내려받음",
+    "detail": "클라우드 저장소의 열쇠까지 읽어 갔습니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "공개하겠다고 협박함",
+    "detail": "서버 하나에 여러 회사의 파일이 있어 피해가 줄줄이 이어졌습니다."
+   }
+  ],
+  "result": "내 회사가 이 제품을 쓰지 않아도, 거래처가 쓰면 내 자료가 샙니다.",
+  "src": [
+   "gt"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "csharp",
+  "vulnerable": "// 받은 값을 문장에 이어 붙임\nvar sql = \"SELECT * FROM users WHERE name = '\" + name + \"'\";\nvar user = db.Query(sql);",
+  "fixed": "// 문장과 값을 따로 넘김\nvar cmd = db.Command(\"SELECT * FROM users WHERE name = @name\");\ncmd.Parameters.Add(\"@name\", SqlDbType.NVarChar, 128).Value = name;\nvar user = cmd.Execute();",
+  "why": "값을 따로 넘기면 데이터베이스는 그 안에 무엇이 들어 있어도 문장으로 읽지 않습니다. 1998년부터 알려진 답인데도 아직 가장 큰 사고를 냅니다. 이 예시는 원리를 보여 주는 것이고 MOVEit의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "파일 전송 서버의 웹 화면에 닿을 수 있으면 됨",
+  "settings": [
+   "바깥과 파일을 주고받는 용도라 대부분 인터넷에 열려 있었습니다."
+  ],
+  "src": [
+   "cve",
+   "gt"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 서버 폴더",
+    "what": "`human2.aspx`나 `_human2.aspx` 파일"
+   },
+   {
+    "where": "사용자 목록",
+    "what": "`Health Check Service`라는 이름의 계정"
+   },
+   {
+    "where": "웹 접속 기록",
+    "what": "`guestaccess.aspx`로 온 POST 요청 뒤에 큰 파일 내려받기가 이어짐"
+   }
+  ],
+  "detect": [
+   "Mandiant가 공개한 YARA 규칙으로 뒷문 파일을 찾습니다.",
+   "5월 27일 전후로 내려받은 양이 평소보다 많은지 봅니다."
+  ],
+  "limits": "뒷문을 지우고 나간 곳도 있을 수 있으므로 내려받은 기록까지 함께 봅니다.",
+  "src": [
+   "gt"
+  ]
+ },
+ "defense": {
+  "now": [
+   "고친 버전으로 올리고, 뒷문 파일과 모르는 계정이 있는지 확인합니다.",
+   "서버에 연결된 클라우드 저장소의 열쇠를 바꿉니다."
+  ],
+  "later": [
+   "전송이 끝난 파일은 며칠 뒤 저절로 지웁니다. 없는 파일은 훔칠 수 없습니다.",
+   "거래처가 우리 자료를 어떤 제품에 두는지 목록으로 갖고 있습니다."
+  ],
+  "src": [
+   "gt"
+  ]
+ },
+ "impact": [
+  {
+   "text": "보안 회사 Emsisoft가 공개 자료를 모아 센 피해는 2024년 6월 28일 기준으로 2,773개 조직, 약 9,579만 명입니다. 한 사람이 여러 번 세어졌을 수 있습니다.",
+   "src": [
+    "em"
+   ]
+  },
+  {
+   "text": "Mandiant가 직접 본 피해는 캐나다, 인도, 미국이었고 실제 범위는 더 넓은 것이 거의 확실하다고 했습니다.",
+   "src": [
+    "gt"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "파일을 주고받는 서버는 남의 비밀이 모이는 창고입니다. 창고에는 오래 둘수록 손해입니다.",
+ "unverified": [],
+ "related": [
+  "struts-equifax",
+  "drupalgeddon",
+  "barracuda-esg",
+  "oracle-ebs"
+ ],
+ "sources": [
+  {
+   "id": "gt",
+   "title": "Zero-Day Vulnerability in MOVEit Transfer Exploited for Data Theft",
+   "publisher": "Google Mandiant",
+   "kind": "research",
+   "url": "https://cloud.google.com/blog/topics/threat-intelligence/zero-day-moveit-data-theft",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "em",
+   "title": "Unpacking the MOVEit Breach: Statistics and Analysis",
+   "publisher": "Emsisoft",
+   "kind": "research",
+   "url": "https://www.emsisoft.com/en/blog/44123/unpacking-the-moveit-breach-statistics-and-analysis/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-34362 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-34362",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-34362 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-34362",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

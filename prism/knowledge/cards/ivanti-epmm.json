@@ -1,0 +1,283 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "ivanti-epmm",
+ "cve": [
+  "CVE-2026-1281"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-1340",
+   "note": "같은 원인의 다른 주소. 나중에 CISA 목록에 추가됨"
+  }
+ ],
+ "name": "숫자 비교가 명령 실행이 된 Ivanti EPMM",
+ "nickname": "Ivanti EPMM",
+ "summary": "회사 휴대전화를 관리하는 서버가 주소 속 글자를 Bash의 숫자 계산에 넣어, 로그인 없이 명령이 실행되던 취약점입니다.",
+ "category": "network",
+ "tags": [
+  "모바일 관리",
+  "Bash",
+  "코드 주입",
+  "제로데이"
+ ],
+ "date": {
+  "value": "2026-01-29",
+  "label": "공개",
+  "src": [
+   "cve",
+   "kev"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Ivanti"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-1281",
+   "cve_published": "2026-01-29",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Ivanti",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-94"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-01-29",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Ivanti Endpoint Manager Mobile(EPMM)",
+   "versions": "12.x의 수정 패키지(RPM) 적용 전",
+   "fixed": "버전에 맞는 임시 RPM 적용. 이후 정식 버전으로 올림",
+   "src": [
+    "cve",
+    "unit42"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "EPMM은 직원 휴대전화에 앱을 깔고 정책을 내리는 서버입니다. 휴대전화가 접속해야 하므로 인터넷에 열려 있는 경우가 많고, 뚫리면 전 직원의 기기 정보가 걸려 있습니다.",
+   "src": [
+    "unit42"
+   ]
+  },
+  {
+   "text": "watchTowr가 임시 패치를 뜯어보고 원인을 밝혔습니다. 제목이 \"누군가 Bash를 너무 잘 안다\"일 만큼 뜻밖의 문법이 쓰였습니다.",
+   "src": [
+    "wt"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "웹 서버가 주소의 일부를 오래된 Bash 스크립트에 넘겨 처리했습니다. 스크립트는 받은 시간 값이 유효한지 숫자로 비교했습니다. 그런데 Bash의 숫자 비교는 글자를 그냥 숫자로 보지 않고 \"계산식\"으로 풀어 보며, 그 안에 명령이 들어 있으면 실행까지 합니다. 개발자는 숫자를 비교했을 뿐인데 명령이 실행된 것입니다.",
+  "src": [
+   "wt",
+   "unit42"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "원격 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "w",
+    "label": "웹 서버(Apache)",
+    "role": "component"
+   },
+   {
+    "id": "b",
+    "label": "Bash 스크립트",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "EPMM 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "w",
+    "title": "앱 내려받기 주소를 요청함",
+    "detail": "로그인하지 않은 휴대전화도 부를 수 있는 주소입니다."
+   },
+   {
+    "from": "w",
+    "to": "b",
+    "title": "주소의 값을 스크립트로 넘김",
+    "detail": "주소를 바꿔 주는 기능(RewriteMap)이 스크립트를 부릅니다."
+   },
+   {
+    "from": "b",
+    "to": "b",
+    "title": "값을 숫자로 비교함",
+    "detail": "비교하려는 순간 Bash가 값을 계산식으로 풉니다."
+   },
+   {
+    "from": "b",
+    "to": "s",
+    "title": "식 안의 명령이 실행됨",
+    "detail": "웹 서버 권한으로 실행되어 웹셸을 심거나 기기 정보를 가져갑니다."
+   }
+  ],
+  "result": "로그인 없이 관리 서버를 장악합니다.",
+  "src": [
+   "wt",
+   "unit42"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "bash",
+  "vulnerable": "# 주소에서 온 값을 그대로 숫자 비교에 넣음\nstart=\"$1\"\nnow=$(date +%s)\nif [[ \"$start\" -gt \"$now\" ]]; then   # -gt는 값을 \"계산식\"으로 해석함\n    reject\nfi",
+  "fixed": "start=\"$1\"\nnow=$(date +%s)\nif ! [[ \"$start\" =~ ^[0-9]{1,12}$ ]]; then   # 먼저 글자 모양을 확인\n    reject\nfi\nif [[ \"$start\" -gt \"$now\" ]]; then\n    reject\nfi",
+  "why": "따옴표로 감싸도 막히지 않습니다. `-gt`, `(( ))`, 배열 번호처럼 Bash가 계산하는 자리에는 숫자만 들어 있다는 것을 먼저 확인한 값만 넣습니다. 바깥에서 온 값을 다루는 일은 셸 스크립트에 맡기지 않는 것이 가장 안전합니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "EPMM 웹 화면에 닿을 수 있으면 됨(인터넷에 열린 경우가 많음)",
+  "settings": [
+   "앱 배포와 안드로이드 파일 전송 기능의 주소가 쓰였습니다."
+  ],
+  "src": [
+   "unit42"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "`/mifs/c/appstore/fob/` 또는 `/mifs/c/aftstore/fob/`로 온 이상하게 긴 요청"
+   },
+   {
+    "where": "/mi/tomcat/webapps/mifs/ 폴더",
+    "what": "`401.jsp`, `403.jsp`, `1.jsp` 같은 웹셸 파일"
+   }
+  ],
+  "detect": [
+   "Ivanti가 네덜란드 NCSC와 함께 낸 탐지 스크립트를 실행합니다.",
+   "서버에서 밖으로 나가는 낯선 접속과 채굴 프로그램을 찾습니다."
+  ],
+  "limits": "공격자가 로그를 지웠을 수 있으므로 외부로 모아 둔 기록과 비교합니다.",
+  "src": [
+   "unit42"
+  ]
+ },
+ "defense": {
+  "now": [
+   "Ivanti의 임시 RPM을 적용합니다. 서버 구성을 바꾸거나 올리면 다시 적용해야 합니다.",
+   "공개된 뒤 며칠이라도 열려 있었다면 침해 조사를 함께 합니다."
+  ],
+  "later": [
+   "정식 수정판으로 올리고 관리 화면은 인터넷에서 닫습니다."
+  ],
+  "src": [
+   "unit42",
+   "wt"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Ivanti는 공개 당시 \"매우 적은 수의 고객\"이 이미 공격당했다고 밝혔습니다. 즉 고치기 전부터 쓰이던 제로데이입니다.",
+   "src": [
+    "wt"
+   ]
+  },
+  {
+   "text": "Unit 42는 이후 자동화된 대규모 시도를 관측했고, 인터넷에서 보이는 EPMM을 4,400개 넘게 찾았습니다. 웹셸과 채굴 프로그램이 심어졌습니다.",
+   "src": [
+    "unit42"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "언어가 값을 어떻게 해석하는지 모르면 안전한 코드도 위험해집니다. \"비교만 했는데\"라는 말은 셸에서는 통하지 않습니다.",
+ "unverified": [
+  "누가 처음 찾았는지는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "shellshock",
+  "imagetragick",
+  "citrixbleed"
+ ],
+ "sources": [
+  {
+   "id": "wt",
+   "title": "Someone Knows Bash Far Too Well, And We Love It (Ivanti EPMM Pre-Auth RCEs CVE-2026-1281 & CVE-2026-1340)",
+   "publisher": "watchTowr Labs",
+   "kind": "research",
+   "url": "https://labs.watchtowr.com/someone-knows-bash-far-too-well-and-we-love-it-ivanti-epmm-pre-auth-rces-cve-2026-1281-cve-2026-1340/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "unit42",
+   "title": "Critical Vulnerabilities in Ivanti EPMM Exploited",
+   "publisher": "Palo Alto Networks Unit 42",
+   "kind": "research",
+   "url": "https://unit42.paloaltonetworks.com/ivanti-cve-2026-1281-cve-2026-1340/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-1281 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-1281",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-1281 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-1281",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

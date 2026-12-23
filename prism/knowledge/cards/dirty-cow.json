@@ -1,0 +1,320 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "dirty-cow",
+ "cve": [
+  "CVE-2016-5195"
+ ],
+ "related_cve": [],
+ "name": "9년 묵은 경쟁 상태, Dirty COW",
+ "nickname": "Dirty COW",
+ "summary": "커널이 \"복사한 다음에 쓴다\"는 약속을 지키는 틈을 노려, 일반 사용자가 읽기 전용 파일을 고치고 root가 된 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "Linux 커널",
+  "경쟁 상태",
+  "쓰기 시 복사",
+  "로컬 권한 상승"
+ ],
+ "date": {
+  "value": "2016-10-18",
+  "label": "커널에 수정 반영",
+  "src": [
+   "wiki"
+  ]
+ },
+ "severity": {
+  "score": 7.0,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2016-5195",
+   "cve_published": "2016-11-10",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.0,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.0,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 7.2,
+     "severity": "high",
+     "vector": "AV:L/AC:L/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-362"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2022-03-03",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Linux 커널",
+   "versions": "2.6.22(2007년) 이상 4.8.3 미만",
+   "fixed": "4.8.3, 4.7.9, 4.4.26",
+   "src": [
+    "wiki"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "COW는 Copy-On-Write의 줄임말입니다. 여러 프로그램이 같은 파일을 메모리에 나눠 쓰다가 누군가 고치려고 하면 그때 그 사람 몫만 복사해 주는 방식입니다.",
+   "src": [
+    "wiki"
+   ]
+  },
+  {
+   "text": "보안 연구원 Phil Oester가 침해당한 서버를 조사하다가 HTTP 패킷 기록 속에서 이 공격 파일을 찾았습니다. 즉 연구소가 아니라 실제 공격 현장에서 먼저 발견됐습니다.",
+   "src": [
+    "site",
+    "wiki"
+   ]
+  },
+  {
+   "text": "리누스 토르발스가 2016년 10월 18일에 고쳤지만 수정이 완전하지 않아 2017년 11월에 다시 손봤습니다.",
+   "src": [
+    "wiki"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "읽기 전용 영역에 강제로 쓰려고 하면 커널은 두 단계를 밟습니다. 먼저 사본을 만들고, 이제 써도 된다는 뜻으로 \"쓰기 요청\" 표시를 지운 뒤, 다시 페이지를 찾습니다. 두 단계 사이에 다른 스레드가 사본을 버리면 커널은 사본이 사라진 줄 모르고 원본 페이지를 찾아 거기에 씁니다. 확인한 때와 쓰는 때가 달라서 생기는 경쟁 상태입니다.",
+  "src": [
+   "site",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "쓰기 스레드",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "버리기 스레드",
+    "role": "attacker"
+   },
+   {
+    "id": "k",
+    "label": "커널 메모리 관리",
+    "role": "component"
+   },
+   {
+    "id": "p",
+    "label": "원본 파일의 페이지",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "k",
+    "title": "읽기 전용 파일을 메모리에 붙임",
+    "detail": "읽을 수만 있는 root 소유 파일을 \"내 사본\" 방식으로 붙입니다. 여기까지는 정상 동작입니다."
+   },
+   {
+    "from": "a",
+    "to": "k",
+    "title": "그 자리에 쓰기를 계속 시도함",
+    "detail": "커널은 규칙대로 사본을 만들고 그 사본에 쓰게 하려고 합니다."
+   },
+   {
+    "from": "b",
+    "to": "k",
+    "title": "방금 만든 사본을 버리라고 요청함",
+    "detail": "두 번째 스레드가 \"이 메모리는 필요 없다\"고 계속 알려 사본을 없앱니다."
+   },
+   {
+    "from": "k",
+    "to": "p",
+    "title": "사본이 없어진 순간 원본에 씀",
+    "detail": "쓰기 표시가 이미 지워져 있어 커널은 원본을 찾아 주고, 쓰려던 내용이 원본에 들어갑니다."
+   }
+  ],
+  "result": "수많은 시도 가운데 한 번만 맞으면 됩니다. root로 실행되는 프로그램이나 계정 파일을 바꿔 root가 됩니다.",
+  "src": [
+   "wiki",
+   "patch"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 사본을 만들었으니 \"쓰기\" 요청이라는 사실을 잊어버림 */\nif ((ret & VM_FAULT_WRITE) && !(vma->vm_flags & VM_WRITE))\n    *flags &= ~FOLL_WRITE;\n\n/* 다시 찾을 때: 이제 읽기 요청처럼 보여 검사를 지나침 */\nif ((flags & FOLL_WRITE) && !pte_write(pte))\n    return NULL;",
+  "fixed": "/* 잊지 않고 \"사본을 거쳤음\"이라고 따로 적어 둠 */\nif ((ret & VM_FAULT_WRITE) && !(vma->vm_flags & VM_WRITE))\n    *flags |= FOLL_COW;\n\n/* 사본을 거쳤고 그 페이지가 정말 고쳐진 사본일 때만 통과 */\nif ((flags & FOLL_WRITE) && !can_follow_write_pte(pte, flags))\n    return NULL;",
+  "why": "취약한 코드는 \"쓰기 요청\"이라는 사실을 지워서 검사를 통과시켰습니다. 고친 코드는 요청은 그대로 두고 사본을 거쳤다는 표시를 더한 다음, 지금 보는 페이지가 정말 그 사본인지 다시 확인합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "서버의 일반 사용자 계정이 필요함",
+  "interaction": "필요 없음",
+  "reach": "서버 안에서 프로그램을 실행할 수 있어야 합니다. 원격 공격에 쓰려면 다른 취약점으로 먼저 들어와야 합니다.",
+  "settings": [
+   "특별한 설정이 필요 없습니다. 취약한 커널이면 됩니다.",
+   "Android 7 이전 기기도 같은 방법으로 루팅된 것이 확인됐습니다."
+  ],
+  "src": [
+   "wiki"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "시스템 로그",
+    "what": "남지 않습니다. 커널이 보기에는 정상적인 메모리 요청의 반복입니다."
+   },
+   {
+    "where": "바뀐 파일",
+    "what": "root 소유 실행 파일의 크기나 해시가 배포판 원본과 다릅니다."
+   }
+  ],
+  "detect": [
+   "패키지 관리자의 검증 기능으로 시스템 파일이 원본과 같은지 비교합니다.",
+   "침해된 웹 서버라면 올라온 파일과 전송 기록을 봅니다. 처음 발견된 것도 패킷 기록 덕분이었습니다."
+  ],
+  "limits": "공식 안내는 \"로그에 이상한 흔적이 남지 않는다\"고 적었습니다. 파일 비교 방법은 일반적인 점검 방법입니다.",
+  "src": [
+   "site",
+   "wiki"
+  ]
+ },
+ "defense": {
+  "now": [
+   "고친 커널로 올리고 재부팅합니다. 설정만 바꿔 막는 방법은 없다고 알려졌습니다.",
+   "바로 재부팅할 수 없으면 배포판의 라이브 패치를 씁니다."
+  ],
+  "later": [
+   "서버에 일반 계정이 뚫리는 일을 \"작은 사고\"로 보지 않습니다. 커널 취약점 하나면 root가 됩니다.",
+   "수정판이 나온 뒤에도 후속 수정이 있는지 끝까지 따라갑니다."
+  ],
+  "src": [
+   "wiki"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개되기 전인 2016년 10월에 이미 실제 공격에 쓰이고 있었습니다.",
+   "src": [
+    "wiki",
+    "cve"
+   ]
+  },
+  {
+   "text": "2007년부터 있던 결함이라 서버, 공유기, Android 기기까지 폭넓게 영향을 받았습니다.",
+   "src": [
+    "wiki"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 2022년 3월 3일 올랐습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "확인하는 순간과 쓰는 순간 사이에 틈이 있으면 누군가 그 사이로 들어옵니다. 상태를 지우지 말고, 쓰기 직전에 다시 확인합니다.",
+ "unverified": [
+  "피해 서버 수를 집계한 자료는 읽은 원문에 없었습니다."
+ ],
+ "related": [
+  "dirty-pipe",
+  "copy-fail",
+  "dirty-frag"
+ ],
+ "sources": [
+  {
+   "id": "site",
+   "title": "Dirty COW (CVE-2016-5195)",
+   "publisher": "dirtycow.ninja",
+   "kind": "research",
+   "url": "https://dirtycow.ninja/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "wiki",
+   "title": "Dirty COW",
+   "publisher": "위키백과(영어)",
+   "kind": "reference",
+   "url": "https://en.wikipedia.org/wiki/Dirty_COW",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "mm: remove gup_flags FOLL_WRITE games from __get_user_pages()",
+   "publisher": "Linux 커널",
+   "kind": "patch",
+   "url": "https://git.kernel.org/linus/19be0eaffa3ac7d8eb6784ad9bdbc7d67ed8e619",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2016-5195 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2016-5195",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2016-5195 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2016-5195",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

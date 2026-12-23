@@ -1,0 +1,340 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "fortios-sslvpn",
+ "cve": [
+  "CVE-2018-13379"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2018-13382",
+   "note": "정해진 값을 넣으면 비밀번호를 바꿀 수 있던 숨은 매개변수"
+  },
+  {
+   "id": "CVE-2018-13383",
+   "note": "로그인한 뒤에 쓰는 메모리 넘침"
+  }
+ ],
+ "name": "고친 뒤에도 비밀번호가 돌아다닌 포티넷 VPN",
+ "nickname": "FortiOS SSL VPN",
+ "summary": "회사 VPN 장비의 로그인 화면에서 누구나 장비 안의 파일을 읽을 수 있던 취약점으로, 접속 중인 직원의 아이디와 비밀번호가 글자 그대로 적힌 파일까지 새어 나갔습니다.",
+ "category": "network",
+ "tags": [
+  "VPN",
+  "경로 조작",
+  "비밀번호 유출",
+  "장비"
+ ],
+ "date": {
+  "value": "2019-05-24",
+  "label": "제조사 공지",
+  "src": [
+   "dc"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2018-13379",
+   "cve_published": "2019-06-04",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.1,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:H",
+     "by": "Fortinet",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 5.0,
+     "severity": "medium",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-22"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "FortiOS",
+   "versions": "6.0.0~6.0.4, 5.6.3~5.6.7, 5.4.6~5.4.12",
+   "fixed": "6.0.5, 5.6.8, 5.4.13, 6.2.0 이상",
+   "src": [
+    "cve",
+    "r7"
+   ]
+  },
+  {
+   "product": "FortiProxy",
+   "versions": "2.0.0, 1.2.0~1.2.8, 1.1.0~1.1.6, 1.0.0~1.0.7",
+   "fixed": "그다음 버전",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "대만 DEVCORE의 Meh Chang과 Orange Tsai가 찾아 2018년 12월에 알렸습니다. 두 사람은 회사를 지키는 VPN 장비가 오히려 입구가 된다는 것을 여러 제품에서 잇달아 보였습니다.",
+   "src": [
+    "dc"
+   ]
+  },
+  {
+   "text": "2년이 지난 2021년 9월, 이 취약점으로 모은 VPN 계정 약 50만 개가 인터넷에 공개됐습니다. 장비를 고쳤지만 비밀번호를 바꾸지 않은 회사가 많았습니다.",
+   "src": [
+    "mb"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "화면의 언어 파일을 읽을 때 손님이 보낸 언어 이름 뒤에 `.json`을 붙여 파일 이름을 만들었습니다. 이름에 위 폴더로 가는 표시가 들었는지 보지 않았고, 이름을 담는 칸은 64바이트로 정해져 있었습니다. 이름이 길면 뒤에 붙인 `.json`이 칸 밖으로 잘려 나가, 언어 파일이 아닌 아무 파일이나 읽게 됐습니다.",
+  "src": [
+   "dc"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "v",
+    "label": "VPN 로그인 화면",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "접속 기록 파일",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "회사 내부망",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "v",
+    "title": "언어 이름 자리에 파일 위치를 넣어 보냄",
+    "detail": "로그인하기 전에 열리는 화면이라 계정이 필요 없습니다."
+   },
+   {
+    "from": "v",
+    "to": "v",
+    "title": "길이가 넘쳐 확장자가 잘림",
+    "detail": "\"언어 파일만 읽는다\"는 약속이 여기서 깨집니다."
+   },
+   {
+    "from": "v",
+    "to": "f",
+    "title": "접속 기록 파일을 읽어 내줌",
+    "detail": "지금 접속한 사람의 아이디와 비밀번호가 암호화되지 않은 채 들어 있습니다."
+   },
+   {
+    "from": "a",
+    "to": "v",
+    "title": "진짜 계정으로 로그인함",
+    "detail": "기록에는 직원이 평소처럼 접속한 것으로 남습니다."
+   },
+   {
+    "from": "v",
+    "to": "c",
+    "title": "회사 안으로 들어감",
+    "detail": "이어서 랜섬웨어나 자료 훔치기로 넘어갑니다."
+   }
+  ],
+  "result": "장비를 고친 뒤에도 훔친 비밀번호로 계속 들어올 수 있습니다.",
+  "src": [
+   "dc",
+   "r7",
+   "mb"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "char path[64];\n/* 칸이 모자라면 뒤쪽의 .json이 조용히 잘려 나감 */\nsnprintf(path, sizeof(path), \"/lang/%s.json\", lang);\nsend_file(path);",
+  "fixed": "static const char *ok[] = {\"en\", \"ko\", \"ja\", \"zh\"};\nif (!in_list(lang, ok))            /* 정해진 이름만 받음 */\n    return bad_request();\nint n = snprintf(path, sizeof(path), \"/lang/%s.json\", lang);\nif (n < 0 || n >= (int)sizeof(path))\n    return bad_request();          /* 잘렸으면 그만둠 */\nsend_file(path);",
+  "why": "언어의 종류는 몇 개뿐이니 목록에 있는 것만 받는 것이 가장 단순하고 강합니다. 글자를 이어 붙인 뒤에는 잘리지 않았는지도 확인합니다. 이 예시는 원리를 보여 주는 것이고 포티넷의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "VPN 로그인 화면에 닿을 수 있으면 됨",
+  "settings": [
+   "SSL VPN을 켜 둔 장비만 해당합니다."
+  ],
+  "src": [
+   "r7",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "장비 앞의 웹 기록",
+    "what": "언어를 바꾸는 주소에 위 폴더로 가는 표시가 들어 있음"
+   },
+   {
+    "where": "VPN 접속 기록",
+    "what": "직원이 평소와 다른 나라나 시간에 접속함"
+   }
+  ],
+  "detect": [
+   "고친 날짜와 비밀번호를 바꾼 날짜를 비교합니다. 고친 뒤에 바꾸지 않은 계정은 새어 나갔다고 봅니다."
+  ],
+  "limits": "훔친 계정으로 들어온 접속은 정상 접속과 모양이 같습니다. 첫 칸은 공격 방식에서 끌어낸 것입니다.",
+  "src": [
+   "dc",
+   "mb"
+  ]
+ },
+ "defense": {
+  "now": [
+   "장비를 고칩니다. 고칠 때까지 SSL VPN을 끕니다.",
+   "모든 사용자의 비밀번호를 새로 만듭니다. 고치는 것만으로는 끝나지 않습니다.",
+   "VPN에 2단계 인증을 켭니다."
+  ],
+  "later": [
+   "같은 비밀번호를 다른 곳에서도 썼다면 그곳도 바꿉니다.",
+   "인터넷에 내놓은 장비의 목록과 버전을 늘 갖고 있습니다."
+  ],
+  "src": [
+   "mb",
+   "r7"
+  ]
+ },
+ "impact": [
+  {
+   "text": "2020년 11월에 약 5만 대의 VPN 계정 정보가, 2021년 9월에 약 87,000대에서 나온 50만 개가 공개됐습니다. 74개 나라의 회사가 들어 있었습니다.",
+   "src": [
+    "r7",
+    "mb"
+   ]
+  },
+  {
+   "text": "미국 CISA와 FBI가 2021년 4월 2일 경보를 냈습니다. ATT&CK에는 APT29와 Magic Hound, 랜섬웨어 조직 Play 등이 썼다고 기록돼 있습니다.",
+   "src": [
+    "r7",
+    "atk"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "구멍을 막는 것과 이미 새어 나간 것을 되돌리는 것은 다른 일입니다. 고쳤으면 비밀번호도 바꿉니다.",
+ "unverified": [
+  "고친 버전은 자료마다 조금 다릅니다. 찾은 사람의 글은 5.4.11과 5.6.9를, Rapid7은 5.4.13과 5.6.8을 적습니다. CVE 기록의 영향 범위와 맞는 뒤쪽을 따랐습니다."
+ ],
+ "related": [
+  "citrixbleed",
+  "panos-globalprotect",
+  "apache-traversal",
+  "ivanti-epmm"
+ ],
+ "sources": [
+  {
+   "id": "dc",
+   "title": "Attacking SSL VPN - Part 2: Breaking the Fortigate SSL VPN",
+   "publisher": "DEVCORE",
+   "kind": "research",
+   "url": "https://devco.re/blog/2019/08/09/attacking-ssl-vpn-part-2-breaking-the-Fortigate-ssl-vpn/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "r7",
+   "title": "Rapid7 Analysis: CVE-2018-13379 Path Traversal in Fortinet FortiOS",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/ra-cve-2018-13379-path-traversal-in-fortinet-fortios-analysis/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "mb",
+   "title": "500,000 Fortinet VPN credentials exposed: Turn off, patch, reset passwords",
+   "publisher": "Malwarebytes",
+   "kind": "press",
+   "url": "https://www.malwarebytes.com/blog/news/2021/09/500000-fortinet-vpn-credentials-exposed-turn-off-patch-reset-passwords",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "atk",
+   "title": "Exploit Public-Facing Application(T1190)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/techniques/T1190/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2018-13379 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2018-13379",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2018-13379 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2018-13379",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

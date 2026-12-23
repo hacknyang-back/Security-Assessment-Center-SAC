@@ -1,0 +1,264 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "mysql-memcmp",
+ "cve": [
+  "CVE-2012-2122"
+ ],
+ "related_cve": [],
+ "name": "256번 두드리면 열리던 MySQL",
+ "nickname": "MySQL 비교 실수",
+ "summary": "틀린 비밀번호를 계속 넣으면 평균 256번에 한 번은 로그인되던 데이터베이스 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "MySQL",
+  "비밀번호",
+  "형 변환",
+  "한 단어 수정"
+ ],
+ "date": {
+  "value": "2012-06-09",
+  "label": "메일링 리스트에 공개",
+  "src": [
+   "r7"
+  ]
+ },
+ "severity": {
+  "score": 5.1,
+  "version": "2.0",
+  "level": "medium",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2012-2122",
+   "cve_published": "2012-06-26",
+   "cvss": [
+    {
+     "version": "2.0",
+     "score": 5.1,
+     "severity": "medium",
+     "vector": "AV:N/AC:H/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-287"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "MySQL",
+   "versions": "5.1.63, 5.5.24, 5.6.6 미만",
+   "fixed": "5.1.63, 5.5.24, 5.6.6",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "MariaDB",
+   "versions": "5.1.62, 5.2.12, 5.3.6, 5.5.23 미만",
+   "fixed": "5.1.62, 5.2.12, 5.3.6, 5.5.23",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Rapid7은 글의 제목을 \"비극적으로 웃긴 보안 결함\"이라고 붙였습니다. 비밀번호를 몰라도 될 때까지 두드리기만 하면 되기 때문입니다.",
+   "src": [
+    "r7"
+   ]
+  },
+  {
+   "text": "같은 코드라도 어떻게 컴파일했느냐에 따라 결과가 달랐습니다. MySQL이 직접 나눠 준 파일은 괜찮았고 우분투 등 일부 배포판의 64비트 파일이 취약했습니다.",
+   "src": [
+    "r7"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "두 값을 비교하는 함수(memcmp)는 같으면 0, 다르면 0이 아닌 \"아무 수\"를 돌려줍니다. MySQL은 이 수를 아주 작은 칸(-128부터 127까지)에 옮겨 담았습니다. 큰 수를 작은 칸에 담으면 끝자리만 남는데, 끝자리가 우연히 0이면 \"같다\"는 뜻이 됩니다.",
+  "src": [
+   "cve",
+   "r7"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "MySQL 로그인",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "데이터베이스",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "아는 계정 이름과 아무 비밀번호로 로그인함",
+    "detail": "`root`는 거의 모든 서버에 있습니다."
+   },
+   {
+    "from": "m",
+    "to": "m",
+    "title": "매번 다른 수로 비교함",
+    "detail": "로그인할 때마다 임의의 값을 섞으므로 비교 결과도 매번 달라집니다."
+   },
+   {
+    "from": "a",
+    "to": "m",
+    "title": "같은 일을 수백 번 되풀이함",
+    "detail": "1초도 걸리지 않습니다. 횟수를 막는 장치가 없었습니다."
+   },
+   {
+    "from": "m",
+    "to": "d",
+    "title": "우연히 끝자리가 0이 되어 통과함",
+    "detail": "틀린 비밀번호로 관리자 접속이 열립니다."
+   }
+  ],
+  "result": "데이터베이스의 모든 자료와 계정 정보를 가져갑니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 돌려주는 칸(my_bool)은 1바이트인데 memcmp는 더 큰 수를 줄 수 있음 */\nmy_bool check_scramble(...)\n{\n    ...\n    return memcmp(hash_stage2, hash_stage2_reassured, SHA1_HASH_SIZE);\n}",
+  "fixed": "my_bool check_scramble(...)\n{\n    ...\n    /* test()는 0이 아니면 무조건 1로 바꿈 */\n    return test(memcmp(hash_stage2, hash_stage2_reassured,\n                       SHA1_HASH_SIZE));\n}",
+  "why": "고친 것은 단어 하나입니다. \"0이 아니면 다르다\"는 약속을 작은 칸에 옮기기 전에 참과 거짓으로 바꿔야 합니다. 비밀번호 비교는 걸리는 시간도 늘 같은 전용 함수를 쓰는 것이 더 좋습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "계정 이름만 알면 됨",
+  "interaction": "필요 없음",
+  "reach": "MySQL 포트(3306)에 닿을 수 있으면 됨",
+  "settings": [
+   "비교 함수가 큰 수를 돌려주도록 컴파일된 파일이어야 합니다.",
+   "접속할 수 있는 주소를 제한한 서버는 로그인 화면까지 가지 못합니다."
+  ],
+  "src": [
+   "r7"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "MySQL 기록",
+    "what": "한 주소에서 같은 계정으로 \"Access denied\"가 수백 번 이어진 뒤 바로 성공"
+   }
+  ],
+  "detect": [
+   "짧은 시간에 로그인 실패가 많은 주소를 알리고 막습니다."
+  ],
+  "limits": "접속 실패를 기록하는 설정이 꺼져 있으면 남지 않습니다. 원문에 탐지 안내는 없어 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판을 씁니다. 지금 지원되는 버전에는 없는 결함입니다.",
+   "데이터베이스가 자기 컴퓨터나 앱 서버에서만 접속을 받게 합니다(`bind-address`)."
+  ],
+  "later": [
+   "로그인 실패 횟수를 제한합니다.",
+   "비교 결과를 돌려줄 때 형이 바뀌는 곳을 컴파일러 경고로 찾습니다."
+  ],
+  "src": [
+   "r7",
+   "cve"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Rapid7은 인터넷에 열린 MySQL을 약 174만 대 찾았고 그중 절반 이상이 접속 주소를 제한하지 않았다고 밝혔습니다. 이 가운데 몇 대가 취약했는지는 밝히지 않았습니다.",
+   "src": [
+    "r7"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "비밀번호 수학은 완벽했는데 답을 옮겨 적다가 틀렸습니다. 보안은 가장 어려운 곳이 아니라 가장 사소한 곳에서 깨집니다.",
+ "unverified": [
+  "실제 피해 사례의 숫자는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "intel-amt",
+  "goto-fail",
+  "sshhole",
+  "zerologon"
+ ],
+ "sources": [
+  {
+   "id": "r7",
+   "title": "CVE-2012-2122: A Tragically Comedic Security Flaw in MySQL",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/2012/06/11/cve-2012-2122-a-tragically-comedic-security-flaw-in-mysql/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "MySQL 5.5.23과 5.5.24의 차이(sql/password.c)",
+   "publisher": "MySQL(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/mysql/mysql-server/compare/mysql-5.5.23...mysql-5.5.24",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2012-2122 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2012-2122",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2012-2122 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2012-2122",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

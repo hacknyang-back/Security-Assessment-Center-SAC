@@ -1,0 +1,281 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "barracuda-esg",
+ "cve": [
+  "CVE-2023-2868"
+ ],
+ "related_cve": [],
+ "name": "고치지 말고 버리라던 바라쿠다 메일 장비",
+ "nickname": "Barracuda ESG",
+ "summary": "메일의 첨부 파일을 검사하는 보안 장비가 압축 파일 속의 파일 이름을 명령으로 실행하던 취약점으로, 제조사가 장비를 통째로 바꾸라고 권한 사건입니다.",
+ "category": "network",
+ "tags": [
+  "메일 보안 장비",
+  "명령 주입",
+  "압축 파일",
+  "첩보 활동"
+ ],
+ "date": {
+  "value": "2023-05-23",
+  "label": "제조사가 알린 날",
+  "src": [
+   "gt"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-2868",
+   "cve_published": "2023-05-24",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.4,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:L",
+     "by": "Google",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-77"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-05-26",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Barracuda Email Security Gateway(장비형)",
+   "versions": "5.1.3.001부터 9.2.0.006까지",
+   "fixed": "자동으로 나눠 준 수정판(BNSF-36456). 뚫린 장비는 교체",
+   "src": [
+    "cve",
+    "gt"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Barracuda가 2023년 5월 19일에 이상한 움직임을 발견했습니다. 조사해 보니 공격은 일곱 달 전인 2022년 10월 10일부터 이어지고 있었습니다.",
+   "src": [
+    "gt"
+   ]
+  },
+  {
+   "text": "수정판이 나오자 공격자는 물러나지 않고 악성 코드를 바꿔 더 깊이 숨었습니다. 그래서 6월 6일 제조사는 뚫린 장비는 떼어 내 새것으로 바꾸라고 안내했습니다.",
+   "src": [
+    "gt"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "첨부된 tar 압축 파일을 검사하려고 속에 든 파일의 이름을 뽑은 뒤, 그 이름을 그대로 넣어 셸 명령을 만들었습니다(Perl의 `qx`). 이름 안에 명령을 뜻하는 기호가 있으면 이름이 아니라 명령으로 읽힙니다.",
+  "src": [
+   "gt",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "첩보 조직(UNC4841)",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "메일 보안 장비",
+    "role": "component"
+   },
+   {
+    "id": "o",
+    "label": "정부 기관과 회사",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "이름이 이상한 파일을 압축해 메일로 보냄",
+    "detail": "받는 사람이 열 필요가 없습니다. 스팸으로 걸려도 상관없습니다."
+   },
+   {
+    "from": "m",
+    "to": "m",
+    "title": "첨부 파일을 검사하려고 이름을 읽음",
+    "detail": "위험한지 보려고 여는 일이 바로 위험한 일이 됩니다."
+   },
+   {
+    "from": "m",
+    "to": "a",
+    "title": "이름을 명령으로 실행해 바깥으로 연결함",
+    "detail": "장비가 스스로 공격자에게 접속합니다."
+   },
+   {
+    "from": "a",
+    "to": "m",
+    "title": "진짜 부품과 비슷한 이름으로 뒷문을 심음",
+    "detail": "`BarracudaMailService`처럼 제품 이름을 흉내 냈습니다."
+   },
+   {
+    "from": "m",
+    "to": "o",
+    "title": "오가는 메일을 골라 빼냄",
+    "detail": "메일이 모두 지나가는 자리라 따로 훔치러 다닐 필요가 없습니다."
+   }
+  ],
+  "result": "메일을 지키는 장비가 메일을 읽는 도청기가 됩니다.",
+  "src": [
+   "gt"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "perl",
+  "vulnerable": "# 압축 파일 속의 이름을 그대로 셸 명령에 넣음\nfor my $name (@names_in_tar) {\n    my $out = qx{tar -xOf $archive '$name' | file -};\n    check($out);\n}",
+  "fixed": "# 셸을 거치지 않고, 이름은 언제나 값으로만 넘김\nfor my $name (@names_in_tar) {\n    next if $name =~ m{[^\\w./ -]};     # 이상한 이름은 건너뜀\n    open(my $fh, '-|', 'tar', '-xOf', $archive, '--', $name)\n        or die;\n    check(read_type($fh));\n}",
+  "why": "따옴표로 감싸도 이름 안에 따옴표가 들어 있으면 소용없습니다. 명령과 값을 처음부터 따로 넘기면 셸이 이름을 해석할 일이 없습니다. 이 예시는 원리를 보여 주는 것이고 Barracuda의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "메일 한 통이면 됨",
+  "settings": [
+   "장비로 파는 제품만 해당합니다. 클라우드 제품은 해당하지 않습니다."
+  ],
+  "src": [
+   "cve",
+   "gt"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "장비의 파일",
+    "what": "`BarracudaMailService`, `resize2fstab`처럼 정상 이름을 흉내 낸 파일"
+   },
+   {
+    "where": "장비의 예약 작업",
+    "what": "`/etc/cron.hourly/core.sh`처럼 새로 생긴 항목"
+   },
+   {
+    "where": "장비의 임시 폴더",
+    "what": "`/mail/tmp/` 아래에 모아 둔 압축 파일"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "메일 장비가 스스로 바깥에 연결함"
+   }
+  ],
+  "detect": [
+   "Mandiant가 공개한 YARA와 네트워크 탐지 규칙으로 장비와 통신을 확인합니다."
+  ],
+  "limits": "장비 안에는 우리가 쓰는 보안 프로그램을 깔 수 없어, 바깥에서 네트워크로 지켜봐야 합니다.",
+  "src": [
+   "gt"
+  ]
+ },
+ "defense": {
+  "now": [
+   "뚫린 장비는 고쳤더라도 떼어 내고 새것으로 바꿉니다.",
+   "장비에 넣어 둔 계정과 인증서를 모두 새로 만듭니다."
+  ],
+  "later": [
+   "보안 장비가 바깥으로 나가는 연결을 필요한 곳으로만 제한합니다.",
+   "장비 자체를 감시 대상에 넣습니다."
+  ],
+  "src": [
+   "gt"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Mandiant는 적어도 16개 나라의 기관이 당했고 거의 3분의 1이 정부 기관이라고 했습니다. 중국과 연결된 첩보 활동이라고 높은 확신으로 판단했습니다.",
+   "src": [
+    "gt"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "검사하려고 여는 순간이 가장 위험한 순간입니다. 보안 장비도 프로그램이고, 프로그램에는 구멍이 있습니다.",
+ "unverified": [
+  "뚫린 장비가 모두 몇 대인지는 읽은 원문에 없습니다.",
+  "장비 교체 안내와 탐지 규칙은 원문의 뒷부분을 요약으로만 확인했습니다."
+ ],
+ "related": [
+  "shellshock",
+  "imagetragick",
+  "proxylogon",
+  "moveit"
+ ],
+ "sources": [
+  {
+   "id": "gt",
+   "title": "Barracuda ESG Zero-Day Vulnerability (CVE-2023-2868) Exploited Globally by Aggressive and Skilled Actor, Suspected Links to China",
+   "publisher": "Google Mandiant",
+   "kind": "research",
+   "url": "https://cloud.google.com/blog/topics/threat-intelligence/barracuda-esg-exploited-globally?e=48754805",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-2868 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-2868",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-2868 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-2868",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

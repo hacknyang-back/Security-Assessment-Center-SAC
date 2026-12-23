@@ -1,0 +1,348 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "office-ole",
+ "cve": [
+  "CVE-2026-21509"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2022-30190",
+   "note": "매크로 없이 문서만으로 뚫린 폴리나"
+  },
+  {
+   "id": "CVE-2017-11882",
+   "note": "문서만으로 뚫린 수식 편집기"
+  }
+ ],
+ "name": "문서만 열어도 뚫린 Office OLE 우회",
+ "nickname": "Office OLE 우회",
+ "summary": "Office가 위험한 문서 속 개체를 막는 장치를 우회해, 매크로 없이 문서를 여는 것만으로 공격이 시작되던 취약점입니다.",
+ "category": "client",
+ "tags": [
+  "Microsoft Office",
+  "문서 파일",
+  "피싱",
+  "국가 배후"
+ ],
+ "date": {
+  "value": "2026-01-26",
+  "label": "긴급 수정판과 CVE 공개",
+  "src": [
+   "cve",
+   "trellix"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "Microsoft"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-21509",
+   "cve_published": "2026-01-26",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-807"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-01-26",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Microsoft Office 2016",
+   "versions": "16.0.5539.1001 미만",
+   "fixed": "16.0.5539.1001",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "Microsoft Office 2019",
+   "versions": "16.0.10417.20095 미만",
+   "fixed": "16.0.10417.20095",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "Office LTSC 2021, 2024, Microsoft 365 앱",
+   "versions": "2026년 1월 말 수정 이전",
+   "fixed": "최신 업데이트",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "OLE는 문서 안에 다른 프로그램의 내용을 끼워 넣는 오래된 기능입니다. 공격에 많이 쓰여서 Microsoft는 위험한 개체를 열지 못하게 하는 차단 목록을 두었습니다. 이 취약점은 그 판단을 속입니다.",
+   "src": [
+    "trellix"
+   ]
+  },
+  {
+   "text": "Microsoft가 정기 발표일이 아닌 때에 급히 수정판을 냈는데, 러시아와 연결된 것으로 알려진 APT28이 며칠 만에 공격에 사용했습니다.",
+   "src": [
+    "trellix",
+    "helpnet"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "Office는 \"이 개체를 열어도 되는가\"를 정할 때 문서 안에 적힌 정보를 근거로 삼았습니다. 문서는 공격자가 만든 것이므로 근거도 공격자가 정합니다. 안전한지 판단하는 재료를 의심해야 할 대상에게서 받은 셈입니다.",
+  "src": [
+   "cve",
+   "trellix"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격 그룹",
+    "role": "attacker"
+   },
+   {
+    "id": "u",
+    "label": "받는 사람",
+    "role": "victim"
+   },
+   {
+    "id": "o",
+    "label": "Word",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "공격자의 서버",
+    "role": "attacker"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "u",
+    "title": "업무 문서처럼 꾸민 메일을 보냄",
+    "detail": "기관 이름을 빌린 RTF나 DOC 파일을 첨부합니다."
+   },
+   {
+    "from": "u",
+    "to": "o",
+    "title": "문서를 엶",
+    "detail": "매크로를 허용하라는 창이 뜨지 않습니다."
+   },
+   {
+    "from": "o",
+    "to": "s",
+    "title": "문서 속 개체가 외부 파일을 가져옴",
+    "detail": "차단되어야 할 개체가 통과해 인터넷 폴더(WebDAV)에 접속합니다."
+   },
+   {
+    "from": "s",
+    "to": "u",
+    "title": "여러 단계의 악성 프로그램이 설치됨",
+    "detail": "정상 프로그램이 불러오는 부품을 바꿔치기해(COM 하이재킹) 재부팅 뒤에도 남습니다."
+   },
+   {
+    "from": "a",
+    "to": "u",
+    "title": "메일을 훔치고 원격으로 조종함",
+    "detail": "정상 클라우드 저장소를 통신 통로로 써서 눈에 덜 띕니다."
+   }
+  ],
+  "result": "메일함과 컴퓨터를 빼앗깁니다.",
+  "src": [
+   "trellix",
+   "helpnet"
+  ]
+ },
+ "code": {
+  "kind": "none",
+  "reason": "Office는 소스가 공개되지 않았고 Microsoft도 코드 수준의 원인을 밝히지 않았습니다.",
+  "instead": {
+   "title": "문서 공격은 이렇게 바뀌어 왔습니다",
+   "head": [
+    "시기",
+    "필요한 행동",
+    "예"
+   ],
+   "rows": [
+    [
+     "매크로 시대",
+     "문서를 열고 \"콘텐츠 사용\"을 눌러야 함",
+     "매크로 악성 문서"
+    ],
+    [
+     "오래된 부품 악용",
+     "문서를 열기만 하면 됨",
+     "수식 편집기(CVE-2017-11882)"
+    ],
+    [
+     "외부 연결 악용",
+     "열거나 미리보기만 해도 됨",
+     "Follina(CVE-2022-30190)"
+    ],
+    [
+     "차단 장치 우회",
+     "문서를 열기만 하면 됨",
+     "이 카드(CVE-2026-21509)"
+    ]
+   ]
+  }
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "받는 사람이 문서를 열어야 함",
+  "reach": "메일, 메신저, 다운로드로 전달",
+  "settings": [
+   "매크로가 꺼져 있어도 됩니다.",
+   "수정판을 설치하지 않은 Office면 됩니다."
+  ],
+  "src": [
+   "trellix",
+   "helpnet"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "프로세스 기록",
+    "what": "Word가 실행된 직후 WebDAV로 외부에 접속하고 새 실행 파일이 생김"
+   },
+   {
+    "where": "예약 작업",
+    "what": "`OneDriveHealth`라는 이름의 작업(이번 공격에서 쓰인 이름)"
+   },
+   {
+    "where": "레지스트리",
+    "what": "사용자 영역에 새로 등록된 COM 부품이 사용자 폴더의 DLL을 가리킴"
+   }
+  ],
+  "detect": [
+   "Office 프로그램이 인터넷의 파일 공유로 나가는 접속을 경고로 잡습니다.",
+   "Trellix가 공개한 해시, 도메인 목록과 대조합니다."
+  ],
+  "limits": "정상 클라우드 서비스(filen.io)를 통신에 써서 주소만으로는 가려내기 어렵습니다.",
+  "src": [
+   "trellix"
+  ]
+ },
+ "defense": {
+  "now": [
+   "Office 업데이트를 설치하고 프로그램을 다시 시작합니다.",
+   "바로 못 하면 Microsoft가 안내한 레지스트리 설정으로 해당 개체를 막습니다."
+  ],
+  "later": [
+   "메일로 온 RTF 파일은 차단하거나 격리해서 엽니다.",
+   "회사 밖으로 나가는 WebDAV와 SMB 접속을 막습니다."
+  ],
+  "src": [
+   "trellix"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Trellix는 1월 28일부터 30일까지 72시간 동안 아홉 나라에 최소 29통의 공격 메일이 갔다고 밝혔습니다.",
+   "src": [
+    "trellix"
+   ]
+  },
+  {
+   "text": "우크라이나 CERT는 정부 기관을 중심으로 60개가 넘는 주소가 공격 문서를 받았다고 전했습니다.",
+   "src": [
+    "helpnet"
+   ]
+  },
+  {
+   "text": "CISA가 2026년 1월 26일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "안전 판단의 근거를 공격자가 만든 파일에서 가져오면 안 됩니다. 그리고 수정판이 나온 뒤 며칠이 가장 위험한 시기입니다.",
+ "unverified": [
+  "Microsoft 공지 본문은 읽지 못했습니다(화면만 뜨는 페이지). 버전 정보는 CVE 기록에서 가져왔습니다.",
+  "읽은 원문에는 AI를 썼다는 말이 없습니다."
+ ],
+ "related": [
+  "follina",
+  "equation-editor",
+  "outlook-ntlm"
+ ],
+ "sources": [
+  {
+   "id": "trellix",
+   "title": "APT28's Stealthy Multi-Stage Campaign Leveraging CVE-2026-21509 and Cloud C2 Infrastructure",
+   "publisher": "Trellix",
+   "kind": "research",
+   "url": "https://www.trellix.com/blogs/research/apt28-stealthy-campaign-leveraging-cve-2026-21509-cloud-c2/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "helpnet",
+   "title": "Russian hackers are exploiting recently patched Microsoft Office vulnerability (CVE-2026-21509)",
+   "publisher": "Help Net Security",
+   "kind": "press",
+   "url": "https://www.helpnetsecurity.com/2026/02/03/russian-hackers-are-exploiting-recently-patched-microsoft-office-vulnerability-cve-2026-21509/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-21509 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-21509",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-21509 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-21509",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

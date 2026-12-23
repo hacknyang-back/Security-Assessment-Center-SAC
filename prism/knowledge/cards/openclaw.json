@@ -1,0 +1,253 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "openclaw",
+ "cve": [
+  "CVE-2026-25253"
+ ],
+ "related_cve": [],
+ "name": "링크 한 번에 AI 비서를 빼앗긴 OpenClaw",
+ "nickname": "OpenClaw 원클릭",
+ "summary": "내 컴퓨터에서 도는 AI 비서가 링크에 적힌 서버로 자동 접속하며 열쇠를 넘겨, 클릭 한 번으로 컴퓨터를 조종당할 수 있던 취약점입니다.",
+ "category": "ai",
+ "tags": [
+  "AI 에이전트",
+  "토큰 탈취",
+  "WebSocket",
+  "브라우저"
+ ],
+ "date": {
+  "value": "2026-02-01",
+  "label": "기술 내용 공개",
+  "src": [
+   "df"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "MITRE"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-25253",
+   "cve_published": "2026-02-01",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "by": "MITRE",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-669"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "OpenClaw(옛 이름 Moltbot, Clawdbot)",
+   "versions": "2026.1.29 미만",
+   "fixed": "2026.1.29",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "OpenClaw는 내 컴퓨터에서 파일을 읽고 명령을 실행해 주는 AI 비서입니다. 2026년 초에 빠르게 퍼졌습니다. 할 수 있는 일이 많다는 것은 빼앗겼을 때 잃는 것도 많다는 뜻입니다.",
+   "src": [
+    "df"
+   ]
+  },
+  {
+   "text": "보안 회사 depthfirst의 분석 도구가 수상한 흐름을 표시했고 연구원 Mav Levin이 다른 결함과 이어 실제로 가능한 공격임을 보였습니다.",
+   "src": [
+    "df"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "두 가지가 겹쳤습니다. 첫째, 설정 화면이 주소에 적힌 서버 주소를 받아 저장하고 바로 접속했습니다. 이때 로그인 열쇠(토큰)도 함께 보냈습니다. 둘째, 내 컴퓨터 안의 서버가 \"어느 웹사이트에서 온 접속인지\"를 확인하지 않아, 아무 웹페이지나 브라우저를 다리 삼아 말을 걸 수 있었습니다.",
+  "src": [
+   "df"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자의 웹페이지",
+    "role": "attacker"
+   },
+   {
+    "id": "u",
+    "label": "사용자의 브라우저",
+    "role": "victim"
+   },
+   {
+    "id": "g",
+    "label": "내 컴퓨터의 AI 비서",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "u",
+    "title": "링크를 누르게 함",
+    "detail": "평범한 웹페이지처럼 보입니다. 비밀번호를 묻지도 승인을 요청하지도 않습니다."
+   },
+   {
+    "from": "u",
+    "to": "a",
+    "title": "설정 화면이 열쇠를 보냄",
+    "detail": "주소에 적힌 공격자 서버로 자동 접속하면서 토큰을 건넵니다."
+   },
+   {
+    "from": "a",
+    "to": "g",
+    "title": "브라우저를 다리 삼아 비서에 접속함",
+    "detail": "출처(Origin)를 확인하지 않으므로 훔친 토큰으로 접속이 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "g",
+    "title": "안전장치를 끔",
+    "detail": "토큰에 관리자 권한이 있어 \"실행 전에 물어보기\"와 격리 기능을 설정으로 끌 수 있습니다."
+   },
+   {
+    "from": "g",
+    "to": "u",
+    "title": "명령을 실행함",
+    "detail": "AI 비서가 원래 하던 일처럼 컴퓨터에서 명령이 실행됩니다."
+   }
+  ],
+  "result": "저장된 자료와 AI 서비스 열쇠를 빼앗기고 컴퓨터를 조종당합니다.",
+  "src": [
+   "df"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "ts",
+  "vulnerable": "// 화면이 열리자마자 주소에 적힌 서버로 접속\nconst url = new URLSearchParams(location.search).get('gatewayUrl');\nif (url) { settings.gatewayUrl = url; save(settings); }\nconnect(settings.gatewayUrl, settings.token);   // 열쇠도 함께 보냄\n\n// 서버: 누가 접속했는지 묻지 않음\nwss.on('connection', (ws) => handle(ws));",
+  "fixed": "const url = new URLSearchParams(location.search).get('gatewayUrl');\nif (url && await askUser(`${url}에 연결할까요?`)) {\n    settings.gatewayUrl = url;\n    settings.token = null;            // 새 서버에 옛 열쇠를 보내지 않음\n    save(settings);\n}\n\n// 서버: 허락한 화면에서 온 접속만 받음\nwss.on('connection', (ws, req) =>\n    ALLOWED_ORIGINS.has(req.headers.origin) ? handle(ws) : ws.close());",
+  "why": "WebSocket에는 브라우저의 \"다른 사이트 차단\" 규칙이 자동으로 적용되지 않습니다. 내 컴퓨터 안에서만 듣는 서버라도 출처를 직접 확인해야 합니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음(피해자의 토큰을 훔침)",
+  "interaction": "피해자가 링크를 한 번 눌러야 함",
+  "reach": "웹. 비서가 내 컴퓨터 안에서만 돌아도 됩니다.",
+  "settings": [
+   "브라우저에 설정 화면의 토큰이 저장돼 있어야 합니다.",
+   "기본 설정(localhost)이 바로 공격 대상입니다."
+  ],
+  "src": [
+   "df"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "비서의 설정",
+    "what": "접속할 서버 주소가 모르는 주소로 바뀌어 있음"
+   },
+   {
+    "where": "비서의 작업 기록",
+    "what": "\"실행 전에 물어보기\"가 꺼졌거나 격리 설정이 바뀐 기록, 시키지 않은 명령"
+   }
+  ],
+  "detect": [
+   "설정 화면에서 서버 주소와 승인 설정을 확인합니다."
+  ],
+  "limits": "원문에는 탐지 안내가 없습니다. 위의 항목은 공격 흐름에서 끌어낸 것입니다.",
+  "src": [
+   "df"
+  ]
+ },
+ "defense": {
+  "now": [
+   "2026.1.29 이상으로 올립니다. 연결 전에 묻는 창이 생기고 자동 접속이 없어졌습니다.",
+   "의심되면 토큰과 비서에 넣어 둔 API 키를 모두 바꿉니다."
+  ],
+  "later": [
+   "AI 비서에는 꼭 필요한 권한만 주고, 중요한 자료가 없는 계정이나 가상 머신에서 돌립니다.",
+   "승인 창은 화면 설정이 아니라 비서가 바꿀 수 없는 곳에서 강제합니다."
+  ],
+  "src": [
+   "df",
+   "cve"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개된 내용은 연구자의 시연이며 원문에는 실제 피해 보고가 없습니다.",
+   "src": [
+    "df"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"내 컴퓨터 안에서만 돈다\"는 안전하다는 뜻이 아닙니다. 브라우저가 바깥과 안을 이어 주기 때문입니다.",
+ "unverified": [
+  "depthfirst의 \"분석 도구\"가 AI인지 원문에 분명히 적혀 있지 않아 AI 표시를 붙이지 않았습니다.",
+  "실제 공격에 쓰였는지는 확인하지 못했습니다. CISA 목록에도 없습니다."
+ ],
+ "related": [
+  "echoleak",
+  "litellm-sqli",
+  "starlette-host"
+ ],
+ "sources": [
+  {
+   "id": "df",
+   "title": "1-Click RCE To Steal Your OpenClaw Data and Keys (CVE-2026-25253)",
+   "publisher": "depthfirst",
+   "kind": "research",
+   "url": "https://depthfirst.com/post/1-click-rce-to-steal-your-moltbot-data-and-keys",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-25253 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-25253",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-25253 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-25253",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

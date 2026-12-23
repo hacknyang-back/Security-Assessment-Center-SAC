@@ -1,0 +1,309 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "tanstack",
+ "cve": [
+  "CVE-2026-45321"
+ ],
+ "related_cve": [],
+ "name": "열쇠를 훔치지 않고도 배포한 TanStack 사건",
+ "nickname": "TanStack 공급망",
+ "summary": "외부인의 코드 제안 하나가 자동 빌드의 저장 공간을 오염시키고, 정식 배포 과정이 스스로 악성 패키지를 올리게 만든 공급망 사건입니다.",
+ "category": "supply",
+ "tags": [
+  "npm",
+  "GitHub Actions",
+  "캐시 오염",
+  "OIDC",
+  "자기 전파"
+ ],
+ "date": {
+  "value": "2026-05-11",
+  "label": "악성 버전 배포",
+  "src": [
+   "tan"
+  ]
+ },
+ "severity": {
+  "score": 9.6,
+  "version": "3.1",
+  "level": "critical",
+  "by": "GitHub"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-45321",
+   "cve_published": "2026-05-12",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.6,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+     "by": "GitHub",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-506"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-05-27",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "@tanstack 패키지 42개",
+   "versions": "2026-05-11에 올라온 악성 버전 84개",
+   "fixed": "그 뒤에 다시 배포된 버전",
+   "src": [
+    "tan",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "TanStack은 웹 화면을 만들 때 널리 쓰는 도구 모음입니다. 이 프로젝트는 모범 사례대로 오래가는 npm 열쇠를 없애고 임시 증명(OIDC)으로 배포하고 있었습니다. 그런데도 뚫렸습니다.",
+   "src": [
+    "tan"
+   ]
+  },
+  {
+   "text": "공격은 6분 동안 84개 버전을 올렸고, 보안 회사 StepSecurity의 연구원이 26분 만에 알렸습니다. 이 악성 코드는 훔친 권한으로 다른 패키지까지 스스로 퍼지는 종류였습니다.",
+   "src": [
+    "tan",
+    "step"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "세 가지 약점이 이어졌습니다. 첫째, 외부 코드 제안을 검사하는 작업이 \"우리 저장소의 권한\"으로 외부 코드를 실행했습니다. 둘째, 그 작업과 정식 배포 작업이 같은 저장 공간(캐시)을 나눠 썼습니다. 셋째, 배포 작업의 메모리에는 npm에 올릴 수 있는 임시 증명이 들어 있었습니다.",
+  "src": [
+   "tan"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "외부 기여자로 꾸민 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "w",
+    "label": "코드 제안 검사 작업",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "공용 캐시",
+    "role": "component"
+   },
+   {
+    "id": "r",
+    "label": "정식 배포 작업",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "패키지를 설치한 개발자",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "w",
+    "title": "코드 제안을 보냄",
+    "detail": "처음 온 사람의 제안은 승인이 필요하지만 이 작업의 방식은 그 관문을 지나지 않습니다."
+   },
+   {
+    "from": "w",
+    "to": "c",
+    "title": "외부 코드가 캐시를 오염시킴",
+    "detail": "다음 빌드가 꺼내 쓸 부품 저장소에 악성 파일을 넣습니다."
+   },
+   {
+    "from": "c",
+    "to": "r",
+    "title": "정식 배포 작업이 캐시를 꺼내 씀",
+    "detail": "믿을 수 있는 작업이 오염된 부품을 스스로 가져옵니다."
+   },
+   {
+    "from": "r",
+    "to": "d",
+    "title": "메모리에서 임시 증명을 꺼내 바로 배포함",
+    "detail": "배포 절차 파일은 하나도 바뀌지 않았고 npm 열쇠도 도둑맞지 않았습니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "설치한 컴퓨터에서 열쇠를 훔침",
+    "detail": "클라우드, 쿠버네티스, GitHub, npm, SSH 열쇠를 모아 보내고 다른 패키지로 퍼집니다."
+   }
+  ],
+  "result": "정식 서명까지 갖춘 악성 패키지가 배포되고, 설치한 사람의 권한으로 다시 퍼집니다.",
+  "src": [
+   "tan",
+   "cve",
+   "step"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "yaml",
+  "vulnerable": "on: pull_request_target        # 우리 저장소의 권한으로 실행됨\njobs:\n  size:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}   # 외부 코드\n      - run: pnpm install && pnpm build                    # 를 실행",
+  "fixed": "on: pull_request               # 외부 코드는 권한 없이 실행\npermissions:\n  contents: read\njobs:\n  size:\n    steps:\n      - uses: actions/checkout@<커밋 번호로 고정>\n      - run: pnpm install --ignore-scripts && pnpm build\n# 배포 작업은 캐시를 쓰지 않고 항상 새로 받음",
+  "why": "`pull_request_target`은 댓글을 달거나 이름표를 붙이는 용도입니다. 이 방식에서 외부 코드를 내려받아 실행하면 남에게 내 권한을 주는 것과 같습니다.",
+  "src": [
+   "tan"
+  ],
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "GitHub 계정만 있으면 됨",
+  "interaction": "관리자의 승인 없이 진행됨. 피해자는 패키지를 설치함",
+  "reach": "공개 저장소와 npm",
+  "settings": [
+   "외부 제안에 `pull_request_target`을 쓰고 그 코드를 실행하는 저장소가 위험합니다.",
+   "배포 작업이 일반 작업과 캐시를 나눠 쓰면 위험합니다."
+  ],
+  "src": [
+   "tan"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "설치된 패키지 폴더",
+    "what": "패키지 맨 위에 있는 2.3MB 크기의 `router_init.js`"
+   },
+   {
+    "where": "package.json",
+    "what": "optionalDependencies가 GitHub의 특정 커밋을 가리킴"
+   },
+   {
+    "where": "네트워크",
+    "what": "`filev2.getsession.org`로 나간 접속"
+   }
+  ],
+  "detect": [
+   "5월 11일 19:20(UTC) 이후 설치한 @tanstack 버전을 잠금 파일에서 확인합니다.",
+   "개발자 컴퓨터의 편집기와 AI 도구 설정 파일에 낯선 자동 실행 항목이 생겼는지 봅니다."
+  ],
+  "limits": "배포 기록만 보면 정상 배포와 구별되지 않습니다. 서명과 출처 증명도 진짜였습니다.",
+  "src": [
+   "tan",
+   "step",
+   "cve"
+  ]
+ },
+ "defense": {
+  "now": [
+   "악성 버전을 설치한 컴퓨터가 닿을 수 있던 모든 열쇠를 바꿉니다.",
+   "저장소의 자동 작업에서 외부 코드를 실행하는 `pull_request_target`을 찾아 없앱니다."
+  ],
+  "later": [
+   "배포 작업은 캐시를 끄고 다른 작업과 분리합니다.",
+   "배포 전에 사람의 승인을 한 번 거치게 합니다."
+  ],
+  "src": [
+   "tan"
+  ]
+ },
+ "impact": [
+  {
+   "text": "42개 패키지에 84개의 악성 버전이 올라갔습니다. 모두 6분 사이의 일입니다.",
+   "src": [
+    "tan",
+    "cve"
+   ]
+  },
+  {
+   "text": "StepSecurity는 이 웜이 다른 관리자의 패키지로도 퍼졌다고 밝혔습니다.",
+   "src": [
+    "step"
+   ]
+  },
+  {
+   "text": "CISA가 2026년 5월 27일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"진짜 서명이 붙어 있다\"는 \"안전하다\"가 아니라 \"그 작업이 만들었다\"는 뜻입니다. 만드는 작업이 오염되면 서명도 함께 오염됩니다.",
+ "unverified": [
+  "피해를 입은 개발자 수는 원문에 없습니다.",
+  "공격 커밋의 작성자 이름이 \"claude\"였지만 TanStack은 꾸며 낸 이름이라고 밝혔습니다. AI가 공격했다는 증거는 아닙니다."
+ ],
+ "related": [
+  "shai-hulud",
+  "trivy",
+  "tj-actions",
+  "axios-npm"
+ ],
+ "sources": [
+  {
+   "id": "tan",
+   "title": "Postmortem: TanStack npm supply-chain compromise",
+   "publisher": "TanStack",
+   "kind": "vendor",
+   "url": "https://tanstack.com/blog/npm-supply-chain-compromise-postmortem",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "step",
+   "title": "TeamPCP's Mini Shai-Hulud Is Back: A Self-Spreading Supply Chain Attack Compromises TanStack npm Packages",
+   "publisher": "StepSecurity",
+   "kind": "research",
+   "url": "https://www.stepsecurity.io/blog/mini-shai-hulud-is-back-a-self-spreading-supply-chain-attack-hits-the-npm-ecosystem",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-45321 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-45321",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-45321 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-45321",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

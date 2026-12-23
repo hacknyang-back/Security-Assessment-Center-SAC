@@ -1,0 +1,278 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "curveball",
+ "cve": [
+  "CVE-2020-0601"
+ ],
+ "related_cve": [],
+ "name": "가짜 신분증을 진짜로 본 윈도우, 커브볼",
+ "nickname": "CurveBall",
+ "summary": "윈도우가 인증서의 일부만 비교하는 바람에, 누구나 믿을 수 있는 기관의 서명을 흉내 내 가짜 사이트와 악성 코드를 진짜로 보이게 할 수 있던 취약점입니다.",
+ "category": "protocol",
+ "tags": [
+  "인증서",
+  "타원곡선",
+  "윈도우",
+  "NSA",
+  "서명"
+ ],
+ "date": {
+  "value": "2020-01-14",
+  "label": "수정판",
+  "src": [
+   "tm",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 8.1,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2020-0601",
+   "cve_published": "2020-01-14",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.1,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.1,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 5.8,
+     "severity": "medium",
+     "vector": "AV:N/AC:M/Au:N/C:P/I:P/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-295"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Windows 10, Windows Server 2016과 2019",
+   "versions": "2020년 1월 업데이트 전",
+   "fixed": "2020년 1월 업데이트",
+   "src": [
+    "cve",
+    "tm"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "미국 국가안보국(NSA)이 찾아 Microsoft에 알렸습니다. 공격에 쓰는 대신 알려 준 드문 사례로 화제가 됐습니다.",
+   "src": [
+    "tm"
+   ]
+  },
+  {
+   "text": "공개한 지 며칠 만에 여러 연구자가 가짜 인증서를 만들어 보였습니다.",
+   "src": [
+    "tm"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "타원곡선 암호의 공개 열쇠는 \"어떤 곡선의 어느 시작점에서 출발했는가\"와 함께 봐야 뜻이 있습니다. 윈도우는 이미 믿는 기관의 열쇠와 비교할 때 도착점(공개 열쇠)만 비교하고 시작점은 보지 않았습니다. 공격자는 시작점을 제 마음대로 정해, 도착점은 같지만 비밀 열쇠는 자기가 아는 가짜를 만들 수 있었습니다.",
+  "src": [
+   "tm"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "믿는 기관의 공개 열쇠",
+    "role": "component"
+   },
+   {
+    "id": "w",
+    "label": "윈도우의 인증서 확인",
+    "role": "component"
+   },
+   {
+    "id": "u",
+    "label": "사용자",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "c",
+    "title": "누구나 볼 수 있는 공개 열쇠를 가져옴",
+    "detail": "공개 열쇠는 비밀이 아닙니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "시작점을 바꿔 짝이 맞는 비밀 열쇠를 정함",
+    "detail": "\"시작점을 도착점과 같게\" 두면 비밀 열쇠는 1이 됩니다. 계산이 필요 없을 만큼 쉽습니다."
+   },
+   {
+    "from": "a",
+    "to": "w",
+    "title": "그 열쇠로 서명한 가짜 인증서를 보임",
+    "detail": "사이트 인증서나 프로그램 서명에 씁니다."
+   },
+   {
+    "from": "w",
+    "to": "u",
+    "title": "도착점이 같으니 믿는 기관이라고 답함",
+    "detail": "자물쇠 그림과 \"확인된 제작자\"가 정상으로 나옵니다."
+   }
+  ],
+  "result": "가짜 사이트와 악성 프로그램이 진짜 신분증을 가진 것처럼 보입니다.",
+  "src": [
+   "tm"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "/* 이미 믿는 최상위 인증서와 같은지 확인 */\nif (memcmp(hash(cert->public_key),\n           hash(trusted->public_key), HASH_LEN) == 0)\n    return TRUSTED;          /* 곡선의 시작점은 비교하지 않음 */",
+  "fixed": "if (cert->public_key_len == trusted->public_key_len\n    && memcmp(cert->public_key, trusted->public_key,\n              trusted->public_key_len) == 0\n    && same_curve_params(&cert->params, &trusted->params))\n    return TRUSTED;          /* 곡선의 모든 값까지 같아야 함 */\nlog_event(\"CVE-2020-0601\");  /* 다르면 시도로 보고 기록 */\nreturn UNTRUSTED;",
+  "why": "실제 수정판도 열쇠와 곡선의 값을 함께 비교하는 함수(`ChainComparePublicKeyParametersAndBytes`)를 더하고, 다르면 윈도우 이벤트에 남깁니다. \"같다\"를 확인할 때는 뜻을 정하는 모든 값을 비교해야 합니다. 이 예시는 원리를 보여 주는 것입니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "사용자가 가짜 사이트에 접속하거나 프로그램을 열어야 함",
+  "reach": "통신의 중간에 있거나 파일을 전달할 수 있으면 됨",
+  "settings": [
+   "곡선의 값을 직접 적은 인증서를 받아 주는 프로그램이어야 합니다.",
+   "자체 인증서 확인 코드를 쓰는 프로그램은 해당하지 않습니다."
+  ],
+  "src": [
+   "tm"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "윈도우 응용 프로그램 이벤트",
+    "what": "수정판을 넣은 컴퓨터에서 `[CVE-2020-0601] cert validation`이라는 기록"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "이름 대신 곡선의 값을 직접 적은 인증서"
+   }
+  ],
+  "detect": [
+   "수정판을 넣은 컴퓨터들의 이벤트를 모아 시도를 찾습니다. 고치면 탐지기까지 생기는 셈입니다."
+  ],
+  "limits": "고치지 않은 컴퓨터는 아무 기록도 남기지 않습니다. 이벤트의 정확한 글은 널리 알려진 값에 따랐습니다.",
+  "src": [
+   "tm"
+  ]
+ },
+ "defense": {
+  "now": [
+   "윈도우를 업데이트합니다. 다른 우회 방법은 없습니다."
+  ],
+  "later": [
+   "통신 중간의 보안 장비에서 곡선의 값을 직접 적은 인증서를 거절합니다.",
+   "중요한 프로그램은 서명만 보지 말고 허용한 목록으로 관리합니다."
+  ],
+  "src": [
+   "tm"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다. 자세한 피해는 알려지지 않았습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "도착점이 같다고 같은 길은 아닙니다. 열쇠를 비교할 때는 열쇠를 둘러싼 조건까지 비교합니다.",
+ "unverified": [
+  "실제 공격이 어떤 것이었는지는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "goto-fail",
+  "zerologon",
+  "debian-openssl",
+  "java4shell"
+ ],
+ "sources": [
+  {
+   "id": "tm",
+   "title": "A Technical Analysis of CurveBall (CVE-2020-0601)",
+   "publisher": "Trend Micro",
+   "kind": "research",
+   "url": "https://trendmicro.com/en_us/research/20/b/an-in-depth-technical-analysis-of-curveball-cve-2020-0601.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2020-0601 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2020-0601",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2020-0601 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-0601",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

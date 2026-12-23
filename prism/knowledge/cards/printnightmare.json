@@ -1,0 +1,290 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "printnightmare",
+ "cve": [
+  "CVE-2021-34527"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2021-1675",
+   "note": "한 달 먼저 고쳐진 비슷한 인쇄 취약점"
+  },
+  {
+   "id": "CVE-2021-34481",
+   "note": "이어서 나온 인쇄 서비스 취약점"
+  }
+ ],
+ "name": "프린터 드라이버로 서버를 가져간 프린트나이트메어",
+ "nickname": "PrintNightmare",
+ "summary": "모든 윈도우에 켜져 있는 인쇄 서비스에 평범한 직원이 프린터 드라이버를 넣을 수 있어, 그 드라이버가 가장 높은 권한으로 실행되던 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "윈도우",
+  "인쇄 서비스",
+  "드라이버",
+  "도메인"
+ ],
+ "date": {
+  "value": "2021-07-01",
+  "label": "CVE 번호가 붙은 날",
+  "src": [
+   "sp"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2021-34527",
+   "cve_published": "2021-07-02",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 9.0,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:S/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "윈도우(사실상 모든 버전)",
+   "versions": "2021년 7월 6일 긴급 업데이트 전",
+   "fixed": "7월 6일 긴급 업데이트와 설정(드라이버 설치 제한) 확인",
+   "src": [
+    "sp",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "6월 29일 공격 방법이 인터넷에 공개됐습니다. 고칠 방법이 나오기 전이었습니다. Microsoft는 정기 일정을 기다리지 않고 7월 6일 긴급 업데이트를 냈습니다.",
+   "src": [
+    "sp"
+   ]
+  },
+  {
+   "text": "첫 긴급 업데이트는 원격 공격만 막고, 컴퓨터 안에서 권한을 올리는 길은 남겨 뒀습니다. 그래서 여러 달 동안 고치고 또 고쳤습니다.",
+   "src": [
+    "sp"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "인쇄 서비스는 네트워크로 프린터 드라이버를 받아 설치해 줍니다. 드라이버는 곧 프로그램이므로 관리자만 넣을 수 있어야 하는데, 요청에 특정한 표시가 있으면 그 확인을 건너뛰었습니다. 인쇄 서비스는 컴퓨터에서 가장 높은 권한(SYSTEM)으로 움직입니다.",
+  "src": [
+   "sp",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "평범한 직원 계정",
+    "role": "attacker"
+   },
+   {
+    "id": "p",
+    "label": "인쇄 서비스",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "공격자의 공유 폴더",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "도메인 컨트롤러",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "p",
+    "title": "프린터 드라이버를 설치해 달라고 함",
+    "detail": "로그인만 할 수 있으면 됩니다. 관리자가 아니어도 됩니다."
+   },
+   {
+    "from": "p",
+    "to": "f",
+    "title": "적힌 위치에서 드라이버를 가져옴",
+    "detail": "남의 컴퓨터에 있는 파일도 받아 옵니다."
+   },
+   {
+    "from": "p",
+    "to": "d",
+    "title": "드라이버를 SYSTEM 권한으로 실행함",
+    "detail": "인쇄 서비스의 권한을 그대로 물려받습니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "회사 전체의 관리자가 됨",
+    "detail": "도메인 컨트롤러에도 인쇄 서비스가 켜져 있기 때문입니다."
+   }
+  ],
+  "result": "신입 직원의 계정 하나로 회사망 전체를 얻습니다.",
+  "src": [
+   "sp"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "BOOL AddPrinterDriver(caller, driver, flags) {\n    BOOL need_check = TRUE;\n    if (flags & SOME_INSTALL_FLAG)     /* 부르는 쪽이 정하는 값 */\n        need_check = FALSE;\n    if (need_check && !IsAdmin(caller))\n        return ACCESS_DENIED;\n    return LoadDll(driver->path);      /* SYSTEM 권한으로 실행 */\n}",
+  "fixed": "BOOL AddPrinterDriver(caller, driver, flags) {\n    if (!IsAdmin(caller))              /* 표시와 상관없이 언제나 */\n        return ACCESS_DENIED;\n    if (!IsSigned(driver->path))\n        return ACCESS_DENIED;\n    return LoadDll(driver->path);\n}",
+  "why": "권한을 확인할지 말지를 부르는 쪽이 정하게 두면 확인이 없는 것과 같습니다. 이 예시는 널리 알려진 원리를 보여 주는 것이고 윈도우의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요함(아무 직원이나 컴퓨터의 계정이면 됨)",
+  "interaction": "필요 없음",
+  "reach": "대상 컴퓨터의 인쇄 서비스에 닿을 수 있으면 됨",
+  "settings": [
+   "인쇄 서비스(Print Spooler)가 켜져 있어야 합니다. 윈도우에서는 기본으로 켜져 있습니다."
+  ],
+  "src": [
+   "sp"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "Sysmon 1번",
+    "what": "인쇄 서비스(`spoolsv.exe`)가 `rundll32.exe`를 실행함"
+   },
+   {
+    "where": "Sysmon 7번과 11번",
+    "what": "`spool\\drivers\\x64` 폴더에 새 DLL이 생기고 불러와짐"
+   },
+   {
+    "where": "인쇄 서비스 기록",
+    "what": "316번(드라이버 추가), 808번(플러그인 불러오기 실패)"
+   }
+  ],
+  "detect": [
+   "인쇄 서비스가 다른 프로그램을 실행하면 알립니다. 정상에서는 드문 일입니다.",
+   "도메인 컨트롤러에서 인쇄 서비스가 켜져 있는지 확인합니다."
+  ],
+  "limits": "인쇄 서비스 기록은 기본으로 꺼져 있어 미리 켜 두지 않으면 남지 않습니다. 번호의 뜻은 Microsoft의 일반적인 설명에 따랐습니다.",
+  "src": [
+   "sp"
+  ]
+ },
+ "defense": {
+  "now": [
+   "도메인 컨트롤러와 인쇄하지 않는 서버에서 인쇄 서비스를 끕니다.",
+   "업데이트를 넣고, 드라이버 설치를 관리자로 제한하는 설정을 확인합니다."
+  ],
+  "later": [
+   "서버마다 쓰지 않는 기본 서비스를 정리하는 점검표를 만듭니다."
+  ],
+  "src": [
+   "sp",
+   "cve"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "쓰지 않는 기능은 편의가 아니라 부담입니다. 서버는 인쇄하지 않습니다.",
+ "unverified": [
+  "특정 표시로 권한 확인을 건너뛴다는 설명은 널리 알려진 분석에 따른 것으로 읽은 원문에는 자세히 없습니다.",
+  "피해 규모는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "zerologon",
+  "stuxnet-lnk",
+  "pwnkit",
+  "follina"
+ ],
+ "sources": [
+  {
+   "id": "sp",
+   "title": "I Pity the Spool: Detecting PrintNightmare CVE-2021-34527",
+   "publisher": "Splunk",
+   "kind": "research",
+   "url": "https://www.splunk.com/en_us/blog/security/i-pity-the-spool-detecting-printnightmare-cve-2021-34527",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2021-34527 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2021-34527",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2021-34527 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-34527",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

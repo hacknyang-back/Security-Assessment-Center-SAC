@@ -1,0 +1,328 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "wp2shell",
+ "cve": [
+  "CVE-2026-63030"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-60137",
+   "note": "함께 쓰인 SQL 주입. 6.8 계열에도 있음"
+  }
+ ],
+ "name": "AI가 25달러로 엮은 워드프레스 공격 wp2shell",
+ "nickname": "wp2shell",
+ "summary": "세계에서 가장 많이 쓰는 홈페이지 프로그램의 본체에서, 플러그인이 하나도 없어도 로그인 없이 서버를 빼앗기던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "WordPress",
+  "REST API",
+  "SQL 주입",
+  "AI 발견",
+  "취약점 연결"
+ ],
+ "date": {
+  "value": "2026-07-17",
+  "label": "공개와 자동 업데이트",
+  "src": [
+   "wp",
+   "ghsa"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "WPScan"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-63030",
+   "cve_published": "2026-07-17",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "WPScan",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-436"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-07-21",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "WordPress 7.0",
+   "versions": "7.0.0, 7.0.1",
+   "fixed": "7.0.2",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  },
+  {
+   "product": "WordPress 6.9",
+   "versions": "6.9.0부터 6.9.4까지",
+   "fixed": "6.9.5",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Searchlight Cyber의 Adam Kues는 AI 모델(GPT5.6 Sol Ultra)과 함께 10시간 남짓, 약 25달러를 들여 이 공격을 찾고 완성했다고 밝혔습니다. \"AI 없이 열 시간 안에 이것을 해낼 사람은 없다\"고도 말했습니다.",
+   "src": [
+    "isec"
+   ]
+  },
+  {
+   "text": "워드프레스는 위험이 크다고 보고 자동 업데이트를 강제로 켜서 대부분의 사이트를 스스로 고치게 했습니다.",
+   "src": [
+    "wp",
+    "ghsa"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "워드프레스에는 여러 요청을 한 묶음으로 보내는 기능(batch)이 있습니다. 서버는 묶음을 먼저 모두 검사하고, 검사 결과를 순서대로 맞춰 가며 실행합니다. 그런데 잘못된 요청이 끼면 한 목록에는 빈칸을 남기고 다른 목록에는 남기지 않아 순서가 한 칸씩 밀렸습니다. 그래서 \"A로 검사받은 요청이 B로 실행\"됐습니다. 여기에 SQL 주입 결함이 더해졌습니다.",
+  "src": [
+   "patch",
+   "isec"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "묶음 요청 처리",
+    "role": "component"
+   },
+   {
+    "id": "q",
+    "label": "글 검색(WP_Query)",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "홈페이지 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "b",
+    "title": "일부러 틀린 요청을 하나 끼워 묶음을 보냄",
+    "detail": "로그인하지 않아도 보낼 수 있습니다."
+   },
+   {
+    "from": "b",
+    "to": "b",
+    "title": "검사 결과가 한 칸 밀림",
+    "detail": "엄격하게 검사해야 할 값이 느슨한 검사를 받은 것으로 처리됩니다."
+   },
+   {
+    "from": "b",
+    "to": "q",
+    "title": "걸러지지 않은 값이 검색에 들어감",
+    "detail": "\"이 작성자는 빼고\"라는 조건 자리에 숫자가 아닌 글자가 들어갑니다."
+   },
+   {
+    "from": "q",
+    "to": "a",
+    "title": "데이터베이스 내용이 새어 나감",
+    "detail": "관리자 정보를 읽고 내부 저장값을 오염시켜 임시 관리자 권한을 얻습니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "플러그인으로 꾸민 뒷문을 올림",
+    "detail": "관리자는 플러그인을 올릴 수 있고 플러그인은 서버에서 실행되는 코드입니다."
+   }
+  ],
+  "result": "기본 설치 상태의 홈페이지에서 로그인 없이 서버를 장악합니다.",
+  "src": [
+   "isec",
+   "patch"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "php",
+  "vulnerable": "// 1) 틀린 요청이 오면 한 목록에만 자리를 남김\nif ( is_wp_error( $single_request ) ) {\n    $has_error    = true;\n    $validation[] = $single_request;   // $matches에는 빠짐: 순서가 밀림\n    continue;\n}\n// 2) 배열이 아니면 숫자로 바꾸지 않고 문장에 이어 붙임\n$author__not_in = implode( ',', (array) $query_vars['author__not_in'] );\n$where .= \" AND post_author NOT IN ($author__not_in) \";",
+  "fixed": "if ( is_wp_error( $single_request ) ) {\n    $has_error    = true;\n    $matches[]    = $single_request;   // 두 목록의 자리를 맞춤\n    $validation[] = $single_request;\n    continue;\n}\n// 어떤 모양으로 오든 숫자 목록으로 바꾼 뒤에만 사용\n$ids = wp_parse_id_list( $query_vars['author__not_in'] );\nif ( count( $ids ) > 0 ) {\n    $where .= sprintf( ' AND post_author NOT IN (%s) ', implode( ',', $ids ) );\n}",
+  "why": "줄 하나(`$matches[]`)가 빠진 것이 시작이었습니다. 검사와 실행을 서로 다른 목록으로 나눠 번호로 맞추면 언젠가 어긋납니다. 요청 하나에 검사 결과를 묶어 함께 들고 다니는 편이 안전합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹. 플러그인이 없는 기본 설치에서 됨",
+  "settings": [
+   "6.8 계열은 SQL 주입만 해당하고 단독으로는 이 공격이 되지 않습니다.",
+   "자동 업데이트를 꺼 둔 사이트가 위험합니다."
+  ],
+  "src": [
+   "isec",
+   "ghsa"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "`/wp-json/batch/v1` 또는 `rest_route=/batch/v1`로 온 로그인 없는 POST 요청"
+   },
+   {
+    "where": "워드프레스 관리 화면",
+    "what": "모르는 관리자 계정과 최근에 올라온 낯선 플러그인"
+   }
+  ],
+  "detect": [
+   "업데이트 전후로 플러그인 폴더의 새 파일과 수정 시각을 확인합니다.",
+   "발견자가 만든 점검 사이트(wp2shell.com)로 취약한지 확인할 수 있습니다."
+  ],
+  "limits": "묶음 요청은 편집 화면도 정상적으로 씁니다. 로그인하지 않은 요청인지가 갈림길입니다.",
+  "src": [
+   "isec",
+   "patch"
+  ]
+ },
+ "defense": {
+  "now": [
+   "7.0.2, 6.9.5, 6.8.6 이상인지 직접 확인합니다. 자동 업데이트가 됐을 것이라고 믿지 않습니다.",
+   "공개 뒤 늦게 고쳤다면 관리자 계정과 플러그인을 점검합니다."
+  ],
+  "later": [
+   "본체의 작은 업데이트는 자동으로 켜 둡니다.",
+   "서버에서 플러그인 폴더에 쓰지 못하게 하고 배포로만 바꿉니다."
+  ],
+  "src": [
+   "wp",
+   "ghsa"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개 당일 Patchstack이, 이어서 여러 회사가 공격 시도를 봤다고 밝혔습니다. 다만 초기에는 무엇이 관측된 것인지 분명하지 않다고도 했습니다.",
+   "src": [
+    "isec"
+   ]
+  },
+  {
+   "text": "CISA가 나흘 뒤인 7월 21일에 두 취약점을 모두 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "발견자가 GPT5.6 Sol Ultra로 약 10시간, 25달러에 찾고 공격까지 완성했다고 밝혔습니다.",
+   "src": [
+    "isec"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "작은 결함 두 개가 이어지면 큰 구멍이 됩니다. AI는 이 \"잇는 일\"을 싸고 빠르게 해냅니다. 이제 작은 결함도 미루기 어렵습니다.",
+ "unverified": [
+  "실제로 뚫린 사이트 수는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "drupalgeddon",
+  "nemesiis",
+  "php2shell",
+  "starlette-host"
+ ],
+ "sources": [
+  {
+   "id": "ghsa",
+   "title": "REST API batch-route confusion and SQL injection issue leading to Remote Code Execution",
+   "publisher": "WordPress(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/WordPress/wordpress-develop/security/advisories/GHSA-ff9f-jf42-662q",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "wp",
+   "title": "WordPress 7.0.2 Release",
+   "publisher": "WordPress",
+   "kind": "vendor",
+   "url": "https://wordpress.org/news/2026/07/wordpress-7-0-2-release/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "isec",
+   "title": "Researchers Build WordPress Exploit Using OpenAI's GPT",
+   "publisher": "Infosecurity Magazine",
+   "kind": "press",
+   "url": "https://infosecurity-magazine.com/news/researchers-wordpress-exploit",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "WordPress 7.0.1과 7.0.2의 차이",
+   "publisher": "WordPress(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/WordPress/wordpress-develop/compare/7.0.1...7.0.2",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-63030 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-63030",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-63030 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-63030",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

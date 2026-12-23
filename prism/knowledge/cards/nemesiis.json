@@ -1,0 +1,296 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "nemesiis",
+ "cve": [
+  "CVE-2026-142748"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-105519",
+   "note": "이틀 뒤 나온 IIS 쪽 추가 수정"
+  }
+ ],
+ "name": "주소가 코드가 된 NemesIIS",
+ "nickname": "NemesIIS",
+ "summary": "윈도우 웹 서버에서, 요청 주소에 적은 글자가 서버가 만드는 프로그램 코드에 섞여 들어가 로그인 없이 명령이 실행되던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "IIS",
+  "ASP.NET",
+  "코드 주입",
+  "랜섬웨어",
+  "AI 발견"
+ ],
+ "date": {
+  "value": "2026-12-08",
+  "label": "수정판 배포",
+  "src": [
+   "slc"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Microsoft"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-142748",
+   "cve_published": "2026-12-08",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-94"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-12-09",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "ASP.NET(.NET Framework)",
+   "versions": "3.5부터 4.8.1까지",
+   "fixed": "2026년 12월 8일 .NET Framework 업데이트",
+   "src": [
+    "slc",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "ASP.NET은 웹 페이지를 처음 열 때 그 자리에서 프로그램 코드를 만들고 컴파일합니다. 그 코드 안에는 페이지의 주소도 적힙니다.",
+   "src": [
+    "slc"
+   ]
+  },
+  {
+   "text": "Searchlight Cyber의 Adam Kues가 AI 모델의 도움을 받아 찾았습니다. wp2shell을 찾은 사람이기도 합니다. 공개 나흘 뒤부터 랜섬웨어에 쓰였습니다.",
+   "src": [
+    "slc",
+    "hunt"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "만들어지는 코드에 요청 주소를 그대로 적어 넣었습니다. 이상한 주소를 거르는 검사가 앞에 있었지만, 주소가 아주 길면 검사를 건너뛰었습니다. 그래서 주소에 적은 글자가 \"글자\"가 아니라 \"코드\"로 컴파일됐습니다.",
+  "src": [
+   "slc"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "n",
+    "label": "ASP.NET",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "코드 컴파일러",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "IIS 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "n",
+    "title": "특별히 만든 주소를 한 번 요청함",
+    "detail": "로그인도, 앱의 결함도 필요 없습니다."
+   },
+   {
+    "from": "n",
+    "to": "n",
+    "title": "너무 긴 주소라 검사를 건너뜀",
+    "detail": "이상한 주소를 막는 문지기가 일을 하지 않습니다."
+   },
+   {
+    "from": "n",
+    "to": "c",
+    "title": "주소가 섞인 코드를 만들어 넘김",
+    "detail": "따옴표를 닫고 나온 글자가 명령이 됩니다."
+   },
+   {
+    "from": "c",
+    "to": "s",
+    "title": "컴파일되어 바로 실행됨",
+    "detail": "웹 서비스 계정(응용 프로그램 풀)의 권한으로 돕니다."
+   }
+  ],
+  "result": "요청 한 번으로 서버에서 명령이 실행됩니다.",
+  "src": [
+   "slc"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "csharp",
+  "vulnerable": "// 너무 길면 검사를 건너뛰고, 주소를 코드에 그대로 적음\nif (path.Length < LIMIT && IsSuspicious(path))\n    throw new HttpException(404);\nsource.Append(\"string virtualPath = \\\"\" + path + \"\\\";\");\nCompile(source.ToString());",
+  "fixed": "// 길면 거절하고, 코드에는 \"글자 값\"으로만 넣음\nif (path.Length >= LIMIT || IsSuspicious(path))\n    throw new HttpException(404);\nvar literal = new CodePrimitiveExpression(path);  // 따옴표까지 처리\ntype.Members.Add(StringField(\"virtualPath\", literal));\nCompile(type);",
+  "why": "두 가지를 고칩니다. 검사할 수 없는 것은 통과가 아니라 거절합니다. 그리고 코드를 글자 이어 붙이기로 만들지 않습니다. 이 예시는 원리를 보여 주는 것이고 실제 .NET 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "IIS에 ASP.NET을 켠 기본 사이트면 됩니다.",
+   "ASP.NET Core는 해당하지 않습니다.",
+   "Windows Server 2012와 2012 R2에는 수정판이 없습니다."
+  ],
+  "src": [
+   "slc",
+   "hunt"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "프로세스 기록",
+    "what": "IIS 작업 프로세스(w3wp.exe)가 vbc.exe, cmd.exe, whoami, net을 실행"
+   },
+   {
+    "where": "Temporary ASP.NET Files 폴더",
+    "what": "갑자기 생긴 `App_Web_`로 시작하는 DLL"
+   },
+   {
+    "where": "IIS 접속 기록",
+    "what": "아주 긴 주소와 브라우저 이름이 비어 있는 요청"
+   }
+  ],
+  "detect": [
+   "w3wp.exe 아래에서 셸이 실행되면 바로 알립니다."
+  ],
+  "limits": "vbc.exe는 정상 컴파일에도 쓰입니다. 그 뒤에 셸이나 계정 조회가 이어지는지를 봅니다.",
+  "src": [
+   "hunt"
+  ]
+ },
+ "defense": {
+  "now": [
+   "12월 8일 .NET 업데이트와 12월 10일 IIS 업데이트를 모두 넣고 다시 시작합니다.",
+   "2012 계열 서버는 인터넷에서 내리고 새 버전으로 옮깁니다.",
+   "바로 고칠 수 없으면 VPN이나 허용한 주소에서만 닿게 하고 WAF를 앞에 둡니다."
+  ],
+  "later": [
+   "웹 서비스 계정이 셸을 실행하지 못하게 응용 프로그램 제어를 겁니다.",
+   "지원이 끝나는 서버를 미리 목록으로 만들어 둡니다."
+  ],
+  "src": [
+   "slc",
+   "hunt"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Huntress는 12월 10일까지 약 2,945개 조직의 서버 최소 3,247대, 15일까지 3,722대가 공격받은 것을 봤습니다.",
+   "src": [
+    "hunt"
+   ]
+  },
+  {
+   "text": "12월 12일부터 2012 R2 서버에서 랜섬웨어가 확인됐습니다. CISA 목록에도 랜섬웨어 사용으로 표시돼 있습니다.",
+   "src": [
+    "hunt",
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "발견자가 \"OpenAI Daybreak 모델의 도움을 받았다\"고 밝혔습니다.",
+   "src": [
+    "slc"
+   ]
+  },
+  "attack": {
+   "confirmed": true,
+   "text": "Huntress가 Microsoft의 분석을 인용해, 공격자가 AI가 스스로 움직이는 공격 도구 ARTEX를 썼다고 전했습니다.",
+   "src": [
+    "hunt"
+   ]
+  }
+ },
+ "lesson": "글자를 이어 붙여 코드를 만들면 그 글자를 준 사람이 프로그래머가 됩니다. 검사할 수 없는 입력은 거절이 기본입니다.",
+ "unverified": [
+  "AI가 공격에 쓰였다는 내용은 Huntress가 옮긴 것이며 Microsoft의 원문은 직접 확인하지 못했습니다."
+ ],
+ "related": [
+  "wp2shell",
+  "toolshell",
+  "exchange-owa",
+  "log4shell"
+ ],
+ "sources": [
+  {
+   "id": "slc",
+   "title": "NemesIIS: Pre-Authentication Remote Code Execution in Microsoft IIS and ASP.NET Framework",
+   "publisher": "Searchlight Cyber",
+   "kind": "research",
+   "url": "https://www.slcyber.io/research/nemesiis",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "hunt",
+   "title": "Exploitation of NemesIIS (CVE-2026-142748) Targets IIS Servers Running ASP.NET",
+   "publisher": "Huntress",
+   "kind": "research",
+   "url": "https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-142748 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-142748",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-142748 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-142748",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

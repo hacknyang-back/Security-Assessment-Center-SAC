@@ -19,6 +19,19 @@
 
 빌드한 화면에 묶이는 react, react-dom, scheduler, cytoscape의 라이선스 원문은 `web/public/THIRD_PARTY_LICENSES.txt`에 있고 빌드 결과에 함께 들어갑니다.
 
+## 함께 넣은 자료(취약점 지식센터)
+
+`prism/knowledge/`에 있습니다. 받은 곳, 시점, 이용 조건의 전체 내용은 [prism/knowledge/SOURCES.md](../prism/knowledge/SOURCES.md)에 있고, 넣어야 하는 문구는 지식센터 화면 아래에도 보입니다.
+
+| 자료 | 조건 |
+|---|---|
+| CISA KEV | CC0 1.0 |
+| CVE List, CWE, ATT&CK(MITRE) | 저작권 표시와 허가문을 함께 넣는 조건으로 자유 이용 |
+| NVD(NIST) | 미국 정부 자료. "NVD API를 쓰지만 NVD가 보증하지 않는다"는 문구 표시 |
+| GitHub Advisory Database | CC BY 4.0 |
+| 해설 글과 원리를 보여 주는 코드 | 새로 씀 |
+| 공개된 수정 내용을 짧게 줄인 코드(37개 카드) | 각 프로젝트의 라이선스. GPL 프로젝트도 있어 Prism의 라이선스를 정할 때 함께 살핌 |
+
 ## 따로 내려받는 점검기(저장소와 배포물에 넣지 않음)
 
 | 점검기 | 라이선스(해당 버전 태그의 LICENSE 파일에서 확인) |

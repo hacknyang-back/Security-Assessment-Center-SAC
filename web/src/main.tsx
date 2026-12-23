@@ -21,6 +21,9 @@ import Trust from './pages/trust'
 const loadGraph = () => import('./pages/graph') // 그래프 라이브러리는 그 화면을 열 때만 받는다
 if (location.hash.startsWith('#/graph')) void loadGraph() // 그래프 주소로 바로 열면 로그인 확인과 함께 받는다
 const Graph = lazy(loadGraph)
+const loadKnowledge = () => import('./pages/knowledge')
+if (location.hash.startsWith('#/knowledge')) void loadKnowledge()
+const Knowledge = lazy(loadKnowledge)
 declare const HN: { createShell(el: HTMLElement, cfg: object): Shell; registerIcons(i: object): void; validateAdapter(cfg: object): string[] }
 type Shell = { setNav(n: object[]): void; setTarget(t: object | null): void; setStatus(...n: unknown[]): void; destroy(): void }
 
@@ -31,6 +34,7 @@ HN.registerIcons({
   tiers: ['M4 4h16v4H4z', 'M4 10h16v4H4z', 'M4 16h16v4H4z', 'M9.5 4v16', 'M15 4v16'],
   site: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M3 12h18', 'M12 3c3 3 3 15 0 18', 'M12 3c-3 3-3 15 0 18'],
   host: ['M4 5h16v6H4z', 'M4 13h16v6H4z', 'M7.5 8h.01', 'M7.5 16h.01'],
+  book: ['M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5z', 'M12 6.5v13'],
   doc: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   folder: ['M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z'],
 })
@@ -38,6 +42,7 @@ HN.registerIcons({
 const PAGES: Record<string, React.ComponentType> = {
   scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts,
 }
+const FREE: Record<string, React.ComponentType> = { settings: Settings, knowledge: Knowledge } // 프로젝트를 고르지 않아도 여는 화면
 const nav = (p?: string) => {
   const it = (id: string, label: string, icon: string) => ({ id, label, icon, href: link(id, { p }) })
   const work = [
@@ -45,7 +50,7 @@ const nav = (p?: string) => {
     { id: 'g-check', label: '조치 확인', icon: 'shield', items: [it('trust', 'Trust Center', 'shield'), it('scope', '검토 범위', 'target'), it('evidence', '근거', 'box'), it('judgment', '판정과 결정', 'check'), it('graph', '관계 그래프', 'graph'), it('report', '보고서', 'doc')] },
     { id: 'g-live', label: '배포된 모습', icon: 'tiers', items: [it('tiers', '3티어 비교', 'tiers'), it('site', '사이트 외부 확인', 'site'), it('hosts', '서버 자료', 'host')] },
   ]
-  return [...(p ? work : []), { id: 'g-all', label: '관리', icon: 'settings', items: [it('projects', '프로젝트', 'folder'), it('settings', '설정', 'settings')] }]
+  return [...(p ? work : []), { id: 'g-learn', label: '배우기', icon: 'book', items: [it('knowledge', '취약점 지식센터', 'book')] }, { id: 'g-all', label: '관리', icon: 'settings', items: [it('projects', '프로젝트', 'folder'), it('settings', '설정', 'settings')] }]
 }
 
 function Login({ onIn }: { onIn: (me: Me) => void }) {
@@ -107,7 +112,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
   }, [projects, project])
 
   const ctx = useMemo(() => ({ me, sys: sys!, reloadSys, projects: projects ?? [], project, reloadProjects, route }), [me, sys, reloadSys, projects, project, reloadProjects, route])
-  const Page = route.view === 'settings' ? Settings : project && PAGES[route.view] ? PAGES[route.view] : Projects
+  const Page = FREE[route.view] ?? (project && PAGES[route.view] ? PAGES[route.view] : Projects)
   useEffect(() => { document.title = `${project && Page !== Projects ? `${project.name} · ` : ''}SAC Prism` }, [project, Page])
   return (
     <>

@@ -1,0 +1,309 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "weblogic-deser",
+ "cve": [
+  "CVE-2015-4852"
+ ],
+ "related_cve": [],
+ "name": "상자를 여는 순간 터지는 자바 역직렬화",
+ "nickname": "자바 역직렬화",
+ "summary": "프로그램끼리 주고받는 \"포장된 물건\"을 풀기만 해도 명령이 실행되는 자바의 약점으로, WebLogic을 비롯한 수많은 기업용 서버가 한꺼번에 흔들린 사건입니다.",
+ "category": "web",
+ "tags": [
+  "자바",
+  "역직렬화",
+  "WebLogic",
+  "Commons Collections",
+  "부품"
+ ],
+ "date": {
+  "value": "2015-11-06",
+  "label": "여러 제품의 공격법이 한꺼번에 공개",
+  "src": [
+   "cert"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2015-4852",
+   "cve_published": "2015-11-18",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-502"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Oracle WebLogic Server",
+   "versions": "10.3.6.0, 12.1.2.0, 12.1.3.0, 12.2.1.0",
+   "fixed": "Oracle의 2015년 11월 긴급 수정",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "Apache Commons Collections",
+   "versions": "3.2.1, 4.0",
+   "fixed": "3.2.2, 4.1(위험한 기능을 기본으로 끔)",
+   "src": [
+    "cert"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "원리는 2015년 1월 Gabriel Lawrence와 Chris Frohoff가 발표했습니다. 아홉 달 동안 조용하다가 11월에 Stephen Breen이 유명 제품들에 실제로 통한다고 보여 주자 모두가 움직였습니다.",
+   "src": [
+    "cert",
+    "asf"
+   ]
+  },
+  {
+   "text": "Apache는 \"우리 부품이 문제가 아니라 믿을 수 없는 상자를 여는 것이 문제\"라고 설명했습니다. 부품 하나를 바꿔도 다른 부품으로 같은 일이 됩니다.",
+   "src": [
+    "asf"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "자바에는 물건(객체)을 바이트로 포장해 보내고 받은 쪽이 다시 푸는 기능이 있습니다. 포장을 푸는 동안 물건이 스스로 준비 동작을 합니다. 공격자는 평범한 부품들을 도미노처럼 이어 붙여, 준비 동작이 연달아 일어나다 마지막에 명령이 실행되게 만듭니다.",
+  "src": [
+   "asf",
+   "cert"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "t",
+    "label": "WebLogic 관리 통신(7001번)",
+    "role": "component"
+   },
+   {
+    "id": "l",
+    "label": "서버 안의 부품들",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "기업 업무 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "t",
+    "title": "도미노로 엮은 상자를 보냄",
+    "detail": "새 코드가 아니라 서버에 이미 있는 부품 이름과 순서만 적혀 있습니다."
+   },
+   {
+    "from": "t",
+    "to": "l",
+    "title": "로그인 확인 전에 상자를 풂",
+    "detail": "풀어 봐야 무엇인지 안다고 생각했습니다."
+   },
+   {
+    "from": "l",
+    "to": "l",
+    "title": "준비 동작이 연달아 일어남",
+    "detail": "\"이 함수를 불러라\"라는 부품이 다음 부품을 부릅니다."
+   },
+   {
+    "from": "l",
+    "to": "s",
+    "title": "마지막 부품이 명령을 실행함",
+    "detail": "형식이 틀렸다는 오류가 나도 이미 실행된 뒤입니다."
+   }
+  ],
+  "result": "로그인 없이 업무 서버를 차지합니다.",
+  "src": [
+   "cve",
+   "asf"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "java",
+  "vulnerable": "ObjectInputStream in = new ObjectInputStream(socket.getInputStream());\nOrder order = (Order) in.readObject();  // 형식을 확인하기 전에 다 풀림",
+  "fixed": "ObjectInputStream in = new ObjectInputStream(socket.getInputStream());\n// 풀어도 되는 종류만 적어 두고 나머지는 거절 (자바 9 이상)\nin.setObjectInputFilter(ObjectInputFilter.Config.createFilter(\n    \"com.example.Order;java.base/*;!*\"));\nOrder order = (Order) in.readObject();",
+  "why": "형식 확인이 포장을 푼 다음에 일어나는 것이 문제입니다. 풀기 전에 종류를 확인해야 합니다. 더 좋은 방법은 JSON처럼 값만 담는 형식을 쓰는 것입니다. 이 예시는 원리를 보여 주는 것이고 WebLogic의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "관리 통신 포트(T3, 7001번)에 닿을 수 있으면 됨",
+  "settings": [
+   "도미노로 쓸 부품이 서버 안에 있어야 합니다. 큰 제품에는 거의 늘 있습니다."
+  ],
+  "src": [
+   "cve",
+   "cert"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "네트워크 기록",
+    "what": "7001번으로 들어온 자료가 `AC ED 00 05`(자바 상자의 시작 표시)를 담고 있음"
+   },
+   {
+    "where": "서버 오류 기록",
+    "what": "`ClassCastException`처럼 형식이 다르다는 오류와 부품 이름"
+   },
+   {
+    "where": "서버의 프로그램 목록",
+    "what": "자바 서버가 명령 창이나 내려받기 도구를 실행함"
+   }
+  ],
+  "detect": [
+   "업무 서버가 평소와 다른 자식 프로그램을 만들면 알립니다."
+  ],
+  "limits": "원문에 탐지 안내는 없어 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "cert",
+   "asf"
+  ]
+ },
+ "defense": {
+  "now": [
+   "관리 포트를 인터넷과 일반 사무실망에서 막습니다.",
+   "WebLogic을 지원되는 버전으로 올립니다. 이후에도 비슷한 결함이 여러 번 나왔습니다."
+  ],
+  "later": [
+   "바깥에서 받은 자료에는 자바 직렬화를 쓰지 않습니다.",
+   "꼭 써야 하면 풀 수 있는 종류를 목록으로 정합니다."
+  ],
+  "src": [
+   "cert",
+   "asf"
+  ]
+ },
+ "impact": [
+  {
+   "text": "WebLogic, WebSphere, JBoss, Jenkins, OpenNMS가 함께 거론됐습니다.",
+   "src": [
+    "asf"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "받은 물건이 무엇인지 확인하려고 상자를 열면 늦습니다. 열기 전에 겉을 확인하거나 상자를 쓰지 말아야 합니다.",
+ "unverified": [
+  "이 결함으로 입은 피해의 숫자는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "java4shell",
+  "log4shell",
+  "struts-equifax",
+  "toolshell"
+ ],
+ "sources": [
+  {
+   "id": "cert",
+   "title": "VU#576313 - Apache Commons Collections Java library insecurely deserializes data",
+   "publisher": "CERT/CC",
+   "kind": "gov",
+   "url": "https://kb.cert.org/vuls/id/576313",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "asf",
+   "title": "Apache Commons statement to widespread Java object de-serialisation vulnerability",
+   "publisher": "Apache Software Foundation",
+   "kind": "vendor",
+   "url": "https://news.apache.org/foundation/entry/apache_commons_statement_to_widespread",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2015-4852 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2015-4852",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2015-4852 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2015-4852",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

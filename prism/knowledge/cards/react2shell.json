@@ -1,0 +1,305 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "react2shell",
+ "cve": [
+  "CVE-2025-55182"
+ ],
+ "related_cve": [],
+ "name": "화면 도구가 서버를 내준 React2Shell",
+ "nickname": "React2Shell",
+ "summary": "웹 화면을 만드는 도구 React의 서버 기능이 받은 자료를 확인 없이 풀어, 로그인 없이 서버에서 코드가 실행되던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "React",
+  "Next.js",
+  "역직렬화",
+  "만점 취약점",
+  "랜섬웨어"
+ ],
+ "date": {
+  "value": "2025-12-03",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "react"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Meta"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-55182",
+   "cve_published": "2025-12-03",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "Meta",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-502"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2025-12-05",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "React 서버 컴포넌트(react-server-dom-*)",
+   "versions": "19.0.0, 19.1.0, 19.1.1, 19.2.0",
+   "fixed": "19.0.1, 19.1.2, 19.2.1",
+   "src": [
+    "react",
+    "cve"
+   ]
+  },
+  {
+   "product": "Next.js(App Router)",
+   "versions": "15, 16 계열의 수정판 미만",
+   "fixed": "각 계열의 수정판",
+   "src": [
+    "react"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "React는 원래 브라우저 안에서 화면을 그리는 도구였습니다. 서버 컴포넌트가 생기면서 브라우저가 서버의 함수를 부를 수 있게 됐고, 그 사이를 오가는 자료를 풀어 주는 코드가 새로 필요해졌습니다.",
+   "src": [
+    "react"
+   ]
+  },
+  {
+   "text": "Lachlan Davidson이 11월 29일에 알렸고 나흘 뒤 공개됐습니다. AWS는 공개 몇 시간 만에 중국과 연결된 그룹들의 공격을 봤다고 밝혔습니다.",
+   "src": [
+    "react",
+    "aws"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "서버는 요청에 적힌 이름으로 불러올 기능을 찾았습니다. 자바스크립트에서는 내가 만들지 않은 이름도 모든 물건에 물려 내려옵니다. 서버가 \"이 이름이 정말 우리가 내놓은 것인지\" 확인하지 않아, 공격자가 물려받은 기능까지 꺼내 이어 붙일 수 있었습니다.",
+  "src": [
+   "cve",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "f",
+    "label": "서버 함수 주소",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "자료 푸는 코드",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "Node.js 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "f",
+    "title": "서버 함수를 부르는 척 요청함",
+    "detail": "로그인이 필요 없습니다. 앱에 서버 함수를 만들지 않았어도 위험할 수 있습니다."
+   },
+   {
+    "from": "f",
+    "to": "d",
+    "title": "자료를 풀어 달라고 넘김",
+    "detail": "어떤 함수인지 알기 전에 먼저 자료부터 풉니다."
+   },
+   {
+    "from": "d",
+    "to": "d",
+    "title": "물려받은 이름까지 찾아 줌",
+    "detail": "내놓은 적 없는 기능에 손이 닿습니다."
+   },
+   {
+    "from": "d",
+    "to": "s",
+    "title": "코드가 만들어져 실행됨",
+    "detail": "꺼낸 기능들을 이어 서버에서 명령을 돌립니다."
+   }
+  ],
+  "result": "웹 서버의 권한과 환경 변수에 든 비밀값을 얻습니다.",
+  "src": [
+   "react",
+   "cve"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "javascript",
+  "vulnerable": "// 요청에 적힌 이름을 그대로 꺼내 줌(물려받은 것까지)\nreturn moduleExports[metadata.name];",
+  "fixed": "// 이 모듈이 직접 내놓은 이름일 때만 꺼내 줌\nif (hasOwnProperty.call(moduleExports, metadata.name)) {\n  return moduleExports[metadata.name];\n}\nreturn undefined;",
+  "why": "`물건[이름]`은 자바스크립트에서 생각보다 많은 것을 돌려줍니다. 이름이 바깥에서 왔다면 직접 가진 것인지 먼저 확인합니다. 수정판은 자료를 푸는 코드의 여러 곳에 같은 확인을 넣었고, 이것은 그중 하나입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "서버 컴포넌트를 지원하는 앱이어야 합니다. Next.js의 App Router가 대표입니다.",
+   "브라우저에서만 도는 React 앱은 해당하지 않습니다."
+  ],
+  "src": [
+   "react"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "`next-action`이나 `rsc-action-id` 머리말이 있는 낯선 POST 요청"
+   },
+   {
+    "where": "서버 프로세스",
+    "what": "node가 셸, curl, whoami 같은 프로그램을 실행"
+   },
+   {
+    "where": "파일 접근 기록",
+    "what": "node가 `/etc/passwd`를 읽거나 임시 폴더에 새 파일을 씀"
+   }
+  ],
+  "detect": [
+   "웹 앱 프로세스 아래에서 셸이 실행되면 알립니다."
+  ],
+  "limits": "머리말만으로는 정상 요청과 구별되지 않습니다. 뒤에 이어진 프로세스를 함께 봐야 합니다.",
+  "src": [
+   "aws"
+  ]
+ },
+ "defense": {
+  "now": [
+   "React와 Next.js를 수정판으로 올리고 다시 빌드해 배포합니다. 패키지만 올리고 빌드하지 않으면 그대로입니다.",
+   "공개 뒤 늦게 고쳤다면 환경 변수에 있던 비밀값을 모두 바꿉니다."
+  ],
+  "later": [
+   "웹 앱 컨테이너에 셸을 넣지 않고 바깥으로 나가는 연결을 제한합니다.",
+   "쓰는 라이브러리의 보안 공지를 자동으로 받습니다."
+  ],
+  "src": [
+   "react",
+   "aws"
+  ]
+ },
+ "impact": [
+  {
+   "text": "AWS는 Earth Lamia와 Jackpot Panda로 알려진 그룹의 공격을 확인했습니다. 한 공격자는 52분 동안 116번이나 요청을 바꿔 가며 직접 다듬었습니다.",
+   "src": [
+    "aws"
+   ]
+  },
+  {
+   "text": "CISA가 12월 5일에 실제 공격 목록에 넣었고 랜섬웨어에도 쓰였다고 표시했습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "자료를 푸는 일은 남이 준 설계도대로 조립하는 일입니다. 부품 목록에 없는 것은 꺼내 주지 않아야 합니다.",
+ "unverified": [
+  "전체 피해 서버 수는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "nextjs-middleware",
+  "weblogic-deser",
+  "node2shell",
+  "toolshell"
+ ],
+ "sources": [
+  {
+   "id": "react",
+   "title": "Critical Security Vulnerability in React Server Components",
+   "publisher": "React",
+   "kind": "vendor",
+   "url": "https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "aws",
+   "title": "China-nexus cyber threat groups rapidly exploit React2Shell vulnerability (CVE-2025-55182)",
+   "publisher": "AWS",
+   "kind": "vendor",
+   "url": "https://aws.amazon.com/blogs/security/china-nexus-cyber-threat-groups-rapidly-exploit-react2shell-vulnerability-cve-2025-55182/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "React 19.2.0과 19.2.1의 차이",
+   "publisher": "React(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/facebook/react/compare/v19.2.0...v19.2.1",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-55182 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-55182",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-55182 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-55182",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

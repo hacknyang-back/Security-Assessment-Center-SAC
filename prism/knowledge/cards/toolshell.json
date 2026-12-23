@@ -1,0 +1,286 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "toolshell",
+ "cve": [
+  "CVE-2025-53770"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2025-49706",
+   "note": "처음 공격에 쓰인 인증 우회"
+  },
+  {
+   "id": "CVE-2025-49704",
+   "note": "처음 공격에 쓰인 코드 실행"
+  },
+  {
+   "id": "CVE-2025-53771",
+   "note": "함께 나온 인증 우회의 보완 수정"
+  }
+ ],
+ "name": "서버의 도장을 훔쳐 간 ToolShell",
+ "nickname": "ToolShell",
+ "summary": "회사 문서 서버 SharePoint를 로그인 없이 뚫고 서버의 비밀 열쇠를 훔쳐, 패치한 뒤에도 다시 들어올 수 있게 만든 사건입니다.",
+ "category": "web",
+ "tags": [
+  "SharePoint",
+  "역직렬화",
+  "암호 열쇠 탈취",
+  "랜섬웨어"
+ ],
+ "date": {
+  "value": "2025-07-20",
+  "label": "CVE 발표(대규모 공격은 7월 18일 확인)",
+  "src": [
+   "eye",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Microsoft"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-53770",
+   "cve_published": "2025-07-20",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:W/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-502"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2025-07-20",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "SharePoint Server(직접 설치)",
+   "versions": "2016, 2019, Subscription Edition의 7월 20일 수정 전",
+   "fixed": "16.0.5513.1001, 16.0.10417.20037, 16.0.18526.20508",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Eye Security가 7월 18일 저녁 한 고객의 서버에서 이상한 신호를 보고 조사하다가 전 세계에서 벌어지는 대규모 공격을 찾아냈습니다.",
+   "src": [
+    "eye"
+   ]
+  },
+  {
+   "text": "며칠 전 Code White가 두 취약점을 이은 공격을 시연했습니다. Microsoft는 7월 8일에 수정판을 냈지만 피해 갈 길이 남아 7월 20일에 새 번호로 다시 고쳤습니다.",
+   "src": [
+    "eye",
+    "cve"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "첫째, 특정 화면이 \"로그아웃 화면에서 왔다\"고 적힌 요청을 로그인한 것처럼 대했습니다. 둘째, 그 화면이 받은 자료를 확인 없이 풀어 물건으로 되살렸습니다. 이런 풀기(역직렬화)는 남이 준 설계도로 프로그램을 조립하는 것과 같습니다.",
+  "src": [
+   "eye",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "t",
+    "label": "ToolPane 화면",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "서버의 암호 열쇠",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "SharePoint 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "t",
+    "title": "로그아웃 화면에서 온 척 요청함",
+    "detail": "어디서 왔는지 적는 머리말(Referer)을 꾸며 로그인 검사를 지납니다."
+   },
+   {
+    "from": "t",
+    "to": "s",
+    "title": "작은 파일을 하나 심음",
+    "detail": "보통의 웹셸과 달리 명령 창이 아니라 열쇠를 읽어 주는 일만 합니다."
+   },
+   {
+    "from": "k",
+    "to": "a",
+    "title": "서버의 암호 열쇠(MachineKey)가 나감",
+    "detail": "이 열쇠로 찍은 도장은 서버가 언제나 진짜로 믿습니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "진짜 도장이 찍힌 자료를 보냄",
+    "detail": "서버가 자료를 풀면서 공격자의 명령을 실행합니다. 처음 구멍을 막아도 열쇠를 바꾸지 않으면 계속 됩니다."
+   }
+  ],
+  "result": "서버를 장악하고, 수정판을 넣은 뒤에도 다시 들어올 수 있습니다.",
+  "src": [
+   "eye"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "csharp",
+  "vulnerable": "// 어디서 왔는지만 보고 로그인 검사를 건너뜀\nif (Request.UrlReferrer?.AbsolutePath == \"/_layouts/SignOut.aspx\")\n    skipAuthentication = true;\n// 받은 자료를 형태 확인 없이 되살림\nvar obj = new BinaryFormatter().Deserialize(input);",
+  "fixed": "// Referer는 손님이 쓰는 값이므로 판단에 쓰지 않음\nif (!User.Identity.IsAuthenticated)\n    throw new HttpException(401);\n// 정해진 형태의 단순한 값으로만 읽음\nvar data = JsonSerializer.Deserialize<ToolPaneState>(input);",
+  "why": "머리말은 보낸 사람이 마음대로 적습니다. 그리고 \"무엇이든 될 수 있는 자료\"는 받지 말고 정해 둔 모양의 값만 읽습니다. 이 예시는 원리를 보여 주는 것이고 SharePoint의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "회사가 직접 설치해 인터넷에 연 SharePoint가 대상입니다."
+  ],
+  "src": [
+   "eye",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "IIS 접속 기록",
+    "what": "`ToolPane.aspx`로 온 POST 요청의 Referer가 `/_layouts/SignOut.aspx`임"
+   },
+   {
+    "where": "SharePoint의 LAYOUTS 폴더",
+    "what": "`spinstall0.aspx`와 비슷한 이름의 낯선 파일"
+   },
+   {
+    "where": "프로세스 기록",
+    "what": "w3wp.exe가 cmd나 powershell을 실행"
+   }
+  ],
+  "detect": [
+   "7월 7일 이후의 IIS 기록부터 위의 조합을 찾습니다."
+  ],
+  "limits": "훔친 열쇠로 다시 들어오면 새 파일이 없을 수 있습니다. 열쇠를 바꾸기 전까지는 안전하다고 볼 수 없습니다.",
+  "src": [
+   "eye"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판을 넣고, SharePoint의 암호 열쇠를 새로 만들고, 모든 서버의 IIS를 다시 시작합니다. 세 가지를 모두 해야 합니다.",
+   "서버에 저장된 다른 비밀번호와 열쇠도 바꿉니다."
+  ],
+  "later": [
+   "직접 설치한 문서 서버는 VPN 안에 둡니다.",
+   "서버 폴더에 새 웹 파일이 생기면 알리게 합니다."
+  ],
+  "src": [
+   "eye"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Eye Security는 서버 23,000여 대를 살펴 400대가 넘는 침해를 확인했습니다.",
+   "src": [
+    "eye"
+   ]
+  },
+  {
+   "text": "CISA가 7월 20일에 실제 공격 목록에 넣었고 랜섬웨어에도 쓰였다고 표시했습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "수정판은 구멍을 막을 뿐, 이미 가져간 열쇠를 되찾아 주지 않습니다. 고친 뒤에는 \"무엇을 가져갔을까\"를 물어야 합니다.",
+ "unverified": [
+  "Eye Security는 7월 17일부터 19일의 공격에 실제로 쓰인 것은 49706과 49704이고, 53770과 53771은 수정판을 피해 가는 길에 나중에 붙은 번호라고 바로잡았습니다."
+ ],
+ "related": [
+  "proxylogon",
+  "nemesiis",
+  "citrixbleed",
+  "react2shell"
+ ],
+ "sources": [
+  {
+   "id": "eye",
+   "title": "SharePoint Under Siege: ToolShell Exploit (CVE-2025-49706 & CVE-2025-49704)",
+   "publisher": "Eye Security",
+   "kind": "research",
+   "url": "https://labs.eye.security/sharepoint-under-siege/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-53770 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-53770",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-53770 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-53770",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

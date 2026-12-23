@@ -1,0 +1,263 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "axios-npm",
+ "cve": [],
+ "related_cve": [],
+ "name": "가짜 회의 초대로 시작된 axios 패키지 탈취",
+ "nickname": "axios npm 탈취",
+ "summary": "자바스크립트에서 가장 널리 쓰이는 통신 부품 axios의 관리자를 속여 계정을 빼앗고, 설치만 해도 원격 조종 프로그램이 깔리는 버전을 올린 사건입니다.",
+ "category": "supply",
+ "tags": [
+  "npm",
+  "사회공학",
+  "설치 스크립트",
+  "북한 배후 추정"
+ ],
+ "date": {
+  "value": "2026-03-31",
+  "label": "악성 버전 배포",
+  "src": [
+   "gtig"
+  ]
+ },
+ "severity": {
+  "score": null,
+  "version": null,
+  "level": null,
+  "by": null
+ },
+ "facts": [],
+ "affected": [
+  {
+   "product": "axios(npm)",
+   "versions": "1.14.1, 0.30.4",
+   "fixed": "1.14.0 이하 또는 0.30.3 이하로 되돌림",
+   "src": [
+    "gtig"
+   ]
+  },
+  {
+   "product": "plain-crypto-js(함께 심은 패키지)",
+   "versions": "4.2.0, 4.2.1",
+   "fixed": "삭제됨",
+   "src": [
+    "gtig"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "공격자는 회사를 사칭해 관리자를 가짜 Slack 방에 초대하고 회의를 잡았습니다. 회의 도중 \"Teams에 문제가 있으니 업데이트하라\"는 창을 띄웠고, 그것이 원격 조종 악성 프로그램이었습니다.",
+   "src": [
+    "bleep"
+   ]
+  },
+  {
+   "text": "관리자의 컴퓨터를 얻은 공격자는 npm 배포 열쇠로 악성 버전 두 개를 올렸습니다. 약 세 시간 만에 내려갔습니다.",
+   "src": [
+    "bleep",
+    "gtig"
+   ]
+  },
+  {
+   "text": "구글 위협정보팀(GTIG)은 북한과 연결된 UNC1069의 소행으로 봤습니다.",
+   "src": [
+    "gtig",
+    "secweek"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "제품 코드의 결함이 아니라 배포 과정의 결함입니다. 이 프로젝트는 배포할 때 그때만 쓰는 임시 증명(OIDC)을 갖추고도, 오래가는 비밀 열쇠(NPM_TOKEN)를 함께 두었습니다. npm은 둘 다 있으면 열쇠를 씁니다. 그래서 열쇠 하나만 훔치면 안전장치를 거치지 않고 배포할 수 있었습니다.",
+  "src": [
+   "secweek"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자(UNC1069 추정)",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "axios 관리자",
+    "role": "victim"
+   },
+   {
+    "id": "n",
+    "label": "npm 저장소",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "개발자와 빌드 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "회사를 사칭해 회의를 잡음",
+    "detail": "진짜 회사처럼 꾸민 Slack 작업 공간으로 신뢰를 쌓습니다."
+   },
+   {
+    "from": "a",
+    "to": "m",
+    "title": "가짜 업데이트를 설치하게 함",
+    "detail": "회의 프로그램 오류를 고친다는 창이 실제로는 원격 조종 프로그램입니다."
+   },
+   {
+    "from": "a",
+    "to": "n",
+    "title": "관리자의 열쇠로 새 버전을 올림",
+    "detail": "소스 코드는 건드리지 않고 의존성 목록에 처음 보는 패키지 하나만 더했습니다."
+   },
+   {
+    "from": "n",
+    "to": "d",
+    "title": "평소처럼 설치함",
+    "detail": "버전 범위를 넓게 적은 프로젝트는 새 버전을 자동으로 받습니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "설치 스크립트가 실행됨",
+    "detail": "설치가 끝나면 자동 실행되는 기능(postinstall)이 운영체제에 맞는 악성 프로그램을 내려받습니다."
+   }
+  ],
+  "result": "개발자의 컴퓨터와 빌드 서버에 있던 열쇠를 빼앗깁니다.",
+  "src": [
+   "bleep",
+   "gtig",
+   "secweek"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "json",
+  "vulnerable": "{\n  \"dependencies\": {\n    \"axios\": \"^1.14.0\"\n  }\n}",
+  "fixed": "{\n  \"dependencies\": {\n    \"axios\": \"1.14.0\"\n  },\n  \"scripts\": {\n    \"ci\": \"npm ci --ignore-scripts\"\n  }\n}",
+  "why": "`^`는 \"이보다 새 버전도 좋다\"는 뜻이라 악성 버전도 자동으로 들어옵니다. 버전을 고정하고, 잠금 파일대로만 설치(`npm ci`)하고, 설치 스크립트를 끄면 이번 공격의 세 길목이 모두 막힙니다.",
+  "src": [
+   "gtig"
+  ],
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음(사용자가 스스로 설치)",
+  "interaction": "해당 시간에 `npm install`을 실행함",
+  "reach": "npm 저장소",
+  "settings": [
+   "3월 31일 00:21~03:20(UTC)에 axios를 새로 받은 컴퓨터가 의심 대상입니다.",
+   "설치 스크립트가 켜진 기본 설정이면 실행됩니다."
+  ],
+  "src": [
+   "gtig",
+   "secweek"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "잠금 파일(package-lock.json 등)",
+    "what": "`plain-crypto-js`라는 이름"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "`sfrclak[.]com`으로 나간 접속(8000번 포트)"
+   },
+   {
+    "where": "프로세스 기록",
+    "what": "node가 osascript, curl, Windows 스크립트 실행기를 부른 기록"
+   }
+  ],
+  "detect": [
+   "회사의 모든 저장소와 빌드 서버에서 잠금 파일을 한꺼번에 검색합니다.",
+   "구글이 공개한 탐지 규칙(YARA)과 주소 목록을 씁니다."
+  ],
+  "limits": "악성 프로그램은 설치 뒤 흔적을 줄일 수 있으므로 파일이 없다고 안전한 것은 아닙니다. 설치 시각으로 판단합니다.",
+  "src": [
+   "gtig"
+  ]
+ },
+ "defense": {
+  "now": [
+   "안전한 버전으로 고정하고 npm, yarn, pnpm의 저장된 사본을 지웁니다.",
+   "악성 버전을 설치한 컴퓨터의 모든 열쇠를 바꿉니다."
+  ],
+  "later": [
+   "나온 지 며칠 안 된 새 버전은 자동으로 받지 않게 합니다.",
+   "배포에는 임시 증명만 쓰고 오래가는 열쇠는 지웁니다.",
+   "관리자 교육에 \"회의 도중 설치 요청\"을 넣습니다. 진짜 회의는 설치를 시키지 않습니다."
+  ],
+  "src": [
+   "gtig",
+   "secweek",
+   "bleep"
+  ]
+ },
+ "impact": [
+  {
+   "text": "보안 회사 Wiz는 배포된 시간 동안 axios 사용 환경의 약 3%가 악성 버전을 내려받았다고 봤습니다.",
+   "src": [
+    "secweek"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "유명한 부품일수록 공격자가 노리는 것은 코드가 아니라 사람입니다. 개발자 한 명의 컴퓨터가 전 세계로 가는 배포 창구입니다.",
+ "unverified": [
+  "도둑맞은 열쇠의 수와 그 뒤의 피해는 읽은 원문에 숫자로 나오지 않습니다.",
+  "CVE 번호가 없는 사건이라 CVSS 점수도 없습니다."
+ ],
+ "related": [
+  "shai-hulud",
+  "tanstack",
+  "trivy",
+  "3cx"
+ ],
+ "sources": [
+  {
+   "id": "gtig",
+   "title": "North Korea-Nexus Threat Actor Compromises Widely Used Axios NPM Package in Supply Chain Attack",
+   "publisher": "Google Threat Intelligence Group",
+   "kind": "research",
+   "url": "https://cloud.google.com/blog/topics/threat-intelligence/north-korea-threat-actor-targets-axios-npm-package/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "bleep",
+   "title": "Axios npm hack used fake Teams error fix to hijack maintainer account",
+   "publisher": "BleepingComputer",
+   "kind": "press",
+   "url": "https://www.bleepingcomputer.com/news/security/axios-npm-hack-used-fake-teams-error-fix-to-hijack-maintainer-account/amp/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "secweek",
+   "title": "Axios NPM Package Breached in North Korean Supply Chain Attack",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/axios-npm-package-breached-in-north-korean-supply-chain-attack/",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

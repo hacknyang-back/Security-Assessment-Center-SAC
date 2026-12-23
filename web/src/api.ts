@@ -23,8 +23,10 @@ export type Finding = {
   id: number; tool: string; rule: string; area: string; area_label: string; category: string; severity: string; severity_raw?: string; file?: string; line?: number
   commit?: string; layer?: number; step?: string; package?: string; installed?: string; fixed?: string; title?: string; message?: string; resource?: string
   critical?: boolean; secret: string | null; status: string; status_label: string; status_reason?: string; status_by?: string; status_at?: string
-  accept_until?: string; grade_label: string; target_label: string; class: number; class_label: string; explain: Explain
+  accept_until?: string; grade_label: string; target_label: string; class: number; class_label: string; explain: Explain; learn: Learn | null
 }
+/** 발견의 CVE에 이어진 지식센터 카드. core 해설 카드, kev 기본 카드, related 해설 카드에서 함께 다룬 CVE */
+export type Learn = { cve: string; kind: 'core' | 'kev' | 'related'; card: string | null; name: string; exploited: boolean; ransomware: boolean }
 export type Explain = { why: string; fix: string; recheck: string }
 export type Labels = Record<'areas' | 'scan' | 'checks' | 'states' | 'finding' | 'kinds' | 'trust', Record<string, string>>
 export type Tool = { name: string; version: string; status: string; size_mb?: number; reason?: string }

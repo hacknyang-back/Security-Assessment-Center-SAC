@@ -1,0 +1,3778 @@
+{
+ "schema": "sac-knowledge-index/1",
+ "updated": "2026-12-23",
+ "data": {
+  "kev_catalog": "2026.12.22",
+  "cve_list": "2026-12-23",
+  "nvd_mirror": "2026-12-23"
+ },
+ "categories": {
+  "web": "웹과 서버 프로그램",
+  "memory": "메모리 오류",
+  "privesc": "권한 상승",
+  "supply": "공급망",
+  "cloud": "클라우드와 컨테이너",
+  "network": "네트워크 장비",
+  "protocol": "암호와 프로토콜",
+  "auth": "인증 우회",
+  "ai": "AI 도구와 에이전트",
+  "client": "문서와 기기",
+  "hardware": "하드웨어"
+ },
+ "count": 100,
+ "by_year": {
+  "2003": 1,
+  "2008": 3,
+  "2010": 1,
+  "2012": 1,
+  "2014": 5,
+  "2015": 2,
+  "2016": 2,
+  "2017": 5,
+  "2018": 4,
+  "2019": 5,
+  "2020": 3,
+  "2021": 6,
+  "2022": 5,
+  "2023": 8,
+  "2024": 6,
+  "2025": 12,
+  "2026": 31
+ },
+ "by_category": {
+  "ai": 4,
+  "auth": 12,
+  "client": 6,
+  "cloud": 7,
+  "hardware": 2,
+  "memory": 15,
+  "network": 7,
+  "privesc": 8,
+  "protocol": 6,
+  "supply": 10,
+  "web": 23
+ },
+ "by_level": {
+  "critical": 49,
+  "high": 40,
+  "low": 1,
+  "medium": 6,
+  "none_given": 4
+ },
+ "credits": [
+  "이 제품은 NVD API를 사용하지만 NVD가 보증하거나 인증한 제품이 아닙니다. (This product uses the NVD API but is not endorsed or certified by the NVD.)",
+  "CVE는 The MITRE Corporation의 등록 상표입니다.",
+  "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.",
+  "KEV 목록은 CISA가 CC0 1.0으로 공개한 자료입니다. CISA가 이 제품을 보증하지 않습니다.",
+  "약점 분류는 MITRE의 CWE를 따르고, 설명은 새로 썼습니다. CWE is a trademark of The MITRE Corporation. Copyright © 2006-2026, The MITRE Corporation. MITRE grants a non-exclusive, royalty-free license to use CWE for research, development, and commercial purposes; copies must reproduce this copyright designation and license."
+ ],
+ "cards": [
+  {
+   "id": "nemesiis",
+   "cve": [
+    "CVE-2026-142748"
+   ],
+   "name": "주소가 코드가 된 NemesIIS",
+   "nickname": "NemesIIS",
+   "summary": "윈도우 웹 서버에서, 요청 주소에 적은 글자가 서버가 만드는 프로그램 코드에 섞여 들어가 로그인 없이 명령이 실행되던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "IIS",
+    "ASP.NET",
+    "코드 주입",
+    "랜섬웨어",
+    "AI 발견"
+   ],
+   "date": "2026-12-08",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-12-09",
+   "ransomware": true,
+   "ai_found": true,
+   "ai_attack": true,
+   "products": [
+    "ASP.NET(.NET Framework)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    ".NET Framework"
+   ],
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "id": "exchange-owa",
+   "cve": [
+    "CVE-2026-145693"
+   ],
+   "name": "아직 고치는 중인 Exchange 웹메일 제로데이",
+   "nickname": "Exchange OWA",
+   "summary": "회사 메일 서버 Exchange의 웹메일에서, 받은 메일을 여는 것만으로 메일 화면 안에서 공격자의 스크립트가 도는 취약점입니다. 이 글을 쓴 12월 23일에도 정식 수정판이 없습니다.",
+   "category": "web",
+   "tags": [
+    "Exchange",
+    "XSS",
+    "웹메일",
+    "제로데이",
+    "수정판 없음"
+   ],
+   "date": "2026-12-06",
+   "score": 9.3,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-12-07",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Exchange Server SE",
+    "Exchange Server 2016, 2019"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Exchange Server"
+   ],
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "id": "armory-castle",
+   "cve": [
+    "CVE-2026-123890"
+   ],
+   "name": "시계를 읽어 가상화 관리자가 된 ARMORY CASTLE",
+   "nickname": "vCenter 시간 예측",
+   "summary": "회사의 가상 서버 전체를 관리하는 vCenter가 비밀번호 확인 과정의 비밀값을 시계로 만들어, 비밀번호 없이 최고 관리자가 될 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "VMware",
+    "vCenter",
+    "난수",
+    "SRP",
+    "국가 배후 의심"
+   ],
+   "date": "2026-11-19",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-11-20",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "VMware vCenter"
+   ],
+   "vendors": [
+    "Broadcom"
+   ],
+   "kev_products": [
+    "VMware vCenter"
+   ],
+   "cwe": [
+    "CWE-288"
+   ]
+  },
+  {
+   "id": "nginx2root",
+   "cve": [
+    "CVE-2026-123007"
+   ],
+   "name": "AI가 11년 된 구멍을 찾아낸 NGINX",
+   "nickname": "nginx2root",
+   "summary": "세계에서 가장 많이 쓰는 웹 서버 NGINX의 HTTP/2 처리에서, 보내야 할 양을 잘못 계산해 메모리를 덮어쓰던 취약점입니다. 2015년부터 있었습니다.",
+   "category": "memory",
+   "tags": [
+    "NGINX",
+    "HTTP/2",
+    "정수 계산",
+    "AI 발견"
+   ],
+   "date": "2026-11-18",
+   "score": 8.1,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "NGINX",
+    "NGINX Plus"
+   ],
+   "vendors": [
+    "F5"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-191",
+    "CWE-787"
+   ]
+  },
+  {
+   "id": "java4shell",
+   "cve": [
+    "CVE-2026-114938"
+   ],
+   "name": "자바의 안전벨트가 풀린 Java4Shell",
+   "nickname": "Java4Shell",
+   "summary": "메모리 실수가 일어나지 않는다고 믿어 온 자바에서, 속도를 높이려고 넣은 CPU 전용 코드가 메모리를 넘겨 써 로그인 없이 서버를 빼앗길 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "Java",
+    "OpenJDK",
+    "Base64",
+    "CPU 명령",
+    "AI 발견"
+   ],
+   "date": "2026-11-17",
+   "score": 8.1,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "OpenJDK"
+   ],
+   "vendors": [
+    "Oracle"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-122"
+   ]
+  },
+  {
+   "id": "sshhole",
+   "cve": [
+    "CVE-2026-123158"
+   ],
+   "name": "별표 하나로 열린 OpenSSH",
+   "nickname": "*sshole",
+   "summary": "비밀번호를 쓰지 못하게 잠근 계정에, 아주 긴 비밀번호를 넣으면 로그인되던 취약점입니다. Alpine 리눅스에서 일어났습니다.",
+   "category": "auth",
+   "tags": [
+    "SSH",
+    "Alpine",
+    "musl",
+    "비밀번호 해시",
+    "세 가지의 결합"
+   ],
+   "date": "2026-11-05",
+   "score": 8.1,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-11-09",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "OpenSSH(musl을 쓰고 PAM 없이 만든 것, Alpine 등)"
+   ],
+   "vendors": [
+    "OpenBSD"
+   ],
+   "kev_products": [
+    "OpenSSH"
+   ],
+   "cwe": [
+    "CWE-394"
+   ]
+  },
+  {
+   "id": "php2shell",
+   "cve": [
+    "CVE-2026-109618"
+   ],
+   "name": "메모리가 모자란 순간을 노린 PHP2Shell",
+   "nickname": "PHP2Shell",
+   "summary": "PHP가 메모리 한도를 넘겨 급히 멈출 때 정리를 잘못해, 앱에 결함이 없어도 로그인 없이 서버를 빼앗길 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "PHP",
+    "해제 후 사용",
+    "웹 서버",
+    "AI 발견"
+   ],
+   "date": "2026-10-21",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-10-26",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "PHP"
+   ],
+   "vendors": [
+    "PHP Group"
+   ],
+   "kev_products": [
+    "PHP"
+   ],
+   "cwe": [
+    "CWE-416",
+    "CWE-755",
+    "CWE-824",
+    "CWE-1325",
+    "CWE-1419"
+   ]
+  },
+  {
+   "id": "node2shell",
+   "cve": [
+    "CVE-2026-111497"
+   ],
+   "name": "압축을 풀다 넘쳐 버린 Node2Shell",
+   "nickname": "Node2Shell",
+   "summary": "웹에서 널리 쓰는 압축 라이브러리 Brotli의 결함 때문에, 압축된 요청 하나로 Node.js 서버를 빼앗길 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "Brotli",
+    "Node.js",
+    "압축",
+    "메모리 넘침",
+    "라이브러리"
+   ],
+   "date": "2026-10-21",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-10-27",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Brotli",
+    "Node.js"
+   ],
+   "vendors": [
+    "Google"
+   ],
+   "kev_products": [
+    "Brotli"
+   ],
+   "cwe": [
+    "CWE-787",
+    "CWE-252"
+   ]
+  },
+  {
+   "id": "gitlab-traversal",
+   "cve": [
+    "CVE-2026-85706"
+   ],
+   "name": "공개 하루 만에 공격받은 GitLab 파일 읽기",
+   "nickname": "GitLab 경로 탈출",
+   "summary": "직접 설치한 GitLab에서, 로그인하지 않은 사람이 요청 한 번으로 서버 안의 파일을 읽을 수 있던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "경로 탈출",
+    "소스 저장소",
+    "API",
+    "하루 만의 공격"
+   ],
+   "date": "2026-09-10",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-09-11",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "GitLab CE, EE(직접 설치)"
+   ],
+   "vendors": [
+    "GitLab"
+   ],
+   "kev_products": [
+    "Community Edition and Enterprise Edition"
+   ],
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "id": "metabase",
+   "cve": [
+    "CVE-2026-72898"
+   ],
+   "name": "비밀번호 재설정 창구로 데이터가 새어 나간 Metabase",
+   "nickname": "Metabase SQL 주입",
+   "summary": "회사 데이터를 그래프로 보여 주는 Metabase의 비밀번호 재설정 기능에서, 로그인 없이 관리자가 될 수 있던 SQL 주입 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "SQL 주입",
+    "분석 도구",
+    "제로데이",
+    "데이터베이스 비밀번호"
+   ],
+   "date": "2026-08-06",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-08-11",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Metabase"
+   ],
+   "vendors": [
+    "Metabase"
+   ],
+   "kev_products": [
+    "Metabase"
+   ],
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "id": "gpustack",
+   "cve": [
+    "CVE-2026-102895"
+   ],
+   "name": "이웃이면 관리자로 믿은 GPUStack",
+   "nickname": "GPUStack 로컬 신뢰",
+   "summary": "AI 모델용 GPU 서버를 묶어 관리하는 GPUStack이 \"같은 컴퓨터에서 온 요청은 관리자\"라고 믿어, 바깥 사람도 관리자가 될 수 있던 취약점입니다.",
+   "category": "ai",
+   "tags": [
+    "AI 서버",
+    "프록시",
+    "기본값",
+    "신뢰 경계"
+   ],
+   "date": "2026-07-31",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-11-09",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "GPUStack"
+   ],
+   "vendors": [
+    "GPUStack"
+   ],
+   "kev_products": [
+    "GPUStack"
+   ],
+   "cwe": [
+    "CWE-287",
+    "CWE-290",
+    "CWE-346"
+   ]
+  },
+  {
+   "id": "gitea-hook",
+   "cve": [
+    "CVE-2026-60004"
+   ],
+   "name": "같은 패치를 두 번 넣어 서버를 빼앗은 Gitea",
+   "nickname": "Gitea 훅 심기",
+   "summary": "직접 운영하는 소스 저장소 Gitea에서, 웹으로 패치를 올리는 기능이 서버가 실행하는 자동 스크립트까지 덮어쓰게 해 주던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "Git",
+    "소스 저장소",
+    "Git 훅",
+    "가입 개방"
+   ],
+   "date": "2026-07-28",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-08-25",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Gitea"
+   ],
+   "vendors": [
+    "Gitea"
+   ],
+   "kev_products": [
+    "Gitea"
+   ],
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "id": "wp2shell",
+   "cve": [
+    "CVE-2026-63030"
+   ],
+   "name": "AI가 25달러로 엮은 워드프레스 공격 wp2shell",
+   "nickname": "wp2shell",
+   "summary": "세계에서 가장 많이 쓰는 홈페이지 프로그램의 본체에서, 플러그인이 하나도 없어도 로그인 없이 서버를 빼앗기던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "WordPress",
+    "REST API",
+    "SQL 주입",
+    "AI 발견",
+    "취약점 연결"
+   ],
+   "date": "2026-07-17",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-07-21",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "WordPress 7.0",
+    "WordPress 6.9"
+   ],
+   "vendors": [
+    "WordPress"
+   ],
+   "kev_products": [
+    "Core"
+   ],
+   "cwe": [
+    "CWE-436"
+   ]
+  },
+  {
+   "id": "hfs-random",
+   "cve": [
+    "CVE-2026-61500"
+   ],
+   "name": "주사위를 엿보여 준 HFS",
+   "nickname": "HFS 난수 예측",
+   "summary": "파일 공유 프로그램이 비밀 열쇠를 예측할 수 있는 난수로 만들고 같은 난수를 손님에게도 보여 줘, 관리자 출입증을 위조할 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "Node.js",
+    "난수",
+    "세션 위조",
+    "AI 발견"
+   ],
+   "date": "2026-07-13",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-11-30",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "Rejetto HFS 3"
+   ],
+   "vendors": [
+    "Rejetto"
+   ],
+   "kev_products": [
+    "HTTP File Server (HFS)"
+   ],
+   "cwe": [
+    "CWE-338"
+   ]
+  },
+  {
+   "id": "simplehelp-oidc",
+   "cve": [
+    "CVE-2026-48558"
+   ],
+   "name": "신분증의 도장을 확인하지 않은 SimpleHelp",
+   "nickname": "SimpleHelp OIDC",
+   "summary": "원격 지원 프로그램이 로그인 증명서의 서명을 확인하지 않아, 누구나 가짜 증명서로 기술자가 되어 고객 컴퓨터를 조종할 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "원격 지원",
+    "OIDC",
+    "서명 검증 누락",
+    "AI 발견"
+   ],
+   "date": "2026-06-12",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-06-29",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "SimpleHelp 5.5",
+    "SimpleHelp 6.0 시험판"
+   ],
+   "vendors": [
+    "SimpleHelp"
+   ],
+   "kev_products": [
+    "SimpleHelp"
+   ],
+   "cwe": [
+    "CWE-347"
+   ]
+  },
+  {
+   "id": "starlette-host",
+   "cve": [
+    "CVE-2026-48710"
+   ],
+   "name": "주소를 두 번 다르게 읽은 BadHost",
+   "nickname": "BadHost",
+   "summary": "파이썬 웹 뼈대 Starlette가 요청 주소를 두 가지 방법으로 읽어, 문지기가 본 주소와 실제로 열린 주소가 달라지던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "Python",
+    "FastAPI",
+    "Host 헤더",
+    "인증 우회",
+    "AI 서버"
+   ],
+   "date": "2026-05-21",
+   "score": 6.5,
+   "score_version": "3.1",
+   "level": "medium",
+   "kev": true,
+   "kev_added": "2026-09-02",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Starlette(FastAPI와 많은 AI 서버의 바탕)"
+   ],
+   "vendors": [
+    "Kludex"
+   ],
+   "kev_products": [
+    "Starlette"
+   ],
+   "cwe": [
+    "CWE-444",
+    "CWE-1289"
+   ]
+  },
+  {
+   "id": "tanstack",
+   "cve": [
+    "CVE-2026-45321"
+   ],
+   "name": "열쇠를 훔치지 않고도 배포한 TanStack 사건",
+   "nickname": "TanStack 공급망",
+   "summary": "외부인의 코드 제안 하나가 자동 빌드의 저장 공간을 오염시키고, 정식 배포 과정이 스스로 악성 패키지를 올리게 만든 공급망 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "npm",
+    "GitHub Actions",
+    "캐시 오염",
+    "OIDC",
+    "자기 전파"
+   ],
+   "date": "2026-05-11",
+   "score": 9.6,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-05-27",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "@tanstack 패키지 42개"
+   ],
+   "vendors": [
+    "TanStack"
+   ],
+   "kev_products": [
+    "TanStack"
+   ],
+   "cwe": [
+    "CWE-506"
+   ]
+  },
+  {
+   "id": "dirty-frag",
+   "cve": [
+    "CVE-2026-43284"
+   ],
+   "name": "네트워크 조각으로 돌아온 Dirty Frag",
+   "nickname": "Dirty Frag",
+   "summary": "커널이 암호화된 네트워크 패킷을 제자리에서 풀다가 공용 파일 메모리까지 고쳐 버려, 일반 사용자가 root가 되는 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux 커널",
+    "IPsec",
+    "페이지 캐시",
+    "로컬 권한 상승"
+   ],
+   "date": "2026-05-07",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Linux 커널(ESP)"
+   ],
+   "vendors": [
+    "Linux"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-123"
+   ]
+  },
+  {
+   "id": "panos-portal",
+   "cve": [
+    "CVE-2026-0300"
+   ],
+   "name": "방화벽의 손님 로그인 화면이 뚫린 PAN-OS",
+   "nickname": "PAN-OS 캡티브 포털",
+   "summary": "방화벽이 사용자를 확인하려고 띄우는 로그인 화면에 메모리 결함이 있어, 로그인 없이 방화벽의 root를 빼앗기던 취약점입니다.",
+   "category": "network",
+   "tags": [
+    "방화벽",
+    "메모리 넘침",
+    "제로데이",
+    "로그 삭제"
+   ],
+   "date": "2026-05-05",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-05-06",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "PAN-OS"
+   ],
+   "vendors": [
+    "Palo Alto Networks"
+   ],
+   "kev_products": [
+    "PAN-OS"
+   ],
+   "cwe": [
+    "CWE-787"
+   ]
+  },
+  {
+   "id": "copy-fail",
+   "cve": [
+    "CVE-2026-31431"
+   ],
+   "name": "디스크는 그대로인데 root가 뚫린 Copy Fail",
+   "nickname": "Copy Fail",
+   "summary": "리눅스 커널의 암호 기능이 읽기 전용 파일의 메모리 사본에 4바이트를 써 버려서, 일반 사용자가 root가 될 수 있었던 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux 커널",
+    "페이지 캐시",
+    "암호 API",
+    "로컬 권한 상승"
+   ],
+   "date": "2026-04-29",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-05-01",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "Linux 커널"
+   ],
+   "vendors": [
+    "Linux"
+   ],
+   "kev_products": [
+    "Kernel"
+   ],
+   "cwe": [
+    "CWE-669",
+    "CWE-1288"
+   ]
+  },
+  {
+   "id": "cpanel",
+   "cve": [
+    "CVE-2026-41940"
+   ],
+   "name": "줄바꿈 하나로 호스팅 서버를 연 cPanel",
+   "nickname": "cPanel 인증 우회",
+   "summary": "웹 호스팅 관리 프로그램이 로그인 전에 받은 글자를 세션 파일에 그대로 적어, 줄바꿈을 끼운 요청 하나로 관리자가 될 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "웹 호스팅",
+    "줄바꿈 주입",
+    "세션 파일",
+    "제로데이"
+   ],
+   "date": "2026-04-28",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-04-30",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "cPanel과 WHM",
+    "WP Squared"
+   ],
+   "vendors": [
+    "WebPros"
+   ],
+   "kev_products": [
+    "cPanel & WHM and WP2 (WordPress Squared)"
+   ],
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "id": "litellm-sqli",
+   "cve": [
+    "CVE-2026-42208"
+   ],
+   "name": "AI 열쇠 보관함을 연 LiteLLM SQL 주입",
+   "nickname": "LiteLLM SQL 주입",
+   "summary": "여러 AI 서비스의 열쇠를 한곳에 모아 두는 중계 서버가 로그인 확인 과정에서 SQL 주입에 뚫려, 회사의 AI 열쇠를 모두 잃을 수 있던 취약점입니다.",
+   "category": "ai",
+   "tags": [
+    "AI 게이트웨이",
+    "SQL 주입",
+    "API 키",
+    "인증 전 공격"
+   ],
+   "date": "2026-04-20",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-05-08",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "LiteLLM 프록시"
+   ],
+   "vendors": [
+    "BerriAI"
+   ],
+   "kev_products": [
+    "LiteLLM"
+   ],
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "id": "activemq-jolokia",
+   "cve": [
+    "CVE-2026-34197"
+   ],
+   "name": "관리 기능이 문이 된 ActiveMQ",
+   "nickname": "ActiveMQ Jolokia",
+   "summary": "메시지 서버의 관리 창구가 \"이 주소에 연결해라\"는 요청을 받아 원격 설정 파일까지 실행해 버린 취약점입니다. 13년 동안 숨어 있었습니다.",
+   "category": "web",
+   "tags": [
+    "Java",
+    "메시지 서버",
+    "관리 API",
+    "AI 발견"
+   ],
+   "date": "2026-04-07",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-04-16",
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "Apache ActiveMQ Classic 5.x",
+    "Apache ActiveMQ Classic 6.x"
+   ],
+   "vendors": [
+    "Apache"
+   ],
+   "kev_products": [
+    "ActiveMQ"
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-94",
+    "CWE-78"
+   ]
+  },
+  {
+   "id": "axios-npm",
+   "cve": [],
+   "name": "가짜 회의 초대로 시작된 axios 패키지 탈취",
+   "nickname": "axios npm 탈취",
+   "summary": "자바스크립트에서 가장 널리 쓰이는 통신 부품 axios의 관리자를 속여 계정을 빼앗고, 설치만 해도 원격 조종 프로그램이 깔리는 버전을 올린 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "npm",
+    "사회공학",
+    "설치 스크립트",
+    "북한 배후 추정"
+   ],
+   "date": "2026-03-31",
+   "score": null,
+   "score_version": null,
+   "level": null,
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "axios(npm)",
+    "plain-crypto-js(함께 심은 패키지)"
+   ],
+   "vendors": [
+    "axios"
+   ],
+   "kev_products": [],
+   "cwe": []
+  },
+  {
+   "id": "freebsd-rpcsec",
+   "cve": [
+    "CVE-2026-4747"
+   ],
+   "name": "AI가 찾은 FreeBSD 커널의 넘침",
+   "nickname": "FreeBSD RPCSEC_GSS",
+   "summary": "파일 공유 서버의 서명 확인 코드가 길이를 재지 않고 자료를 복사해, 원격에서 커널을 장악할 수 있던 취약점입니다. 연구원이 AI로 찾았습니다.",
+   "category": "memory",
+   "tags": [
+    "FreeBSD",
+    "커널",
+    "스택 오버플로",
+    "NFS",
+    "AI 발견"
+   ],
+   "date": "2026-03-26",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "FreeBSD"
+   ],
+   "vendors": [
+    "FreeBSD"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-121"
+   ]
+  },
+  {
+   "id": "trivy",
+   "cve": [
+    "CVE-2026-33634"
+   ],
+   "name": "보안 검사 도구가 도둑이 된 Trivy 사건",
+   "nickname": "Trivy 공급망",
+   "summary": "취약점을 찾아 주는 유명한 검사 도구가 해킹되어, 검사하러 온 회사들의 클라우드 열쇠를 훔친 공급망 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "공급망",
+    "GitHub Actions",
+    "태그 바꿔치기",
+    "비밀 정보 탈취"
+   ],
+   "date": "2026-03-19",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-03-26",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Trivy 프로그램과 이미지",
+    "trivy-action",
+    "setup-trivy"
+   ],
+   "vendors": [
+    "Aquasecurity"
+   ],
+   "kev_products": [
+    "Trivy"
+   ],
+   "cwe": [
+    "CWE-506"
+   ]
+  },
+  {
+   "id": "cisco-sdwan",
+   "cve": [
+    "CVE-2026-20127"
+   ],
+   "name": "\"나는 동료 장비입니다\"를 믿은 Cisco SD-WAN",
+   "nickname": "Cisco SD-WAN",
+   "summary": "지점들의 네트워크를 한곳에서 조종하는 Cisco 장비가 상대의 \"인증됐음\" 표시를 그대로 믿어, 2023년부터 몰래 뚫리고 있던 취약점입니다.",
+   "category": "network",
+   "tags": [
+    "네트워크 장비",
+    "인증 우회",
+    "제로데이",
+    "장기 잠복"
+   ],
+   "date": "2026-02-25",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-02-25",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Cisco Catalyst SD-WAN Controller, Manager"
+   ],
+   "vendors": [
+    "Cisco"
+   ],
+   "kev_products": [
+    "Catalyst SD-WAN Controller and Manager"
+   ],
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "id": "openclaw",
+   "cve": [
+    "CVE-2026-25253"
+   ],
+   "name": "링크 한 번에 AI 비서를 빼앗긴 OpenClaw",
+   "nickname": "OpenClaw 원클릭",
+   "summary": "내 컴퓨터에서 도는 AI 비서가 링크에 적힌 서버로 자동 접속하며 열쇠를 넘겨, 클릭 한 번으로 컴퓨터를 조종당할 수 있던 취약점입니다.",
+   "category": "ai",
+   "tags": [
+    "AI 에이전트",
+    "토큰 탈취",
+    "WebSocket",
+    "브라우저"
+   ],
+   "date": "2026-02-01",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "OpenClaw(옛 이름 Moltbot, Clawdbot)"
+   ],
+   "vendors": [
+    "OpenClaw"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-669"
+   ]
+  },
+  {
+   "id": "ivanti-epmm",
+   "cve": [
+    "CVE-2026-1281"
+   ],
+   "name": "숫자 비교가 명령 실행이 된 Ivanti EPMM",
+   "nickname": "Ivanti EPMM",
+   "summary": "회사 휴대전화를 관리하는 서버가 주소 속 글자를 Bash의 숫자 계산에 넣어, 로그인 없이 명령이 실행되던 취약점입니다.",
+   "category": "network",
+   "tags": [
+    "모바일 관리",
+    "Bash",
+    "코드 주입",
+    "제로데이"
+   ],
+   "date": "2026-01-29",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-01-29",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Ivanti Endpoint Manager Mobile(EPMM)"
+   ],
+   "vendors": [
+    "Ivanti"
+   ],
+   "kev_products": [
+    "Endpoint Manager Mobile (EPMM)"
+   ],
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "id": "office-ole",
+   "cve": [
+    "CVE-2026-21509"
+   ],
+   "name": "문서만 열어도 뚫린 Office OLE 우회",
+   "nickname": "Office OLE 우회",
+   "summary": "Office가 위험한 문서 속 개체를 막는 장치를 우회해, 매크로 없이 문서를 여는 것만으로 공격이 시작되던 취약점입니다.",
+   "category": "client",
+   "tags": [
+    "Microsoft Office",
+    "문서 파일",
+    "피싱",
+    "국가 배후"
+   ],
+   "date": "2026-01-26",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-01-26",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Microsoft Office 2016",
+    "Microsoft Office 2019",
+    "Office LTSC 2021, 2024, Microsoft 365 앱"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Office"
+   ],
+   "cwe": [
+    "CWE-807"
+   ]
+  },
+  {
+   "id": "telnetd-root",
+   "cve": [
+    "CVE-2026-24061"
+   ],
+   "name": "이름 칸에 옵션을 적자 root가 된 telnetd",
+   "nickname": "telnetd 인증 우회",
+   "summary": "텔넷 서버가 접속자가 보낸 사용자 이름을 로그인 프로그램에 그대로 넘겨, 비밀번호 없이 root로 들어갈 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "텔넷",
+    "인자 주입",
+    "인증 우회",
+    "오래된 장비"
+   ],
+   "date": "2026-01-20",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-01-26",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "GNU InetUtils telnetd"
+   ],
+   "vendors": [
+    "GNU"
+   ],
+   "kev_products": [
+    "InetUtils"
+   ],
+   "cwe": [
+    "CWE-88"
+   ]
+  },
+  {
+   "id": "mongobleed",
+   "cve": [
+    "CVE-2025-14847"
+   ],
+   "name": "데이터베이스가 속말을 흘린 MongoBleed",
+   "nickname": "MongoBleed",
+   "summary": "MongoDB가 압축을 푼 뒤 실제 길이가 아니라 준비한 공간의 길이를 알려 줘, 로그인 없이 서버 메모리를 조금씩 읽어 갈 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "MongoDB",
+    "메모리 유출",
+    "압축",
+    "한 단어 수정"
+   ],
+   "date": "2025-12-19",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2025-12-29",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "MongoDB 서버"
+   ],
+   "vendors": [
+    "MongoDB"
+   ],
+   "kev_products": [
+    "MongoDB and MongoDB Server"
+   ],
+   "cwe": [
+    "CWE-130"
+   ]
+  },
+  {
+   "id": "react2shell",
+   "cve": [
+    "CVE-2025-55182"
+   ],
+   "name": "화면 도구가 서버를 내준 React2Shell",
+   "nickname": "React2Shell",
+   "summary": "웹 화면을 만드는 도구 React의 서버 기능이 받은 자료를 확인 없이 풀어, 로그인 없이 서버에서 코드가 실행되던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "React",
+    "Next.js",
+    "역직렬화",
+    "만점 취약점",
+    "랜섬웨어"
+   ],
+   "date": "2025-12-03",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2025-12-05",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "React 서버 컴포넌트(react-server-dom-*)",
+    "Next.js(App Router)"
+   ],
+   "vendors": [
+    "Meta"
+   ],
+   "kev_products": [
+    "React Server Components"
+   ],
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "id": "oracle-ebs",
+   "cve": [
+    "CVE-2025-61882"
+   ],
+   "name": "회사 살림 프로그램이 털린 Oracle EBS",
+   "nickname": "Oracle EBS 제로데이",
+   "summary": "회계와 인사를 맡는 회사용 프로그램 Oracle E-Business Suite를 로그인 없이 뚫어, 여러 회사의 자료를 훔치고 돈을 요구한 사건입니다.",
+   "category": "web",
+   "tags": [
+    "Oracle",
+    "자료 탈취",
+    "협박",
+    "제로데이",
+    "랜섬웨어 조직"
+   ],
+   "date": "2025-10-04",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2025-10-06",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Oracle E-Business Suite"
+   ],
+   "vendors": [
+    "Oracle"
+   ],
+   "kev_products": [
+    "E-Business Suite"
+   ],
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "id": "shai-hulud",
+   "cve": [],
+   "name": "스스로 퍼지는 npm 벌레 샤이 훌루드",
+   "nickname": "Shai-Hulud",
+   "summary": "개발자의 열쇠를 훔쳐 그 사람이 만든 다른 패키지까지 감염시키며, 사람 손 없이 스스로 퍼진 npm 공급망 공격입니다.",
+   "category": "supply",
+   "tags": [
+    "npm",
+    "웜",
+    "토큰 탈취",
+    "공급망",
+    "자동 전파"
+   ],
+   "date": "2025-09-15",
+   "score": null,
+   "score_version": null,
+   "level": null,
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "npm 패키지"
+   ],
+   "vendors": [],
+   "kev_products": [],
+   "cwe": []
+  },
+  {
+   "id": "toolshell",
+   "cve": [
+    "CVE-2025-53770"
+   ],
+   "name": "서버의 도장을 훔쳐 간 ToolShell",
+   "nickname": "ToolShell",
+   "summary": "회사 문서 서버 SharePoint를 로그인 없이 뚫고 서버의 비밀 열쇠를 훔쳐, 패치한 뒤에도 다시 들어올 수 있게 만든 사건입니다.",
+   "category": "web",
+   "tags": [
+    "SharePoint",
+    "역직렬화",
+    "암호 열쇠 탈취",
+    "랜섬웨어"
+   ],
+   "date": "2025-07-20",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2025-07-20",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "SharePoint Server(직접 설치)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "SharePoint"
+   ],
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "id": "sqlite-bigsleep",
+   "cve": [
+    "CVE-2025-6965"
+   ],
+   "name": "공격보다 AI가 먼저 찾은 SQLite 구멍",
+   "nickname": "Big Sleep과 SQLite",
+   "summary": "거의 모든 휴대폰과 앱에 들어 있는 작은 데이터베이스 SQLite의 메모리 결함을, 공격이 시작되기 직전에 AI가 찾아낸 사건입니다.",
+   "category": "memory",
+   "tags": [
+    "SQLite",
+    "정수 크기",
+    "AI 발견",
+    "공격 전 차단"
+   ],
+   "date": "2025-07-15",
+   "score": 7.7,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": true,
+   "ai_attack": false,
+   "products": [
+    "SQLite"
+   ],
+   "vendors": [
+    "SQLite"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-197"
+   ]
+  },
+  {
+   "id": "nvidiascape",
+   "cve": [
+    "CVE-2025-23266"
+   ],
+   "name": "Dockerfile 세 줄로 AI 서버를 빠져나간 NVIDIAScape",
+   "nickname": "NVIDIAScape",
+   "summary": "GPU를 컨테이너에 연결해 주는 NVIDIA 도구가 컨테이너 이미지의 환경 변수를 물려받아, 악성 이미지가 AI 서버의 root를 얻을 수 있던 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "AI 인프라",
+    "GPU",
+    "컨테이너 탈출",
+    "환경 변수"
+   ],
+   "date": "2025-07-15",
+   "score": 9.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "NVIDIA Container Toolkit",
+    "NVIDIA GPU Operator"
+   ],
+   "vendors": [
+    "NVIDIA"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-426"
+   ]
+  },
+  {
+   "id": "echoleak",
+   "cve": [
+    "CVE-2025-32711"
+   ],
+   "name": "메일 한 통이 AI 비서를 조종한 EchoLeak",
+   "nickname": "EchoLeak",
+   "summary": "회사 AI 비서 Copilot이 받은 메일 속의 숨은 지시를 따라, 사용자가 아무것도 누르지 않아도 회사 자료를 밖으로 보낼 수 있던 취약점입니다.",
+   "category": "ai",
+   "tags": [
+    "프롬프트 주입",
+    "Copilot",
+    "클릭 없음",
+    "정보 유출"
+   ],
+   "date": "2025-06-11",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Microsoft 365 Copilot"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-74"
+   ]
+  },
+  {
+   "id": "erlang-ssh",
+   "cve": [
+    "CVE-2025-32433"
+   ],
+   "name": "로그인 전에 명령을 받아 준 Erlang SSH",
+   "nickname": "Erlang/OTP SSH",
+   "summary": "통신 장비와 산업 설비에 많이 쓰는 Erlang의 SSH 서버가, 로그인하기 전에 온 명령 요청을 그대로 실행하던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "SSH",
+    "Erlang",
+    "통신 장비",
+    "산업 설비",
+    "순서 확인 누락"
+   ],
+   "date": "2025-04-16",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2025-06-09",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Erlang/OTP"
+   ],
+   "vendors": [
+    "Erlang"
+   ],
+   "kev_products": [
+    "Erlang/OTP"
+   ],
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "id": "ingressnightmare",
+   "cve": [
+    "CVE-2025-1974"
+   ],
+   "name": "설정 검사기가 문이 된 IngressNightmare",
+   "nickname": "IngressNightmare",
+   "summary": "Kubernetes의 입구를 맡는 ingress-nginx가 설정을 시험해 보다가 공격자의 코드를 실행해, 클러스터 전체를 내줄 수 있던 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "Kubernetes",
+    "ingress-nginx",
+    "설정 주입",
+    "인증 없음"
+   ],
+   "date": "2025-03-24",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "ingress-nginx"
+   ],
+   "vendors": [
+    "Kubernetes"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-653"
+   ]
+  },
+  {
+   "id": "nextjs-middleware",
+   "cve": [
+    "CVE-2025-29927"
+   ],
+   "name": "머리말 한 줄로 문지기를 지나친 Next.js",
+   "nickname": "Next.js 미들웨어 우회",
+   "summary": "웹 뼈대 Next.js가 자기끼리 쓰는 표시를 바깥에서 온 요청에서도 믿어, 머리말 한 줄이면 로그인 검사를 건너뛸 수 있던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "Next.js",
+    "권한 검사",
+    "HTTP 머리말",
+    "내부 표시"
+   ],
+   "date": "2025-03-21",
+   "score": 9.1,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-12-16",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Next.js"
+   ],
+   "vendors": [
+    "Vercel"
+   ],
+   "kev_products": [
+    "Next.js"
+   ],
+   "cwe": [
+    "CWE-285",
+    "CWE-863"
+   ]
+  },
+  {
+   "id": "tj-actions",
+   "cve": [
+    "CVE-2025-30066"
+   ],
+   "name": "이름표를 바꿔 달아 비밀을 턴 tj-actions",
+   "nickname": "tj-actions 변조",
+   "summary": "2만 3천 개가 넘는 저장소가 쓰던 자동화 부품의 버전 이름표가 악성 코드로 바뀌어, 빌드에 쓰는 비밀값이 로그에 찍혀 나온 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "GitHub Actions",
+    "태그 변조",
+    "CI 비밀값",
+    "공급망"
+   ],
+   "date": "2025-03-14",
+   "score": 8.6,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2025-03-18",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "tj-actions/changed-files"
+   ],
+   "vendors": [
+    "tj-actions"
+   ],
+   "kev_products": [
+    "changed-files GitHub Action"
+   ],
+   "cwe": [
+    "CWE-506"
+   ]
+  },
+  {
+   "id": "regresshion",
+   "cve": [
+    "CVE-2024-6387"
+   ],
+   "name": "14년 만에 되살아난 버그 regreSSHion",
+   "nickname": "regreSSHion",
+   "summary": "2006년에 고친 OpenSSH의 결함이 2020년에 코드를 정리하면서 되살아나, 로그인 없이 서버의 root가 될 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "OpenSSH",
+    "경쟁 상태",
+    "신호 처리",
+    "되살아난 버그"
+   ],
+   "date": "2024-07-01",
+   "score": 8.1,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "OpenSSH(glibc 리눅스)"
+   ],
+   "vendors": [
+    "OpenBSD"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-364",
+    "CWE-362"
+   ]
+  },
+  {
+   "id": "php-cgi-bestfit",
+   "cve": [
+    "CVE-2024-4577"
+   ],
+   "name": "비슷하게 생긴 하이픈이 연 12년 전의 문",
+   "nickname": "PHP-CGI",
+   "summary": "윈도우가 낯선 글자를 \"비슷한 글자\"로 친절하게 바꿔 주는 바람에, 12년 전에 막아 둔 PHP의 구멍이 다시 열린 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "PHP",
+    "윈도우",
+    "글자 변환",
+    "인자 삽입",
+    "우회"
+   ],
+   "date": "2024-06-06",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2024-06-12",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "윈도우용 PHP 8.3",
+    "윈도우용 PHP 8.2",
+    "윈도우용 PHP 8.1"
+   ],
+   "vendors": [
+    "PHP Group"
+   ],
+   "kev_products": [
+    "PHP"
+   ],
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "id": "panos-globalprotect",
+   "cve": [
+    "CVE-2024-3400"
+   ],
+   "name": "파일 이름이 명령이 된 GlobalProtect",
+   "nickname": "PAN-OS GlobalProtect",
+   "summary": "방화벽의 VPN 기능이 접속 번호로 파일을 만들 때 모양을 확인하지 않아, 파일 이름에 숨긴 명령이 root 권한으로 실행되던 취약점입니다.",
+   "category": "network",
+   "tags": [
+    "방화벽",
+    "VPN",
+    "명령 주입",
+    "제로데이"
+   ],
+   "date": "2024-04-12",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2024-04-12",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "PAN-OS"
+   ],
+   "vendors": [
+    "Palo Alto Networks"
+   ],
+   "kev_products": [
+    "PAN-OS"
+   ],
+   "cwe": [
+    "CWE-77",
+    "CWE-20"
+   ]
+  },
+  {
+   "id": "xz-backdoor",
+   "cve": [
+    "CVE-2024-3094"
+   ],
+   "name": "0.5초가 막은 재앙, xz 뒷문",
+   "nickname": "xz 백도어",
+   "summary": "거의 모든 리눅스에 들어 있는 압축 도구에 누군가 SSH 뒷문을 숨겨 넣었고, 널리 퍼지기 직전에 한 개발자가 로그인이 0.5초 느려진 것을 이상하게 여겨 찾아낸 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "오픈소스",
+    "뒷문",
+    "SSH",
+    "배포 묶음",
+    "공급망"
+   ],
+   "date": "2024-03-29",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "xz(liblzma)"
+   ],
+   "vendors": [
+    "Tukaani"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-506"
+   ]
+  },
+  {
+   "id": "screenconnect",
+   "cve": [
+    "CVE-2024-1709"
+   ],
+   "name": "설치 화면이 다시 열린 ScreenConnect",
+   "nickname": "ScreenConnect 인증 우회",
+   "summary": "이미 설치가 끝난 원격 지원 서버의 첫 설치 화면에 다시 들어가, 로그인 없이 새 관리자를 만들 수 있던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "원격 지원",
+    "설치 화면",
+    "관리자 생성",
+    "랜섬웨어"
+   ],
+   "date": "2024-02-19",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2024-02-22",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "ConnectWise ScreenConnect(직접 설치)"
+   ],
+   "vendors": [
+    "ConnectWise"
+   ],
+   "kev_products": [
+    "ScreenConnect"
+   ],
+   "cwe": [
+    "CWE-288"
+   ]
+  },
+  {
+   "id": "leaky-vessels",
+   "cve": [
+    "CVE-2024-21626"
+   ],
+   "name": "닫지 않은 문으로 새어 나간 Leaky Vessels",
+   "nickname": "Leaky Vessels",
+   "summary": "runC가 호스트 폴더를 연 채로 컨테이너를 시작해, 컨테이너가 그 열린 문을 통해 호스트 파일에 닿을 수 있던 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "컨테이너 탈출",
+    "runC",
+    "파일 디스크립터",
+    "Docker"
+   ],
+   "date": "2024-01-31",
+   "score": 8.6,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "runC",
+    "containerd",
+    "Docker(moby)"
+   ],
+   "vendors": [
+    "Docker"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-403",
+    "CWE-668",
+    "CWE-200"
+   ]
+  },
+  {
+   "id": "cisco-iosxe",
+   "cve": [
+    "CVE-2023-20198",
+    "CVE-2023-20273"
+   ],
+   "name": "라우터에 관리자를 새로 만들어 준 시스코",
+   "nickname": "Cisco IOS XE",
+   "summary": "라우터와 스위치의 웹 관리 화면에 로그인하지 않고도 가장 높은 권한의 계정을 새로 만들 수 있던 취약점으로, 고치는 방법이 나오기 전에 수만 대에 뒷문이 심어졌습니다.",
+   "category": "network",
+   "tags": [
+    "라우터",
+    "관리 화면",
+    "뒷문",
+    "인증 우회"
+   ],
+   "date": "2023-10-16",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2023-10-16",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Cisco IOS XE"
+   ],
+   "vendors": [
+    "Cisco"
+   ],
+   "kev_products": [
+    "IOS XE Web UI",
+    "Cisco IOS XE Web UI"
+   ],
+   "cwe": [
+    "CWE-420",
+    "CWE-78"
+   ]
+  },
+  {
+   "id": "rapid-reset",
+   "cve": [
+    "CVE-2023-44487"
+   ],
+   "name": "주문하고 바로 취소하기, 래피드 리셋",
+   "nickname": "Rapid Reset",
+   "summary": "웹 요청을 보내자마자 취소하기를 되풀이하면, 보내는 쪽은 거의 힘이 들지 않는데 서버만 일을 잔뜩 하게 되는 HTTP/2 규격의 약점입니다. 그때까지 가장 큰 공격에 쓰였습니다.",
+   "category": "protocol",
+   "tags": [
+    "HTTP/2",
+    "서비스 거부",
+    "비용 비대칭",
+    "클라우드"
+   ],
+   "date": "2023-10-10",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2023-10-10",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "HTTP/2를 지원하는 거의 모든 웹 서버와 프록시"
+   ],
+   "vendors": [
+    "IETF"
+   ],
+   "kev_products": [
+    "HTTP/2"
+   ],
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "id": "citrixbleed",
+   "cve": [
+    "CVE-2023-4966"
+   ],
+   "name": "비밀번호도 2단계 인증도 소용없던 시트릭스블리드",
+   "nickname": "Citrix Bleed",
+   "summary": "회사 원격 접속 장비가 요청 하나에 메모리를 통째로 흘려, 이미 로그인한 직원의 출입증(세션)을 훔칠 수 있던 취약점입니다.",
+   "category": "memory",
+   "tags": [
+    "VPN",
+    "메모리 유출",
+    "세션 토큰",
+    "랜섬웨어"
+   ],
+   "date": "2023-10-10",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2023-10-18",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "NetScaler ADC와 NetScaler Gateway"
+   ],
+   "vendors": [
+    "Citrix"
+   ],
+   "kev_products": [
+    "NetScaler ADC and NetScaler Gateway"
+   ],
+   "cwe": [
+    "CWE-119"
+   ]
+  },
+  {
+   "id": "libwebp",
+   "cve": [
+    "CVE-2023-4863"
+   ],
+   "name": "그림 한 장이 모든 브라우저를 흔든 웹피",
+   "nickname": "libwebp",
+   "summary": "웹에서 널리 쓰는 WebP 그림을 푸는 부품이 표의 크기를 잘못 계산해, 그림을 보기만 해도 공격자의 코드가 실행될 수 있던 취약점입니다. 크롬, 파이어폭스와 수많은 앱이 같은 부품을 썼습니다.",
+   "category": "memory",
+   "tags": [
+    "이미지",
+    "허프만 표",
+    "브라우저",
+    "공용 부품",
+    "제로데이"
+   ],
+   "date": "2023-09-11",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2023-09-13",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "libwebp",
+    "Google Chrome"
+   ],
+   "vendors": [
+    "Google"
+   ],
+   "kev_products": [
+    "Chromium WebP"
+   ],
+   "cwe": [
+    "CWE-787"
+   ]
+  },
+  {
+   "id": "moveit",
+   "cve": [
+    "CVE-2023-34362"
+   ],
+   "name": "파일 전송 서버 하나로 수천 곳을 턴 무브잇",
+   "nickname": "MOVEit",
+   "summary": "회사들이 큰 파일을 주고받을 때 쓰는 서버에 SQL 주입 구멍이 있어, 한 범죄 조직이 며칠 만에 전 세계의 파일을 한꺼번에 빼 간 사건입니다.",
+   "category": "web",
+   "tags": [
+    "SQL 주입",
+    "파일 전송",
+    "자료 유출",
+    "협박",
+    "Cl0p"
+   ],
+   "date": "2023-05-31",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2023-06-02",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Progress MOVEit Transfer"
+   ],
+   "vendors": [
+    "Progress"
+   ],
+   "kev_products": [
+    "MOVEit Transfer"
+   ],
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "id": "barracuda-esg",
+   "cve": [
+    "CVE-2023-2868"
+   ],
+   "name": "고치지 말고 버리라던 바라쿠다 메일 장비",
+   "nickname": "Barracuda ESG",
+   "summary": "메일의 첨부 파일을 검사하는 보안 장비가 압축 파일 속의 파일 이름을 명령으로 실행하던 취약점으로, 제조사가 장비를 통째로 바꾸라고 권한 사건입니다.",
+   "category": "network",
+   "tags": [
+    "메일 보안 장비",
+    "명령 주입",
+    "압축 파일",
+    "첩보 활동"
+   ],
+   "date": "2023-05-23",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2023-05-26",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Barracuda Email Security Gateway(장비형)"
+   ],
+   "vendors": [
+    "Barracuda Networks"
+   ],
+   "kev_products": [
+    "Email Security Gateway (ESG) Appliance"
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-77"
+   ]
+  },
+  {
+   "id": "3cx",
+   "cve": [
+    "CVE-2023-29059"
+   ],
+   "name": "정식 업데이트에 실려 온 악성 코드 3CX",
+   "nickname": "3CX 공급망 침해",
+   "summary": "회사용 인터넷 전화 프로그램 3CX의 정식 업데이트에 악성 코드가 섞여, 제대로 서명된 설치 파일을 받은 고객들이 감염된 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "인터넷 전화",
+    "서명된 업데이트",
+    "DLL",
+    "국가 배후 의심"
+   ],
+   "date": "2023-03-29",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "3CX 데스크톱 앱(윈도우)",
+    "3CX 데스크톱 앱(맥)"
+   ],
+   "vendors": [
+    "3CX"
+   ],
+   "kev_products": [],
+   "cwe": []
+  },
+  {
+   "id": "outlook-ntlm",
+   "cve": [
+    "CVE-2023-23397"
+   ],
+   "name": "알림 소리 하나로 신분을 훔친 아웃룩",
+   "nickname": "Outlook NTLM",
+   "summary": "약속 알림의 소리 파일 위치를 공격자의 서버로 적어 보내면, 메일을 열지 않아도 아웃룩이 그 서버에 접속하며 내 로그인 증명을 건네주던 취약점입니다.",
+   "category": "client",
+   "tags": [
+    "아웃룩",
+    "NTLM",
+    "제로클릭",
+    "메일",
+    "릴레이"
+   ],
+   "date": "2023-03-14",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2023-03-14",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "윈도우용 Outlook(모든 버전)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Office"
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-294"
+   ]
+  },
+  {
+   "id": "follina",
+   "cve": [
+    "CVE-2022-30190"
+   ],
+   "name": "보안 문제가 아니라던 문제 해결사, 폴리나",
+   "nickname": "Follina",
+   "summary": "워드 문서가 윈도우의 \"문제 해결\" 도구를 불러 명령을 실행하게 만드는 취약점으로, 매크로를 끈 회사도 문서를 열거나 미리 보기만 해도 당했습니다.",
+   "category": "client",
+   "tags": [
+    "오피스",
+    "워드",
+    "MSDT",
+    "매크로 없음",
+    "주소 처리기"
+   ],
+   "date": "2022-05-30",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-06-14",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "윈도우(오피스가 깔린 컴퓨터가 주로 노려짐)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Windows"
+   ],
+   "cwe": []
+  },
+  {
+   "id": "spring4shell",
+   "cve": [
+    "CVE-2022-22965"
+   ],
+   "name": "입력 칸 이름으로 서버 속까지 손댄 스프링포셸",
+   "nickname": "Spring4Shell",
+   "summary": "화면의 입력값을 자바 객체에 자동으로 채워 주는 편리한 기능을 거슬러 올라가, 웹 서버의 설정까지 바꿔 명령을 실행하던 스프링의 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "자바",
+    "스프링",
+    "자동 채우기",
+    "차단 목록",
+    "톰캣"
+   ],
+   "date": "2022-03-31",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2022-04-04",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Spring Framework 5.3",
+    "Spring Framework 5.2"
+   ],
+   "vendors": [
+    "VMware"
+   ],
+   "kev_products": [
+    "Spring Framework"
+   ],
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "id": "dirty-pipe",
+   "cve": [
+    "CVE-2022-0847"
+   ],
+   "name": "깨진 로그 파일에서 찾아낸 Dirty Pipe",
+   "nickname": "Dirty Pipe",
+   "summary": "커널이 파이프의 표시 하나를 초기화하지 않아, 읽기만 할 수 있는 파일의 내용을 일반 사용자가 덮어쓸 수 있던 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux 커널",
+    "파이프",
+    "초기화 누락",
+    "페이지 캐시"
+   ],
+   "date": "2022-03-07",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-04-25",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Linux 커널"
+   ],
+   "vendors": [
+    "Linux"
+   ],
+   "kev_products": [
+    "Kernel"
+   ],
+   "cwe": [
+    "CWE-665"
+   ]
+  },
+  {
+   "id": "cgroup-escape",
+   "cve": [
+    "CVE-2022-0492"
+   ],
+   "name": "권한 검사 한 줄이 빠진 cgroup 탈출",
+   "nickname": "cgroup release_agent",
+   "summary": "자원 제한 기능인 cgroup에 \"끝나면 실행할 프로그램\"을 적는 칸이 있었는데, 누가 적는지 확인하지 않아 컨테이너에서 호스트로 나갈 수 있던 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "Linux 커널",
+    "컨테이너 탈출",
+    "cgroup",
+    "권한 검사 누락"
+   ],
+   "date": "2022-02-04",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2026-06-02",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Linux 커널(cgroup v1)"
+   ],
+   "vendors": [
+    "Linux"
+   ],
+   "kev_products": [
+    "Kernel"
+   ],
+   "cwe": [
+    "CWE-287",
+    "CWE-862"
+   ]
+  },
+  {
+   "id": "pwnkit",
+   "cve": [
+    "CVE-2021-4034"
+   ],
+   "name": "인자가 0개일 때를 잊은 PwnKit",
+   "nickname": "PwnKit",
+   "summary": "거의 모든 리눅스에 깔린 pkexec가 \"인자가 하나도 없는 실행\"을 생각하지 못해, 일반 사용자가 바로 root가 될 수 있던 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux",
+    "polkit",
+    "setuid",
+    "경계 밖 쓰기"
+   ],
+   "date": "2022-01-25",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-06-27",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "polkit(pkexec)"
+   ],
+   "vendors": [
+    "Red Hat"
+   ],
+   "kev_products": [
+    "Polkit"
+   ],
+   "cwe": [
+    "CWE-787",
+    "CWE-125"
+   ]
+  },
+  {
+   "id": "log4shell",
+   "cve": [
+    "CVE-2021-44228"
+   ],
+   "name": "로그 한 줄이 서버를 조종한 Log4Shell",
+   "nickname": "Log4Shell",
+   "summary": "자바 로그 라이브러리 Log4j가 기록할 글자를 명령처럼 해석해서, 공격자가 보낸 문장 하나로 외부 코드를 받아 실행한 사건입니다.",
+   "category": "web",
+   "tags": [
+    "Java",
+    "로그",
+    "JNDI",
+    "원격 코드 실행"
+   ],
+   "date": "2021-12-10",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-12-10",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Apache Log4j 2 (log4j-core)",
+    "Java 7, Java 6용 묶음"
+   ],
+   "vendors": [
+    "Apache"
+   ],
+   "kev_products": [
+    "Log4j2"
+   ],
+   "cwe": [
+    "CWE-502",
+    "CWE-400",
+    "CWE-20",
+    "CWE-917"
+   ]
+  },
+  {
+   "id": "apache-traversal",
+   "cve": [
+    "CVE-2021-41773"
+   ],
+   "name": "점 하나를 다르게 적어 넘은 아파치 울타리",
+   "nickname": "Apache 경로 탐색",
+   "summary": "주소의 점(.)을 다른 표기로 적으면 웹 폴더 밖의 파일까지 보여 주고, 설정에 따라 명령까지 실행하던 아파치 웹 서버의 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "아파치",
+    "경로 탐색",
+    "URL 부호화",
+    "부족한 수정"
+   ],
+   "date": "2021-10-04",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Apache HTTP Server"
+   ],
+   "vendors": [
+    "Apache"
+   ],
+   "kev_products": [
+    "HTTP Server"
+   ],
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "id": "forcedentry",
+   "cve": [
+    "CVE-2021-30860"
+   ],
+   "name": "그림 파일 속에 컴퓨터를 만든 포스드엔트리",
+   "nickname": "FORCEDENTRY",
+   "summary": "문자 메시지로 온 그림을 아이폰이 저절로 풀다가 감시 프로그램에 감염되던 취약점입니다. 받는 사람은 아무것도 누르지 않아도 됐습니다.",
+   "category": "client",
+   "tags": [
+    "아이폰",
+    "제로클릭",
+    "NSO",
+    "감시 프로그램",
+    "이미지"
+   ],
+   "date": "2021-09-13",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "iOS, iPadOS",
+    "macOS Big Sur"
+   ],
+   "vendors": [
+    "Apple"
+   ],
+   "kev_products": [
+    "Multiple Products"
+   ],
+   "cwe": [
+    "CWE-190"
+   ]
+  },
+  {
+   "id": "printnightmare",
+   "cve": [
+    "CVE-2021-34527"
+   ],
+   "name": "프린터 드라이버로 서버를 가져간 프린트나이트메어",
+   "nickname": "PrintNightmare",
+   "summary": "모든 윈도우에 켜져 있는 인쇄 서비스에 평범한 직원이 프린터 드라이버를 넣을 수 있어, 그 드라이버가 가장 높은 권한으로 실행되던 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "윈도우",
+    "인쇄 서비스",
+    "드라이버",
+    "도메인"
+   ],
+   "date": "2021-07-01",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "윈도우(사실상 모든 버전)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Windows"
+   ],
+   "cwe": []
+  },
+  {
+   "id": "proxylogon",
+   "cve": [
+    "CVE-2021-26855"
+   ],
+   "name": "메일 서버를 통째로 내준 프록시로그온",
+   "nickname": "ProxyLogon",
+   "summary": "회사 메일 서버(Exchange)의 앞쪽 창구를 속여 안쪽 서버에 대신 말을 걸게 만들어, 로그인 없이 메일을 읽고 서버까지 차지할 수 있던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "Exchange",
+    "SSRF",
+    "메일 유출",
+    "웹셸",
+    "제로데이"
+   ],
+   "date": "2021-03-02",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Exchange Server 2013, 2016, 2019"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Exchange Server"
+   ],
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "id": "baron-samedit",
+   "cve": [
+    "CVE-2021-3156"
+   ],
+   "name": "역슬래시 하나로 sudo를 넘은 Baron Samedit",
+   "nickname": "Baron Samedit",
+   "summary": "sudo가 명령줄 끝의 역슬래시를 잘못 처리해 메모리를 넘쳐 쓰게 되고, sudo 권한이 없는 사용자도 root가 될 수 있던 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux",
+    "sudo",
+    "힙 오버플로",
+    "문자열 처리"
+   ],
+   "date": "2021-01-26",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-04-06",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "sudo 1.8",
+    "sudo 1.9",
+    "sudo 1.7"
+   ],
+   "vendors": [
+    "Sudo"
+   ],
+   "kev_products": [
+    "Sudo"
+   ],
+   "cwe": [
+    "CWE-193"
+   ]
+  },
+  {
+   "id": "sunburst",
+   "cve": [],
+   "name": "정식 업데이트에 숨어 든 스파이, 선버스트",
+   "nickname": "SolarWinds",
+   "summary": "네트워크 관리 프로그램 회사의 빌드 과정에 몰래 들어가, 정식 서명이 붙은 업데이트에 뒷문을 넣어 약 18,000곳에 배달한 첩보 작전입니다.",
+   "category": "supply",
+   "tags": [
+    "공급망",
+    "빌드 서버",
+    "서명",
+    "국가 조직",
+    "잠복"
+   ],
+   "date": "2020-12-13",
+   "score": null,
+   "score_version": null,
+   "level": null,
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "SolarWinds Orion"
+   ],
+   "vendors": [
+    "SolarWinds"
+   ],
+   "kev_products": [],
+   "cwe": []
+  },
+  {
+   "id": "zerologon",
+   "cve": [
+    "CVE-2020-1472"
+   ],
+   "name": "0만 보내면 열리는 회사의 심장, 제로로그온",
+   "nickname": "Zerologon",
+   "summary": "윈도우 회사망의 모든 계정을 관리하는 서버에 0으로만 채운 값을 되풀이해 보내면, 256번에 한 번꼴로 본인 확인이 통과되던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "액티브 디렉터리",
+    "암호 오용",
+    "초기값",
+    "도메인 컨트롤러"
+   ],
+   "date": "2020-08-11",
+   "score": 10.0,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "윈도우 서버(도메인 컨트롤러)"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Netlogon"
+   ],
+   "cwe": []
+  },
+  {
+   "id": "curveball",
+   "cve": [
+    "CVE-2020-0601"
+   ],
+   "name": "가짜 신분증을 진짜로 본 윈도우, 커브볼",
+   "nickname": "CurveBall",
+   "summary": "윈도우가 인증서의 일부만 비교하는 바람에, 누구나 믿을 수 있는 기관의 서명을 흉내 내 가짜 사이트와 악성 코드를 진짜로 보이게 할 수 있던 취약점입니다.",
+   "category": "protocol",
+   "tags": [
+    "인증서",
+    "타원곡선",
+    "윈도우",
+    "NSA",
+    "서명"
+   ],
+   "date": "2020-01-14",
+   "score": 8.1,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Windows 10, Windows Server 2016과 2019"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Windows"
+   ],
+   "cwe": [
+    "CWE-295"
+   ]
+  },
+  {
+   "id": "sudo-minus-one",
+   "cve": [
+    "CVE-2019-14287"
+   ],
+   "name": "사용자 번호 -1이 root가 된 sudo",
+   "nickname": "sudo -1",
+   "summary": "\"root만 빼고 누구로든 실행 가능\"이라고 정해 둔 sudo 규칙이 사용자 번호 -1을 만나 root를 허용해 버린 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux",
+    "sudo",
+    "정수 처리",
+    "설정 실수"
+   ],
+   "date": "2019-10-14",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "sudo"
+   ],
+   "vendors": [
+    "Sudo"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-755"
+   ]
+  },
+  {
+   "id": "capital-one",
+   "cve": [],
+   "name": "심부름을 시켜 열쇠를 얻은 캐피털 원 유출",
+   "nickname": "Capital One 유출",
+   "summary": "웹 방화벽에게 대신 심부름을 시켜 클라우드의 임시 열쇠를 얻고, 그 열쇠로 1억 명이 넘는 고객 자료를 가져간 사건입니다.",
+   "category": "cloud",
+   "tags": [
+    "SSRF",
+    "AWS",
+    "임시 열쇠",
+    "과한 권한",
+    "클라우드 설정"
+   ],
+   "date": "2019-07-29",
+   "score": null,
+   "score_version": null,
+   "level": null,
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "캐피털 원의 AWS 환경"
+   ],
+   "vendors": [],
+   "kev_products": [],
+   "cwe": []
+  },
+  {
+   "id": "fortios-sslvpn",
+   "cve": [
+    "CVE-2018-13379"
+   ],
+   "name": "고친 뒤에도 비밀번호가 돌아다닌 포티넷 VPN",
+   "nickname": "FortiOS SSL VPN",
+   "summary": "회사 VPN 장비의 로그인 화면에서 누구나 장비 안의 파일을 읽을 수 있던 취약점으로, 접속 중인 직원의 아이디와 비밀번호가 글자 그대로 적힌 파일까지 새어 나갔습니다.",
+   "category": "network",
+   "tags": [
+    "VPN",
+    "경로 조작",
+    "비밀번호 유출",
+    "장비"
+   ],
+   "date": "2019-05-24",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "FortiOS",
+    "FortiProxy"
+   ],
+   "vendors": [
+    "Fortinet"
+   ],
+   "kev_products": [
+    "FortiOS"
+   ],
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "id": "bluekeep",
+   "cve": [
+    "CVE-2019-0708"
+   ],
+   "name": "두 번째 워너크라이가 될 뻔한 블루킵",
+   "nickname": "BlueKeep",
+   "summary": "윈도우의 원격 데스크톱에 로그인도 하지 않고 명령을 실행할 수 있던 취약점으로, 저절로 퍼지는 벌레가 될까 봐 전 세계가 긴장했던 사건입니다.",
+   "category": "memory",
+   "tags": [
+    "원격 데스크톱",
+    "해제 후 사용",
+    "웜 가능성",
+    "윈도우 7"
+   ],
+   "date": "2019-05-16",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Windows 7 SP1, Windows Server 2008과 2008 R2",
+    "Windows XP, Server 2003"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Remote Desktop Services"
+   ],
+   "cwe": [
+    "CWE-416"
+   ]
+  },
+  {
+   "id": "runc-escape",
+   "cve": [
+    "CVE-2019-5736"
+   ],
+   "name": "컨테이너가 자기를 실행한 도구를 바꿔치기한 runC 탈출",
+   "nickname": "runC 탈출",
+   "summary": "컨테이너 안의 root가 컨테이너를 띄우는 호스트 프로그램 runC를 덮어써, 다음 실행 때 호스트의 root가 되는 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "컨테이너 탈출",
+    "Docker",
+    "Kubernetes",
+    "파일 덮어쓰기"
+   ],
+   "date": "2019-02-11",
+   "score": 8.6,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "runC",
+    "Docker"
+   ],
+   "vendors": [
+    "Docker"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "id": "k8s-upgrade",
+   "cve": [
+    "CVE-2018-1002105"
+   ],
+   "name": "끊기지 않은 전화, 쿠버네티스 첫 치명 결함",
+   "nickname": "K8s 업그레이드 결함",
+   "summary": "거절된 요청의 연결을 끊지 않고 그대로 이어 주는 바람에, 작은 권한만 가진 사람이 쿠버네티스의 가장 높은 권한을 얻을 수 있던 취약점입니다.",
+   "category": "cloud",
+   "tags": [
+    "쿠버네티스",
+    "API 서버",
+    "프록시",
+    "권한 상승"
+   ],
+   "date": "2018-12-03",
+   "score": 9.8,
+   "score_version": "3.0",
+   "level": "critical",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Kubernetes"
+   ],
+   "vendors": [
+    "Kubernetes"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-388"
+   ]
+  },
+  {
+   "id": "libssh-auth",
+   "cve": [
+    "CVE-2018-10933"
+   ],
+   "name": "\"저 로그인됐어요\"라고 말하면 믿던 libssh",
+   "nickname": "libssh 인증 우회",
+   "summary": "서버가 손님에게 해야 할 \"로그인 성공\"이라는 말을 손님이 먼저 하면, 서버가 그 말을 믿고 문을 열어 주던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "SSH",
+    "상태 관리",
+    "인증 우회",
+    "라이브러리"
+   ],
+   "date": "2018-10-16",
+   "score": 9.1,
+   "score_version": "3.0",
+   "level": "critical",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "libssh"
+   ],
+   "vendors": [
+    "libssh"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-592",
+    "CWE-287"
+   ]
+  },
+  {
+   "id": "spectre",
+   "cve": [
+    "CVE-2017-5753"
+   ],
+   "name": "미리 짐작하는 버릇을 속인 스펙터",
+   "nickname": "Spectre",
+   "summary": "CPU가 \"이번에도 그렇겠지\" 하고 미리 짐작하는 버릇을 길들여, 검사를 건너뛰고 남의 비밀을 건드리게 만드는 결함입니다. 거의 모든 현대 CPU가 해당합니다.",
+   "category": "hardware",
+   "tags": [
+    "CPU",
+    "분기 예측",
+    "추측 실행",
+    "곁가지 정보"
+   ],
+   "date": "2018-01-03",
+   "score": 5.6,
+   "score_version": "3.1",
+   "level": "medium",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "인텔 Core와 Xeon",
+    "AMD EPYC와 Zen, 고급형 ARM, 애플 CPU, IBM POWER"
+   ],
+   "vendors": [
+    "Intel",
+    "AMD",
+    "Arm"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-203"
+   ]
+  },
+  {
+   "id": "meltdown",
+   "cve": [
+    "CVE-2017-5754"
+   ],
+   "name": "CPU의 조급함이 새게 한 비밀, 멜트다운",
+   "nickname": "Meltdown",
+   "summary": "CPU가 허락을 확인하기 전에 미리 읽어 본 흔적을 재서, 평범한 프로그램이 운영체제만 볼 수 있는 메모리를 읽어 내던 하드웨어 결함입니다.",
+   "category": "hardware",
+   "tags": [
+    "CPU",
+    "추측 실행",
+    "커널 메모리",
+    "곁가지 정보"
+   ],
+   "date": "2018-01-03",
+   "score": 5.6,
+   "score_version": "3.1",
+   "level": "medium",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "인텔을 비롯한 일부 CPU"
+   ],
+   "vendors": [
+    "Intel"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "id": "equation-editor",
+   "cve": [
+    "CVE-2017-11882"
+   ],
+   "name": "17년 동안 잊힌 수식 편집기",
+   "nickname": "Equation Editor",
+   "summary": "2000년에 만들어진 뒤 아무도 돌보지 않은 오피스의 수식 편집기 때문에, 문서를 여는 것만으로 악성 코드에 감염되던 취약점입니다.",
+   "category": "client",
+   "tags": [
+    "오피스",
+    "메모리 넘침",
+    "피싱",
+    "낡은 부품"
+   ],
+   "date": "2017-11-14",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Microsoft Office"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Office"
+   ],
+   "cwe": [
+    "CWE-119"
+   ]
+  },
+  {
+   "id": "krack",
+   "cve": [
+    "CVE-2017-13077"
+   ],
+   "name": "와이파이 열쇠를 두 번 꽂게 한 크랙",
+   "nickname": "KRACK",
+   "summary": "와이파이 접속 과정의 메시지를 다시 보내 이미 쓰던 암호 열쇠를 처음 상태로 되돌리게 하면, 비밀번호를 몰라도 통신을 풀어 볼 수 있던 WPA2의 약점입니다.",
+   "category": "protocol",
+   "tags": [
+    "와이파이",
+    "WPA2",
+    "재전송",
+    "일회용 번호"
+   ],
+   "date": "2017-10-16",
+   "score": 6.8,
+   "score_version": "3.0",
+   "level": "medium",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "WPA2",
+    "리눅스 wpa_supplicant 2.4 이상, 안드로이드 6.0 이상"
+   ],
+   "vendors": [],
+   "kev_products": [],
+   "cwe": [
+    "CWE-330"
+   ]
+  },
+  {
+   "id": "intel-amt",
+   "cve": [
+    "CVE-2017-5689"
+   ],
+   "name": "빈칸을 내면 통과되던 인텔 원격 관리",
+   "nickname": "Intel AMT",
+   "summary": "컴퓨터가 꺼져 있어도 움직이는 인텔의 원격 관리 기능에, 비밀번호 답을 빈칸으로 내면 관리자로 들어가지던 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "펌웨어",
+    "원격 관리",
+    "비교 길이",
+    "하드웨어"
+   ],
+   "date": "2017-05-01",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2022-01-28",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "인텔 AMT, ISM(기업용 PC의 원격 관리 기능)"
+   ],
+   "vendors": [
+    "Intel"
+   ],
+   "kev_products": [
+    "Active Management Technology (AMT), Small Business Technology (SBT), and Standard Manageability"
+   ],
+   "cwe": [
+    "CWE-269"
+   ]
+  },
+  {
+   "id": "eternalblue",
+   "cve": [
+    "CVE-2017-0144"
+   ],
+   "name": "워너크라이를 세계로 실어 나른 이터널블루",
+   "nickname": "EternalBlue",
+   "summary": "윈도우의 낡은 파일 공유 기능(SMBv1)에 로그인 없이 명령을 실행할 수 있던 취약점으로, 유출된 공격 도구가 한 달 뒤 워너크라이 랜섬웨어에 실려 150개가 넘는 나라로 퍼졌습니다.",
+   "category": "memory",
+   "tags": [
+    "SMB",
+    "랜섬웨어",
+    "웜",
+    "섀도 브로커스",
+    "정수 형 변환"
+   ],
+   "date": "2017-04-14",
+   "score": 8.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-02-10",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": true,
+   "products": [
+    "Windows Vista, 7, 8.1, 10(1607까지), Windows Server 2008부터 2016까지"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "SMBv1"
+   ],
+   "cwe": []
+  },
+  {
+   "id": "struts-equifax",
+   "cve": [
+    "CVE-2017-5638"
+   ],
+   "name": "오류 안내문이 명령이 된 스트럿츠와 에퀴팩스",
+   "nickname": "Equifax 유출",
+   "summary": "파일 올리기 오류를 친절하게 알려 주려던 코드가 손님이 보낸 글자를 명령으로 실행해, 미국 신용평가사 에퀴팩스에서 1억 4,500만 명의 정보가 빠져나간 사건입니다.",
+   "category": "web",
+   "tags": [
+    "Struts",
+    "자바",
+    "식 언어",
+    "에퀴팩스",
+    "개인정보"
+   ],
+   "date": "2017-03-07",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": true,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Apache Struts 2.3",
+    "Apache Struts 2.5"
+   ],
+   "vendors": [
+    "Apache"
+   ],
+   "kev_products": [
+    "Struts"
+   ],
+   "cwe": [
+    "CWE-755"
+   ]
+  },
+  {
+   "id": "dirty-cow",
+   "cve": [
+    "CVE-2016-5195"
+   ],
+   "name": "9년 묵은 경쟁 상태, Dirty COW",
+   "nickname": "Dirty COW",
+   "summary": "커널이 \"복사한 다음에 쓴다\"는 약속을 지키는 틈을 노려, 일반 사용자가 읽기 전용 파일을 고치고 root가 된 취약점입니다.",
+   "category": "privesc",
+   "tags": [
+    "Linux 커널",
+    "경쟁 상태",
+    "쓰기 시 복사",
+    "로컬 권한 상승"
+   ],
+   "date": "2016-10-18",
+   "score": 7.0,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-03-03",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Linux 커널"
+   ],
+   "vendors": [
+    "Linux"
+   ],
+   "kev_products": [
+    "Kernel"
+   ],
+   "cwe": [
+    "CWE-362"
+   ]
+  },
+  {
+   "id": "imagetragick",
+   "cve": [
+    "CVE-2016-3714"
+   ],
+   "name": "프로필 사진으로 서버를 연 이미지트래직",
+   "nickname": "ImageTragick",
+   "summary": "사진 크기를 줄여 주는 프로그램이 파일 속 글자를 명령 창에 그대로 넘겨, 사진 한 장을 올리는 것만으로 서버를 차지할 수 있던 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "ImageMagick",
+    "명령 삽입",
+    "파일 올리기",
+    "이미지 처리"
+   ],
+   "date": "2016-05-03",
+   "score": 8.4,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2024-09-09",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "ImageMagick 6",
+    "ImageMagick 7"
+   ],
+   "vendors": [
+    "ImageMagick"
+   ],
+   "kev_products": [
+    "ImageMagick"
+   ],
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "id": "screenos-backdoor",
+   "cve": [
+    "CVE-2015-7755"
+   ],
+   "name": "방화벽 코드에 숨어 있던 비밀번호",
+   "nickname": "ScreenOS 뒷문",
+   "summary": "방화벽 회사의 소스 코드에 누군가 몰래 만능 비밀번호를 넣어 둔 것이 몇 년 뒤 자체 점검에서 드러난 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "방화벽",
+    "뒷문",
+    "소스 변조",
+    "SSH"
+   ],
+   "date": "2015-12-17",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2025-10-02",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Juniper ScreenOS 6.3"
+   ],
+   "vendors": [
+    "Juniper"
+   ],
+   "kev_products": [
+    "ScreenOS"
+   ],
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "id": "weblogic-deser",
+   "cve": [
+    "CVE-2015-4852"
+   ],
+   "name": "상자를 여는 순간 터지는 자바 역직렬화",
+   "nickname": "자바 역직렬화",
+   "summary": "프로그램끼리 주고받는 \"포장된 물건\"을 풀기만 해도 명령이 실행되는 자바의 약점으로, WebLogic을 비롯한 수많은 기업용 서버가 한꺼번에 흔들린 사건입니다.",
+   "category": "web",
+   "tags": [
+    "자바",
+    "역직렬화",
+    "WebLogic",
+    "Commons Collections",
+    "부품"
+   ],
+   "date": "2015-11-06",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2021-11-03",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Oracle WebLogic Server",
+    "Apache Commons Collections"
+   ],
+   "vendors": [
+    "Oracle"
+   ],
+   "kev_products": [
+    "WebLogic Server"
+   ],
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "id": "drupalgeddon",
+   "cve": [
+    "CVE-2014-3704"
+   ],
+   "name": "일곱 시간이 갈랐던 드루팔 사태",
+   "nickname": "Drupalgeddon",
+   "summary": "SQL 삽입을 막으려고 만든 바로 그 기능에 결함이 있어, 수정판이 나온 지 몇 시간 만에 드루팔 사이트들이 자동으로 뚫린 사건입니다.",
+   "category": "web",
+   "tags": [
+    "드루팔",
+    "SQL 삽입",
+    "배열",
+    "자동 공격"
+   ],
+   "date": "2014-10-15",
+   "score": 7.5,
+   "score_version": "2.0",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "드루팔 7"
+   ],
+   "vendors": [
+    "Drupal"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "id": "poodle",
+   "cve": [
+    "CVE-2014-3566"
+   ],
+   "name": "18년 묵은 암호를 되살린 푸들",
+   "nickname": "POODLE",
+   "summary": "최신 암호를 쓰던 브라우저를 일부러 낡은 SSL 3.0으로 내려가게 한 뒤, 로그인 쿠키를 한 글자씩 알아낼 수 있던 프로토콜의 약점입니다.",
+   "category": "protocol",
+   "tags": [
+    "SSL 3.0",
+    "내림 공격",
+    "채움 글자",
+    "프로토콜 은퇴"
+   ],
+   "date": "2014-10-14",
+   "score": 3.4,
+   "score_version": "3.1",
+   "level": "low",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "SSL 3.0"
+   ],
+   "vendors": [],
+   "kev_products": [],
+   "cwe": [
+    "CWE-329",
+    "CWE-310"
+   ]
+  },
+  {
+   "id": "shellshock",
+   "cve": [
+    "CVE-2014-6271"
+   ],
+   "name": "환경 변수를 읽다가 명령을 실행한 Shellshock",
+   "nickname": "Shellshock",
+   "summary": "리눅스의 기본 셸 Bash가 환경 변수에 담긴 글자를 읽기만 해야 하는데 그 뒤에 붙은 명령까지 실행해 버린 취약점입니다.",
+   "category": "web",
+   "tags": [
+    "Bash",
+    "CGI",
+    "환경 변수",
+    "명령 실행"
+   ],
+   "date": "2014-09-24",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2022-01-28",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "GNU Bash"
+   ],
+   "vendors": [
+    "GNU"
+   ],
+   "kev_products": [
+    "Bourne-Again Shell (Bash)"
+   ],
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "id": "heartbleed",
+   "cve": [
+    "CVE-2014-0160"
+   ],
+   "name": "서버의 기억을 흘린 Heartbleed",
+   "nickname": "Heartbleed",
+   "summary": "OpenSSL이 \"내가 보낸 만큼 돌려줘\"라는 요청의 길이를 확인하지 않아, 요청 하나에 최대 64KB씩 서버 메모리가 밖으로 새어 나간 사건입니다.",
+   "category": "memory",
+   "tags": [
+    "OpenSSL",
+    "TLS",
+    "메모리 과다 읽기",
+    "C"
+   ],
+   "date": "2014-04-07",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-05-04",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "OpenSSL",
+    "OpenSSL 1.0.2 시험판"
+   ],
+   "vendors": [
+    "OpenSSL"
+   ],
+   "kev_products": [
+    "OpenSSL"
+   ],
+   "cwe": [
+    "CWE-125"
+   ]
+  },
+  {
+   "id": "goto-fail",
+   "cve": [
+    "CVE-2014-1266"
+   ],
+   "name": "한 줄 더 쓴 죄, 애플 goto fail",
+   "nickname": "goto fail",
+   "summary": "같은 줄이 실수로 두 번 들어가 서명 확인을 건너뛴 탓에, 아이폰과 맥의 암호화 통신을 중간에서 엿보고 바꿀 수 있던 취약점입니다.",
+   "category": "protocol",
+   "tags": [
+    "애플",
+    "TLS",
+    "서명 확인",
+    "복사 실수"
+   ],
+   "date": "2014-02-21",
+   "score": 7.4,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "iOS 7",
+    "iOS 6",
+    "OS X 10.9"
+   ],
+   "vendors": [
+    "Apple"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-295"
+   ]
+  },
+  {
+   "id": "mysql-memcmp",
+   "cve": [
+    "CVE-2012-2122"
+   ],
+   "name": "256번 두드리면 열리던 MySQL",
+   "nickname": "MySQL 비교 실수",
+   "summary": "틀린 비밀번호를 계속 넣으면 평균 256번에 한 번은 로그인되던 데이터베이스 취약점입니다.",
+   "category": "auth",
+   "tags": [
+    "MySQL",
+    "비밀번호",
+    "형 변환",
+    "한 단어 수정"
+   ],
+   "date": "2012-06-09",
+   "score": 5.1,
+   "score_version": "2.0",
+   "level": "medium",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "MySQL",
+    "MariaDB"
+   ],
+   "vendors": [
+    "Oracle",
+    "MariaDB"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "id": "stuxnet-lnk",
+   "cve": [
+    "CVE-2010-2568"
+   ],
+   "name": "원심분리기를 부순 USB, 스턱스넷",
+   "nickname": "Stuxnet",
+   "summary": "폴더를 열어 아이콘을 보기만 해도 감염되는 바로 가기 결함으로, 인터넷이 끊긴 핵 시설 안까지 들어가 기계를 부순 악성 코드입니다.",
+   "category": "client",
+   "tags": [
+    "USB",
+    "바로 가기",
+    "산업 설비",
+    "국가 작전",
+    "제로데이"
+   ],
+   "date": "2010-07-22",
+   "score": 7.8,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": true,
+   "kev_added": "2022-09-15",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Windows"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Windows"
+   ],
+   "cwe": []
+  },
+  {
+   "id": "conficker",
+   "cve": [
+    "CVE-2008-4250"
+   ],
+   "name": "매일 주소를 바꾸며 숨은 콘피커",
+   "nickname": "Conficker",
+   "summary": "윈도우의 파일 공유 기능을 타고 수백만 대를 감염시킨 벌레로, 명령을 받을 주소를 날마다 새로 만들어 차단을 피했습니다.",
+   "category": "memory",
+   "tags": [
+    "웜",
+    "윈도우",
+    "봇넷",
+    "도메인 생성",
+    "국제 공조"
+   ],
+   "date": "2008-10-23",
+   "score": 9.8,
+   "score_version": "3.1",
+   "level": "critical",
+   "kev": true,
+   "kev_added": "2026-05-20",
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Windows"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [
+    "Windows"
+   ],
+   "cwe": [
+    "CWE-119",
+    "CWE-94"
+   ]
+  },
+  {
+   "id": "kaminsky-dns",
+   "cve": [
+    "CVE-2008-1447"
+   ],
+   "name": "인터넷 주소록을 속인 카민스키 버그",
+   "nickname": "Kaminsky DNS",
+   "summary": "이름을 주소로 바꿔 주는 DNS 서버를 속여, 진짜 은행 이름을 쳐도 가짜 사이트로 가게 만들 수 있던 프로토콜의 약점입니다.",
+   "category": "protocol",
+   "tags": [
+    "DNS",
+    "캐시 오염",
+    "난수",
+    "업계 공동 대응"
+   ],
+   "date": "2008-07-08",
+   "score": 6.8,
+   "score_version": "3.1",
+   "level": "medium",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "BIND 9",
+    "Microsoft DNS 등 대부분의 DNS 서버"
+   ],
+   "vendors": [
+    "ISC",
+    "Microsoft"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-331"
+   ]
+  },
+  {
+   "id": "debian-openssl",
+   "cve": [
+    "CVE-2008-0166"
+   ],
+   "name": "두 줄 지웠다가 모든 열쇠가 뻔해진 데비안",
+   "nickname": "데비안 OpenSSL",
+   "summary": "경고를 없애려고 지운 코드 두 줄 때문에, 2년 동안 데비안과 우분투에서 만든 암호 열쇠가 32,767가지 가운데 하나가 되어 버린 사건입니다.",
+   "category": "supply",
+   "tags": [
+    "난수",
+    "SSH 열쇠",
+    "데비안",
+    "우분투",
+    "선의의 수정"
+   ],
+   "date": "2008-05-13",
+   "score": 7.5,
+   "score_version": "3.1",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "데비안, 우분투 등 데비안 계열의 OpenSSL"
+   ],
+   "vendors": [
+    "Debian"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-338"
+   ]
+  },
+  {
+   "id": "sql-slammer",
+   "cve": [
+    "CVE-2002-0649"
+   ],
+   "name": "10분 만에 세계를 멈춘 SQL 슬래머",
+   "nickname": "SQL Slammer",
+   "summary": "패킷 하나에 들어가는 아주 작은 벌레가 데이터베이스 서버의 결함을 타고 10분 만에 취약한 컴퓨터의 90%를 감염시켜, 은행 현금지급기와 긴급 전화까지 멈추게 한 사건입니다.",
+   "category": "memory",
+   "tags": [
+    "웜",
+    "SQL Server",
+    "UDP",
+    "메모리 넘침",
+    "인터넷 마비"
+   ],
+   "date": "2003-01-25",
+   "score": 7.5,
+   "score_version": "2.0",
+   "level": "high",
+   "kev": false,
+   "kev_added": null,
+   "ransomware": false,
+   "ai_found": false,
+   "ai_attack": false,
+   "products": [
+    "Microsoft SQL Server 2000, MSDE 2000"
+   ],
+   "vendors": [
+    "Microsoft"
+   ],
+   "kev_products": [],
+   "cwe": [
+    "CWE-119"
+   ]
+  }
+ ]
+}

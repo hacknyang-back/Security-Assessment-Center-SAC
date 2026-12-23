@@ -20,6 +20,7 @@ prism/static/app/
 .env
 .env.*
 data/
+!prism/knowledge/data/
 var/
 uploads/
 *.tar

@@ -1,0 +1,297 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "regresshion",
+ "cve": [
+  "CVE-2024-6387"
+ ],
+ "related_cve": [],
+ "name": "14년 만에 되살아난 버그 regreSSHion",
+ "nickname": "regreSSHion",
+ "summary": "2006년에 고친 OpenSSH의 결함이 2020년에 코드를 정리하면서 되살아나, 로그인 없이 서버의 root가 될 수 있던 취약점입니다.",
+ "category": "memory",
+ "tags": [
+  "OpenSSH",
+  "경쟁 상태",
+  "신호 처리",
+  "되살아난 버그"
+ ],
+ "date": {
+  "value": "2024-07-01",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "qua",
+   "rel"
+  ]
+ },
+ "severity": {
+  "score": 8.1,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2024-6387",
+   "cve_published": "2024-07-01",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.1,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.1,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-364",
+    "CWE-362"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "OpenSSH(glibc 리눅스)",
+   "versions": "8.5p1부터 9.7p1까지",
+   "fixed": "9.8p1",
+   "src": [
+    "rel",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "\"이 코드는 안전할 때만 실행한다\"는 안전장치가 한 줄 있었습니다. 기록 기능을 새로 짜면서 이 줄이 함께 사라졌습니다. 이름은 \"되돌아감(regression)\"과 SSH를 합친 말입니다.",
+   "src": [
+    "qua",
+    "reg"
+   ]
+  },
+  {
+   "text": "Qualys는 32비트 데비안에서 평균 1만 번쯤 시도해 여섯에서 여덟 시간 만에 root를 얻었습니다. 64비트에서는 가능할 것으로 보지만 시연된 적은 없습니다.",
+   "src": [
+    "qua",
+    "rel"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "SSH 서버는 2분 안에 로그인하지 않으면 알람을 울려 연결을 끊습니다. 알람은 하던 일의 한가운데에 끼어듭니다. 이때 기록을 남기는 함수를 불렀는데, 이 함수는 메모리를 빌리고 돌려줍니다. 마침 메모리 장부를 고치던 중에 끼어들면 장부가 엉망이 됩니다.",
+  "src": [
+   "qua"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "d",
+    "label": "SSH 서버",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "메모리 장부",
+    "role": "component"
+   },
+   {
+    "id": "r",
+    "label": "서버의 root",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "d",
+    "title": "연결만 하고 로그인하지 않음",
+    "detail": "2분을 거의 다 채울 때까지 기다립니다."
+   },
+   {
+    "from": "a",
+    "to": "d",
+    "title": "알람 직전에 마지막 조각을 보냄",
+    "detail": "서버가 자료를 풀며 메모리를 바꾸는 순간과 알람을 겹치게 합니다."
+   },
+   {
+    "from": "d",
+    "to": "h",
+    "title": "알람이 끼어들어 장부를 건드림",
+    "detail": "반쯤 고친 장부를 또 고쳐 망가집니다."
+   },
+   {
+    "from": "h",
+    "to": "r",
+    "title": "망가진 장부로 코드 실행",
+    "detail": "알람을 처리하는 쪽은 root 권한이라 성공하면 바로 root입니다."
+   }
+  ],
+  "result": "로그인 없이 root 권한을 얻습니다. 다만 수천 번 넘게 시도해야 합니다.",
+  "src": [
+   "qua"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 2분이 지나면 울리는 알람의 처리 함수 */\nstatic void grace_alarm_handler(int sig)\n{\n    ...\n    /* 기록을 남기는 함수: 안에서 메모리를 빌리고 돌려줌 */\n    sigdie(\"Timeout before authentication for %s port %d\",\n        ssh_remote_ipaddr(the_active_state),\n        ssh_remote_port(the_active_state));\n}",
+  "fixed": "static void grace_alarm_handler(int sig)\n{\n    ...\n    /* 알람 안에서는 아무것도 하지 않고 바로 끝냄 */\n    _exit(EXIT_LOGIN_GRACE);\n}\n/* 기록은 부모 프로세스가 끝난 이유를 보고 대신 남김 */",
+  "why": "알람 처리 함수 안에서는 안전하다고 정해진 몇 가지 함수만 부를 수 있습니다. 기록처럼 복잡한 일은 \"표시만 해 두고\" 밖에서 합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "SSH 포트에 닿을 수 있으면 됨",
+  "settings": [
+   "기본 설정에서 됩니다.",
+   "OpenBSD는 해당하지 않습니다."
+  ],
+  "src": [
+   "qua",
+   "rel"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "SSH 기록(auth.log)",
+    "what": "\"Timeout before authentication\"이 한 주소에서 수백, 수천 번 반복"
+   },
+   {
+    "where": "시스템 기록",
+    "what": "sshd 자식 프로세스의 비정상 종료가 이어짐"
+   }
+  ],
+  "detect": [
+   "로그인을 시도하지 않고 2분을 채우는 연결이 많은 주소를 막습니다."
+  ],
+  "limits": "느린 연결이나 점검 도구도 같은 줄을 남깁니다. 횟수로 판단합니다. 이 항목은 공격 방식에서 끌어낸 것입니다.",
+  "src": [
+   "qua"
+  ]
+ },
+ "defense": {
+  "now": [
+   "OpenSSH를 9.8p1 또는 배포판의 보안 패키지로 올립니다.",
+   "SSH 포트를 정해진 주소에서만 닿게 합니다."
+  ],
+  "later": [
+   "9.8에 들어간 `PerSourcePenalties`로 이상한 연결을 반복하는 주소에 벌칙을 줍니다.",
+   "고친 버그마다 시험을 하나씩 남겨, 되살아나면 바로 알게 합니다."
+  ],
+  "src": [
+   "rel",
+   "patch"
+  ]
+ },
+ "impact": [
+  {
+   "text": "실제 공격에 성공한 사례는 읽은 원문에 없습니다. 많은 시도와 시간이 필요해 대량 공격에는 맞지 않습니다.",
+   "src": [
+    "qua",
+    "rel"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "왜 있는지 모르는 줄을 지우기 전에 이유를 찾아봅니다. 이유를 적지 않은 안전장치는 언젠가 지워집니다.",
+ "unverified": [
+  "64비트에서 실제로 되는지는 공개적으로 확인되지 않았습니다."
+ ],
+ "related": [
+  "sshhole",
+  "xz-backdoor",
+  "erlang-ssh",
+  "dirty-cow"
+ ],
+ "sources": [
+  {
+   "id": "qua",
+   "title": "regreSSHion: RCE in OpenSSH's server, on glibc-based Linux systems (CVE-2024-6387)",
+   "publisher": "Qualys",
+   "kind": "research",
+   "url": "https://www.qualys.com/2024/07/01/cve-2024-6387/regresshion.txt",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "rel",
+   "title": "OpenSSH 9.8 배포 글",
+   "publisher": "OpenSSH",
+   "kind": "vendor",
+   "url": "https://www.openssh.org/txt/release-9.8",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "openssh-portable 커밋 81c1099(알람 처리에서 바로 끝내기)",
+   "publisher": "openssh-portable(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/openssh/openssh-portable/commit/81c1099d22b81ebfd20a334ce986c4f753b0db29",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "reg",
+   "title": "openssh-portable 커밋 752250c(안전장치가 사라진 기록 기능 개편)",
+   "publisher": "openssh-portable(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/openssh/openssh-portable/commit/752250caabda3dd24635503c4cd689b32a650794",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2024-6387 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2024-6387",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2024-6387 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-6387",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

@@ -1,0 +1,313 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "php2shell",
+ "cve": [
+  "CVE-2026-109618"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-109619",
+   "note": "같은 연구에서 나온 짝. 앞 요청이 남긴 낡은 주소를 다음 요청이 씀"
+  }
+ ],
+ "name": "메모리가 모자란 순간을 노린 PHP2Shell",
+ "nickname": "PHP2Shell",
+ "summary": "PHP가 메모리 한도를 넘겨 급히 멈출 때 정리를 잘못해, 앱에 결함이 없어도 로그인 없이 서버를 빼앗길 수 있던 취약점입니다.",
+ "category": "memory",
+ "tags": [
+  "PHP",
+  "해제 후 사용",
+  "웹 서버",
+  "AI 발견"
+ ],
+ "date": {
+  "value": "2026-10-21",
+  "label": "공개",
+  "src": [
+   "wiz"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-109618",
+   "cve_published": "2026-10-21",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "4.0",
+     "score": 9.2,
+     "severity": "critical",
+     "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+     "by": "PHP",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-416",
+    "CWE-755",
+    "CWE-824",
+    "CWE-1325",
+    "CWE-1419"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-10-26",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "PHP",
+   "versions": "8.2.35, 8.3.36, 8.4.27, 8.5.12 미만",
+   "fixed": "8.2.35, 8.3.36, 8.4.27, 8.5.12",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "PHP 앱에는 \"메모리는 여기까지\"라는 한도가 있습니다. 한도를 넘으면 하던 일을 바로 그만두고 뒷정리로 건너뜁니다. 이 안전장치가 문제였습니다.",
+   "src": [
+    "wiz"
+   ]
+  },
+  {
+   "text": "Wiz는 둘 중 적어도 하나가 PHP 5.4 때부터 있었다고 밝혔습니다. 오래된 결함이지만 실제 공격으로 만들기가 너무 어려웠는데, \"최신 AI 모델이 그 벽을 크게 낮췄다\"고 적었습니다.",
+   "src": [
+    "wiz"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "한도를 넘으면 PHP는 `longjmp`로 하던 일의 한가운데에서 뒷정리 단계로 뛰어갑니다. 이때 반쯤 만들다 만 자료가 그대로 남습니다. 뒷정리 코드는 이 자료가 온전하다고 믿고 다시 쓰다가, 이미 돌려준 메모리를 건드립니다. 업로드 진행률을 세션에 기록하는 기능에서 이 일이 일어났습니다.",
+  "src": [
+   "ghsa",
+   "wiz"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "u",
+    "label": "PHP 업로드 처리",
+    "role": "component"
+   },
+   {
+    "id": "m",
+    "label": "요청용 메모리",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "웹 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "u",
+    "title": "파일 올리기 요청을 보냄",
+    "detail": "앱에 업로드 기능이 없어도 PHP가 먼저 요청을 풀어 봅니다."
+   },
+   {
+    "from": "u",
+    "to": "m",
+    "title": "일부러 메모리 한도를 넘김",
+    "detail": "한도를 넘는 순간을 공격자가 고릅니다."
+   },
+   {
+    "from": "m",
+    "to": "m",
+    "title": "반쯤 만든 자료를 다시 씀",
+    "detail": "급히 뛰어넘은 뒤라 이미 돌려준 자리를 가리키고 있습니다."
+   },
+   {
+    "from": "m",
+    "to": "s",
+    "title": "공격자의 자료를 믿고 실행함",
+    "detail": "그 자리에 미리 넣어 둔 값이 코드의 흐름을 바꿉니다."
+   }
+  ],
+  "result": "웹 서버 권한으로 코드가 실행됩니다.",
+  "src": [
+   "wiz",
+   "ghsa"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "if (setjmp(bailout) == 0) {\n    session->data = parse(input);   /* 중간에 메모리가 모자라면 */\n}                                   /* 여기로 바로 뛰어 옴 */\n/* data가 반쯤 만들어졌거나 이미 해제됐을 수 있음 */\nsession_save(session);",
+  "fixed": "session->state = BUILDING;\nif (setjmp(bailout) == 0) {\n    value_t *tmp = parse(input);\n    session->data  = tmp;           /* 다 만든 뒤에만 넣음 */\n    session->state = READY;\n}\nif (session->state != READY) {\n    session->data = NULL;           /* 만들다 만 것은 쓰지 않음 */\n    return;\n}\nsession_save(session);",
+  "why": "비상 탈출 뒤에는 \"하던 일이 어디까지 됐는지 모른다\"고 봐야 합니다. 다 만든 다음에만 공개하고, 표시가 없으면 버립니다. 이 예시는 원리를 보여 주는 것이고 PHP의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "PHP가 처리하는 웹 주소에 닿을 수 있으면 됨",
+  "settings": [
+   "Wiz는 Apache의 mod_php 기본 설정에서 확인했고, PHP-FPM도 가능할 것으로 봤습니다.",
+   "앱 코드의 결함은 필요 없습니다."
+  ],
+  "src": [
+   "wiz"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "PHP 오류 기록",
+    "what": "파일 올리기 요청(multipart) 직후의 \"Allowed memory size exhausted\" 오류와 500 응답"
+   },
+   {
+    "where": "웹 서버 기록",
+    "what": "작업 프로세스가 짧은 시간에 자꾸 죽고 다시 뜸"
+   },
+   {
+    "where": "요청 쿠키",
+    "what": "비정상으로 긴 PHPSESSID"
+   }
+  ],
+  "detect": [
+   "업로드 기능이 없는 주소로 온 multipart 요청을 찾습니다.",
+   "위의 세 가지가 같은 주소에서 함께 나오는지 봅니다."
+  ],
+  "limits": "메모리 부족 오류는 평소에도 납니다. 하나만으로 공격이라고 볼 수 없습니다.",
+  "src": [
+   "aw",
+   "wiz"
+  ]
+ },
+ "defense": {
+  "now": [
+   "PHP를 수정판으로 올리고 웹 서버를 다시 시작합니다. 이것만이 완전한 해결입니다.",
+   "배포판 패키지를 쓰면 배포판이 낸 보안 업데이트를 확인합니다."
+  ],
+  "later": [
+   "웹 서버 계정이 웹 폴더에 쓰지 못하게 합니다.",
+   "지원이 끝난 PHP 버전을 쓰는 사이트를 목록으로 만들어 옮깁니다."
+  ],
+  "src": [
+   "wiz",
+   "aw"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Arctic Wolf는 넓은 범위의 탐색과 공격 시도를 봤지만, 안정적으로 성공한 증거는 비교적 적다고 밝혔습니다.",
+   "src": [
+    "aw"
+   ]
+  },
+  {
+   "text": "CISA가 닷새 뒤인 10월 26일에 두 취약점을 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "Wiz가 Wiz Atlas, Gemini 4 Argon, GPT-5.6 Sol을 연구 내내 썼다고 밝혔습니다.",
+   "src": [
+    "wiz"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "비상 정지 버튼을 눌렀을 때 무엇이 남는지도 설계입니다. 정상 길보다 실패하는 길에 결함이 숨어 있습니다.",
+ "unverified": [
+  "제목의 \"인터넷의 70%\"는 PHP를 쓰는 웹사이트의 비율을 말한 것으로, 실제로 뚫린 비율이 아닙니다."
+ ],
+ "related": [
+  "php-cgi-bestfit",
+  "node2shell",
+  "java4shell",
+  "wp2shell"
+ ],
+ "sources": [
+  {
+   "id": "wiz",
+   "title": "PHP2Shell: AI uncovers critical RCE vulnerabilities affecting 70% of the Internet",
+   "publisher": "Wiz",
+   "kind": "research",
+   "url": "https://www.wiz.io/blog/php2shell-php-rce",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "ghsa",
+   "title": "RCE via OOM corruption",
+   "publisher": "PHP(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/php/php-src/security/advisories/GHSA-w8hw-w9fx-j79w",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "aw",
+   "title": "PHP2Shell: Critical PHP Vulnerabilities Enable Unauthenticated Remote Code Execution",
+   "publisher": "Arctic Wolf",
+   "kind": "research",
+   "url": "https://arcticwolf.com/resources/blog/php2shell-critical-php-vulnerabilities-enable-unauthenticated-remote-code-execution/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-109618 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-109618",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-109618 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-109618",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

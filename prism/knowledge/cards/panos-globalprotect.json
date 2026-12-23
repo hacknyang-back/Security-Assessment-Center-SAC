@@ -1,0 +1,293 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "panos-globalprotect",
+ "cve": [
+  "CVE-2024-3400"
+ ],
+ "related_cve": [],
+ "name": "파일 이름이 명령이 된 GlobalProtect",
+ "nickname": "PAN-OS GlobalProtect",
+ "summary": "방화벽의 VPN 기능이 접속 번호로 파일을 만들 때 모양을 확인하지 않아, 파일 이름에 숨긴 명령이 root 권한으로 실행되던 취약점입니다.",
+ "category": "network",
+ "tags": [
+  "방화벽",
+  "VPN",
+  "명령 주입",
+  "제로데이"
+ ],
+ "date": {
+  "value": "2024-04-12",
+  "label": "공개",
+  "src": [
+   "vol",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2024-3400",
+   "cve_published": "2024-04-12",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "Palo Alto Networks",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-77",
+    "CWE-20"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2024-04-12",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "PAN-OS",
+   "versions": "10.2, 11.0, 11.1의 수정판 미만",
+   "fixed": "10.2.9-h1, 11.0.4-h1, 11.1.2-h3",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Volexity가 4월 10일 고객의 방화벽에서 이상한 통신을 보고 찾아냈습니다. 되짚어 보니 3월 26일부터 시험 삼아 두드린 흔적이 있었습니다.",
+   "src": [
+    "vol"
+   ]
+  },
+  {
+   "text": "Volexity는 이 공격자를 UTA0218이라 부르고 국가가 뒤에 있을 가능성이 높다고 봤습니다.",
+   "src": [
+    "vol"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "결함 두 개가 이어졌습니다. VPN 서비스는 손님이 보낸 접속 번호를 확인하지 않고 그 이름으로 빈 파일을 만들었습니다. 그리고 정해진 시간마다 도는 관리 작업이 그 폴더의 파일 이름을 명령 줄에 그대로 끼워 넣었습니다.",
+  "src": [
+   "pan",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "g",
+    "label": "GlobalProtect",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "정해진 시간에 도는 작업",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "방화벽",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "g",
+    "title": "접속 번호 자리에 이상한 이름을 보냄",
+    "detail": "로그인 전에도 접속 번호는 받아 줍니다."
+   },
+   {
+    "from": "g",
+    "to": "c",
+    "title": "그 이름으로 빈 파일이 생김",
+    "detail": "파일 내용은 비어 있고 이름이 곧 무기입니다."
+   },
+   {
+    "from": "c",
+    "to": "f",
+    "title": "파일 이름을 명령에 끼워 실행함",
+    "detail": "몇 분 뒤 관리 작업이 돌면서 이름 속의 명령이 root로 실행됩니다."
+   },
+   {
+    "from": "f",
+    "to": "a",
+    "title": "설정과 계정을 빼내고 안쪽으로 이동함",
+    "detail": "방화벽 설정, 도메인 컨트롤러의 계정 자료, 브라우저 자료를 가져갔습니다."
+   }
+  ],
+  "result": "방화벽의 root와 회사 내부망으로 가는 길을 얻습니다.",
+  "src": [
+   "pan",
+   "vol"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "python",
+  "vulnerable": "# 접속 번호를 확인하지 않고 파일 이름으로 씀\nopen(f\"/var/sessions/{session_id}\", \"w\").close()\n\n# 나중에 도는 작업: 파일 이름을 명령 줄에 끼움\nfor name in os.listdir(\"/var/sessions\"):\n    os.system(f\"upload --file /var/sessions/{name}\")",
+  "fixed": "# 1) 정해진 모양의 번호만 받음\nif not re.fullmatch(r\"[0-9a-f]{32}\", session_id):\n    raise BadRequest()\nopen(f\"/var/sessions/{session_id}\", \"w\").close()\n\n# 2) 셸을 거치지 않고, 이름은 \"값\"으로만 넘김\nfor name in os.listdir(\"/var/sessions\"):\n    subprocess.run([\"upload\", \"--file\", f\"/var/sessions/{name}\"])",
+  "why": "둘 중 하나만 고쳐도 이 공격은 막힙니다. 둘 다 고치면 다음 실수에도 버팁니다. 이 예시는 원리를 보여 주는 것이고 PAN-OS의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "GlobalProtect 주소에 닿을 수 있으면 됨",
+  "settings": [
+   "GlobalProtect 게이트웨이나 포털을 켠 방화벽이 대상입니다.",
+   "Cloud NGFW, Panorama, Prisma Access는 영향이 없습니다."
+  ],
+  "src": [
+   "pan",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "방화벽에서 나간 연결",
+    "what": "방화벽이 직접 `wget`으로 파일을 받거나 `worldtimeapi.org`에 접속"
+   },
+   {
+    "where": "내부망 기록",
+    "what": "방화벽 주소에서 시작된 파일 공유와 원격 데스크톱 접속"
+   },
+   {
+    "where": "방화벽 안의 파일",
+    "what": "`/etc/cron.d`와 VPN 화면의 css 폴더에 생긴 낯선 파일"
+   }
+  ],
+  "detect": [
+   "방화벽 자신이 출발지인 연결을 따로 모아 봅니다.",
+   "의심되면 초기화하지 말고 지원 파일을 먼저 만들어 증거를 남깁니다."
+  ],
+  "limits": "방화벽 안에서는 일반 백신이나 감시 프로그램을 돌릴 수 없습니다. 밖에서 본 기록이 중요합니다.",
+  "src": [
+   "vol"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다. 위협 차단 서명(95187 등)도 켭니다.",
+   "처음에는 사용 통계 전송을 끄는 방법이 안내됐지만, 제조사가 그것만 믿지 말라고 바꿨습니다.",
+   "뚫린 적이 있으면 방화벽에 저장된 계정과 열쇠를 모두 바꿉니다."
+  ],
+  "later": [
+   "방화벽이 인터넷으로 먼저 연결할 곳을 업데이트 서버로 한정합니다."
+  ],
+  "src": [
+   "pan",
+   "vol"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Volexity는 고객 두 곳의 침해를 직접 확인했습니다. 전체 규모는 추정하지 않았습니다.",
+   "src": [
+    "vol"
+   ]
+  },
+  {
+   "text": "CISA가 공개 당일 실제 공격 목록에 넣었고 랜섬웨어에도 쓰였다고 표시했습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "이름도 자료입니다. 파일 이름, 접속 번호, 호스트 이름처럼 \"설마\" 하는 곳에 명령이 숨습니다.",
+ "unverified": [
+  "어떤 설정의 조합에서 되는지 처음 안내와 나중 안내가 달라졌습니다. 공식 공지의 최신 내용을 확인하세요."
+ ],
+ "related": [
+  "panos-portal",
+  "fortios-sslvpn",
+  "ivanti-epmm"
+ ],
+ "sources": [
+  {
+   "id": "vol",
+   "title": "Zero-Day Exploitation of Unauthenticated Remote Code Execution Vulnerability in GlobalProtect (CVE-2024-3400)",
+   "publisher": "Volexity",
+   "kind": "research",
+   "url": "https://www.volexity.com/blog/2024/04/12/zero-day-exploitation-of-unauthenticated-remote-code-execution-vulnerability-in-globalprotect-cve-2024-3400/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "pan",
+   "title": "More on the PAN-OS CVE-2024-3400",
+   "publisher": "Palo Alto Networks",
+   "kind": "vendor",
+   "url": "https://www.paloaltonetworks.com/blog/2024/04/more-on-the-pan-os-cve/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2024-3400 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2024-3400",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2024-3400 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-3400",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

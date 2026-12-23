@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, auth, collect_host, config, db, deploy, findings as F, importer, judge as J, service as svc, tools, views
+from . import __version__, auth, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, service as svc, tools, views
 
 STATIC = Path(__file__).parent / "static"
 
@@ -42,7 +42,7 @@ async def headers(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
     if request.url.path.startswith("/api/"):
-        resp.headers["Cache-Control"] = "no-store"
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 
@@ -173,6 +173,32 @@ def add_user(body: NewUser, s=Db, user=Depends(auth.admin)):
     svc.audit(s, None, user, "user.create", name=body.username)
     s.commit()
     return {"ok": True}
+
+
+# ---------------- 취약점 지식센터(프로그램에 든 자료. 프로젝트와 상관없이 로그인한 사용자가 본다)
+@app.get("/api/knowledge")
+def knowledge(request: Request, user=User):
+    raw, packed, tag = learn.listing()
+    head = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}  # 같은 자료면 다시 보내지 않는다
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=head)
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        return Response(packed, media_type="application/json", headers={**head, "Content-Encoding": "gzip"})
+    return Response(raw, media_type="application/json", headers=head)
+
+
+@app.get("/api/knowledge/cards/{cid}")
+def knowledge_card(cid: str, user=User):
+    if not (c := learn.card(cid)):
+        raise HTTPException(404, "없는 카드입니다")
+    return c
+
+
+@app.get("/api/knowledge/kev/{cve}")
+def knowledge_kev(cve: str, user=User):
+    if not (c := learn.kev(cve)):
+        raise HTTPException(404, "없는 카드입니다")
+    return c
 
 
 # ---------------- 프로젝트
@@ -379,7 +405,10 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     scope = {"rev": "임시", "commit": inp.get("commit"), "image": (inp.get("image") or {}).get("ids"), "instances": []}
     prov = J.judge(scope, [o for o in svc.judge_input(s, p) if o["id"].startswith(f"scan:{run.uuid[:8]}") or o["kind"] in ("rotation", "exposure", "dismiss", "dismiss_review")],
                    svc.now()) if p.kind == "real" else None
-    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": F.tasks(data), "unchecked": F.unchecked(rep),
+    tasks, cards = F.tasks(data), {f["key"]: learn.for_finding(f) for f in data}
+    for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
+        t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
+    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": tasks, "unchecked": F.unchecked(rep),
             "counts": F.counts(rep), "findings": rows, "support": F.SUPPORT, "provisional": prov,
             "dismissed": sum(r["status"] == "false_positive" for r in rows)}
 
@@ -400,14 +429,29 @@ def compare(pid: str, a: str, b: str, s=Db, user=User):
 
 # ---------------- 발견
 @app.get("/api/projects/{pid}/findings")
-def list_findings(pid: str, s=Db, user=User, status: str = "", area: str = "", q: str = "", page: int = 1, size: int = 50):
+def list_findings(pid: str, s=Db, user=User, status: str = "", area: str = "", q: str = "", exploited: bool = False, page: int = 1, size: int = 50):
     p = proj(s, user, pid)
     rows = [svc.finding_view(f) for f in s.scalars(select(db.Finding).where(db.Finding.project_id == p.id).order_by(db.Finding.id))]
     rows = [r for r in rows if (not status or r["status"] == status) and (not area or r["area"] == area)
-            and (not q or q.lower() in f"{r['rule']} {r.get('file')} {r.get('title')} {r.get('package')}".lower())]
+            and (not exploited or (r["learn"] or {}).get("exploited")) and (not q or q.lower() in f"{r['rule']} {r.get('file')} {r.get('title')} {r.get('package')}".lower())]
     rows.sort(key=lambda r: (r["class"], -F.SEV.get(r["severity"], 0), r["rule"] or ""))
     size = max(1, min(size, 200))
     return {"total": len(rows), "page": page, "rows": rows[(page - 1) * size: page * size]}
+
+
+@app.get("/api/projects/{pid}/knowledge")
+def project_cves(pid: str, s=Db, user=User):
+    """이 프로젝트의 점검에서 나온 CVE 가운데 지식센터에 카드가 있는 것. open은 아직 닫지 않은 발견의 수."""
+    p, out = proj(s, user, pid), {}
+    for f in s.scalars(select(db.Finding).where(db.Finding.project_id == p.id, db.Finding.category == "vuln")):
+        v = svc.finding_view(f)
+        if v["learn"]:
+            row = out.setdefault(v["rule"], {**v["learn"], "total": 0, "open": 0, "packages": []})
+            row["total"] += 1
+            row["open"] += v["status"] not in F.CLOSED
+            if v["package"] and v["package"] not in row["packages"]:
+                row["packages"].append(v["package"])
+    return {"rows": sorted(out.values(), key=lambda r: (not r["open"], r["kind"] != "core", r["cve"]))}
 
 
 @app.get("/api/projects/{pid}/secrets")

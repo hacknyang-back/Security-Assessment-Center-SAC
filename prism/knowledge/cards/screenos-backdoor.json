@@ -1,0 +1,281 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "screenos-backdoor",
+ "cve": [
+  "CVE-2015-7755"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2015-7756",
+   "note": "함께 발견된 VPN 암호 해독 뒷문"
+  }
+ ],
+ "name": "방화벽 코드에 숨어 있던 비밀번호",
+ "nickname": "ScreenOS 뒷문",
+ "summary": "방화벽 회사의 소스 코드에 누군가 몰래 만능 비밀번호를 넣어 둔 것이 몇 년 뒤 자체 점검에서 드러난 사건입니다.",
+ "category": "supply",
+ "tags": [
+  "방화벽",
+  "뒷문",
+  "소스 변조",
+  "SSH"
+ ],
+ "date": {
+  "value": "2015-12-17",
+  "label": "Juniper의 공지",
+  "src": [
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2015-7755",
+   "cve_published": "2015-12-19",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 10.0,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-287"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2025-10-02",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Juniper ScreenOS 6.3",
+   "versions": "6.3.0r17부터 6.3.0r20까지(만능 비밀번호)",
+   "fixed": "6.3.0r21과 각 버전의 b판",
+   "src": [
+    "r7",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Juniper는 자체 코드 점검에서 \"허가받지 않은 코드\"를 찾았다고 밝혔습니다. 만든 회사도 모르는 코드가 정식 제품에 들어 있었습니다.",
+   "src": [
+    "r7"
+   ]
+  },
+  {
+   "text": "Fox-IT의 직원은 수정판과 비교해 여섯 시간 만에 비밀번호를 찾아냈습니다. 비밀번호는 디버그용 문장처럼 보이게 꾸며져 있었습니다.",
+   "src": [
+    "r7"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "누군가 로그인 확인 함수에 \"이 글자와 같으면 무조건 통과\"라는 비교를 하나 더 넣었습니다. 글자는 프로그램에 흔한 출력 틀처럼 생겨서 코드를 읽는 사람도 지나치기 쉬웠습니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "뒷문을 아는 사람",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "제품 소스 코드",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "회사의 방화벽",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "c",
+    "title": "소스에 비교 한 줄을 넣음",
+    "detail": "어떻게 들어갔는지는 밝혀지지 않았습니다."
+   },
+   {
+    "from": "c",
+    "to": "f",
+    "title": "정식 업데이트로 나감",
+    "detail": "회사의 정상 절차로 배포됩니다."
+   },
+   {
+    "from": "a",
+    "to": "f",
+    "title": "아무 이름과 만능 비밀번호로 로그인함",
+    "detail": "SSH나 Telnet으로 관리자 화면이 열립니다."
+   },
+   {
+    "from": "a",
+    "to": "f",
+    "title": "기록을 지움",
+    "detail": "관리자이므로 장비 안의 기록을 고칠 수 있습니다."
+   }
+  ],
+  "result": "방화벽 관리자가 되어 회사로 드나드는 모든 통신을 다룹니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "int check_login(const char *user, const char *pw)\n{\n    /* 디버그 출력 틀처럼 보이지만 비밀번호와 비교하고 있음 */\n    if (strcmp(pw, \"(출력 틀처럼 꾸민 글자)\") == 0)\n        return LOGIN_OK;\n    return verify_hash(user, pw);\n}",
+  "fixed": "int check_login(const char *user, const char *pw)\n{\n    return verify_hash(user, pw);   /* 확인하는 길은 하나뿐 */\n}",
+  "why": "로그인 확인 코드에는 고정된 글자와 비교하는 줄이 있으면 안 됩니다. 자동 검사로 찾을 수 있는 모양입니다. 이 예시는 원리를 보여 주는 것이고 실제 코드와 비밀번호는 싣지 않았습니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "만능 비밀번호만 알면 됨. 이름은 아무거나",
+  "interaction": "필요 없음",
+  "reach": "SSH나 Telnet 관리 포트에 닿을 수 있으면 됨",
+  "settings": [
+   "관리 포트가 인터넷에 열려 있으면 바로 위험합니다."
+  ],
+  "src": [
+   "r7"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "방화벽 기록",
+    "what": "\"Admin user system has logged on via SSH\"처럼 `system`이라는 이름의 관리자 로그인"
+   },
+   {
+    "where": "외부 로그 서버",
+    "what": "장비 안에는 없는데 밖에는 남아 있는 로그인 기록"
+   }
+  ],
+  "detect": [
+   "Fox-IT가 공개한 Snort 규칙으로 통신을 살핍니다."
+  ],
+  "limits": "공격자가 장비 안의 기록을 지울 수 있습니다. 밖으로 보낸 기록이 있어야 믿을 수 있습니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올리거나 지원되는 제품으로 바꿉니다.",
+   "관리 포트는 정해진 관리 컴퓨터에서만 닿게 합니다."
+  ],
+  "later": [
+   "장비 기록을 실시간으로 밖에 모읍니다.",
+   "제품을 만드는 회사는 모든 코드 변경에 두 사람의 확인을 받습니다."
+  ],
+  "src": [
+   "r7"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Rapid7은 SSH가 인터넷에 열린 이 회사 방화벽을 약 26,000대로 셌습니다. 실제 침해 수는 알려지지 않았습니다.",
+   "src": [
+    "r7"
+   ]
+  },
+  {
+   "text": "CISA가 10년 뒤인 2025년 10월 2일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "보안 장비를 믿는다는 것은 그것을 만드는 과정까지 믿는 일입니다. 믿음에는 확인이 필요합니다.",
+ "unverified": [
+  "누가 언제 어떻게 넣었는지는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "xz-backdoor",
+  "sunburst",
+  "libssh-auth"
+ ],
+ "sources": [
+  {
+   "id": "r7",
+   "title": "CVE-2015-7755: Juniper ScreenOS Authentication Backdoor",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/2015/12/20/cve-2015-7755-juniper-screenos-authentication-backdoor/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2015-7755 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2015-7755",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2015-7755 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2015-7755",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

@@ -1,0 +1,279 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "drupalgeddon",
+ "cve": [
+  "CVE-2014-3704"
+ ],
+ "related_cve": [],
+ "name": "일곱 시간이 갈랐던 드루팔 사태",
+ "nickname": "Drupalgeddon",
+ "summary": "SQL 삽입을 막으려고 만든 바로 그 기능에 결함이 있어, 수정판이 나온 지 몇 시간 만에 드루팔 사이트들이 자동으로 뚫린 사건입니다.",
+ "category": "web",
+ "tags": [
+  "드루팔",
+  "SQL 삽입",
+  "배열",
+  "자동 공격"
+ ],
+ "date": {
+  "value": "2014-10-15",
+  "label": "수정판 공개",
+  "src": [
+   "sa"
+  ]
+ },
+ "severity": {
+  "score": 7.5,
+  "version": "2.0",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2014-3704",
+   "cve_published": "2014-10-16",
+   "cvss": [
+    {
+     "version": "2.0",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-89"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "드루팔 7",
+   "versions": "7.0부터 7.31까지",
+   "fixed": "7.32",
+   "src": [
+    "sa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "드루팔 보안팀은 2주 뒤 이례적인 공지를 냈습니다. \"10월 15일 밤 11시(세계 표준시)까지 고치지 않았다면 이미 뚫렸다고 생각하고 움직이라\"는 내용이었습니다.",
+   "src": [
+    "psa"
+   ]
+  },
+  {
+   "text": "공격자가 들어온 뒤 다른 공격자를 막으려고 대신 고쳐 놓은 경우도 있었습니다. 내가 고친 적이 없는데 고쳐져 있다면 오히려 의심할 일이었습니다.",
+   "src": [
+    "psa"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "드루팔은 값과 명령을 나눠 보내 SQL 삽입을 막습니다. 값이 여러 개면 자리 이름에 번호를 붙여 늘리는데, 이 번호를 손님이 보낸 목록의 \"이름표\"에서 가져왔습니다. 이름표에 SQL을 적으면 값이 아니라 명령의 일부가 됐습니다.",
+  "src": [
+   "patch",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "w",
+    "label": "드루팔 로그인 화면",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "데이터베이스",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "웹 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "w",
+    "title": "아이디 칸을 목록으로 보냄",
+    "detail": "한 개를 넣을 자리에 이름표가 붙은 여러 개를 넣습니다. 이름표에 명령을 숨깁니다."
+   },
+   {
+    "from": "w",
+    "to": "d",
+    "title": "이름표가 명령 속에 그대로 들어감",
+    "detail": "값은 안전하게 나눴지만 이름표는 살피지 않았습니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "관리자 계정이 새로 생김",
+    "detail": "한 번에 여러 명령을 실행할 수 있어 자료를 고치는 것도 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "관리자 기능으로 코드를 실행함",
+    "detail": "드루팔 7에는 글에 PHP를 넣는 기능이 있었습니다."
+   }
+  ],
+  "result": "로그인하지 않은 사람이 사이트와 서버를 차지하고 뒷문을 남깁니다.",
+  "src": [
+   "sa",
+   "patch"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "php",
+  "vulnerable": "foreach (array_filter($args, 'is_array') as $key => $data) {\n  $new_keys = array();\n  foreach ($data as $i => $value) {        // $i = 손님이 정한 이름표\n    $new_keys[$key . '_' . $i] = $value;   // 명령 속 자리 이름이 됨\n  }\n  ...\n}",
+  "fixed": "foreach (array_filter($args, 'is_array') as $key => $data) {\n  $new_keys = array();\n  foreach (array_values($data) as $i => $value) {  // $i = 0, 1, 2 ...\n    $new_keys[$key . '_' . $i] = $value;\n  }\n  ...\n}",
+  "why": "`array_values()` 하나로 손님의 이름표를 버리고 번호를 새로 매깁니다. 값만 검사하고 이름(키)은 잊기 쉽습니다. 손님이 보낸 것은 이름까지 모두 손님의 말입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "드루팔 7의 기본 기능에 있어 확장 기능과 상관이 없습니다."
+  ],
+  "src": [
+   "sa",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "드루팔 사용자 목록",
+    "what": "만든 적 없는 관리자 계정"
+   },
+   {
+    "where": "데이터베이스의 메뉴 표",
+    "what": "모르는 주소에 파일을 실행하는 기능이 연결됨"
+   },
+   {
+    "where": "웹 접속 기록",
+    "what": "로그인 화면에 `name[`처럼 대괄호가 들어간 전송"
+   }
+  ],
+  "detect": [
+   "2014년 10월 15일 이전의 백업과 지금의 파일, 데이터베이스를 비교합니다."
+  ],
+  "limits": "드루팔 보안팀은 \"공격의 흔적이 남지 않을 수 있다\"고 했습니다. 보낸 내용(POST)은 보통 기록되지 않습니다. 이 칸의 구체적인 예는 결함의 구조에서 끌어낸 것입니다.",
+  "src": [
+   "psa"
+  ]
+ },
+ "defense": {
+  "now": [
+   "드루팔 7은 지원이 끝났으므로 지원되는 버전으로 옮깁니다.",
+   "뚫린 사이트는 고치는 것만으로 부족합니다. 그날 이전의 백업으로 되돌리고 나서 수정판을 넣습니다."
+  ],
+  "later": [
+   "심각한 수정판은 몇 시간 안에 넣을 수 있게 연습해 둡니다.",
+   "웹 서버가 자기 프로그램 파일을 고칠 수 없게 합니다."
+  ],
+  "src": [
+   "psa",
+   "sa"
+  ]
+ },
+ "impact": [
+  {
+   "text": "드루팔 보안팀은 공개 후 몇 시간 안에 자동 공격이 시작됐다고 밝혔습니다. 피해 사이트의 숫자는 밝히지 않았습니다.",
+   "src": [
+    "psa"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "안전하게 만들어 주는 도구도 코드입니다. 그리고 수정판이 나오는 순간부터 공격자의 시계도 함께 돕니다.",
+ "unverified": [
+  "피해 규모는 공식 숫자가 없습니다."
+ ],
+ "related": [
+  "wp2shell",
+  "moveit",
+  "metabase"
+ ],
+ "sources": [
+  {
+   "id": "sa",
+   "title": "SA-CORE-2014-005 - Drupal core - SQL injection",
+   "publisher": "Drupal 보안팀",
+   "kind": "vendor",
+   "url": "https://www.drupal.org/SA-CORE-2014-005",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "psa",
+   "title": "Drupal Core - Highly Critical - Public Service announcement - PSA-2014-003",
+   "publisher": "Drupal 보안팀",
+   "kind": "vendor",
+   "url": "https://www.drupal.org/psa-2014-003",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "드루팔 7.31과 7.32의 차이(database.inc)",
+   "publisher": "Drupal(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/drupal/drupal/compare/7.31...7.32",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2014-3704 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2014-3704",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2014-3704 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2014-3704",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

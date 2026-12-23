@@ -1,0 +1,260 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "sql-slammer",
+ "cve": [
+  "CVE-2002-0649"
+ ],
+ "related_cve": [],
+ "name": "10분 만에 세계를 멈춘 SQL 슬래머",
+ "nickname": "SQL Slammer",
+ "summary": "패킷 하나에 들어가는 아주 작은 벌레가 데이터베이스 서버의 결함을 타고 10분 만에 취약한 컴퓨터의 90%를 감염시켜, 은행 현금지급기와 긴급 전화까지 멈추게 한 사건입니다.",
+ "category": "memory",
+ "tags": [
+  "웜",
+  "SQL Server",
+  "UDP",
+  "메모리 넘침",
+  "인터넷 마비"
+ ],
+ "date": {
+  "value": "2003-01-25",
+  "label": "웜이 퍼진 날(수정판은 2002년 7월)",
+  "src": [
+   "caida",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 7.5,
+  "version": "2.0",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2002-0649",
+   "cve_published": "2002-07-26",
+   "cvss": [
+    {
+     "version": "2.0",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-119"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Microsoft SQL Server 2000, MSDE 2000",
+   "versions": "2002년 7월 수정 전",
+   "fixed": "2002년 7월 보안 업데이트",
+   "src": [
+    "cve",
+    "caida"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "벌레의 크기는 404바이트, 이 문단보다 조금 긴 정도였습니다. 답장을 기다리지 않는 통신 방식(UDP)을 써서 회선이 허락하는 만큼 빠르게 자신을 뿌렸습니다.",
+   "src": [
+    "caida"
+   ]
+  },
+  {
+   "text": "처음 3분 동안 감염된 컴퓨터 수가 8.5초마다 두 배가 됐습니다. 우리나라에서는 \"1.25 인터넷 대란\"이라고 부르는 사건입니다.",
+   "src": [
+    "caida"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "SQL Server에는 \"어느 문으로 들어오세요\"라고 안내해 주는 작은 창구(1434번 포트)가 있습니다. 이 창구가 받은 글자를 크기도 재지 않고 정해진 칸에 옮겨 적었습니다. 칸을 넘친 글자가 프로그램이 다음에 할 일을 적어 둔 자리까지 덮어썼습니다.",
+  "src": [
+   "cve",
+   "caida"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "w",
+    "label": "감염된 서버",
+    "role": "attacker"
+   },
+   {
+    "id": "r",
+    "label": "안내 창구(UDP 1434)",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "새로운 서버",
+    "role": "victim"
+   },
+   {
+    "id": "n",
+    "label": "인터넷 회선",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "w",
+    "to": "r",
+    "title": "패킷 하나를 아무 주소로나 보냄",
+    "detail": "연결을 맺지 않으므로 상대가 있는지 확인도 하지 않습니다."
+   },
+   {
+    "from": "r",
+    "to": "s",
+    "title": "칸이 넘쳐 패킷 속 코드가 실행됨",
+    "detail": "파일을 만들지 않고 메모리에서만 돕니다."
+   },
+   {
+    "from": "s",
+    "to": "n",
+    "title": "새 서버도 곧바로 뿌리기 시작함",
+    "detail": "가진 회선을 전부 써서 보냅니다. 세계 전체로 초당 5,500만 번 넘게 두드렸습니다."
+   },
+   {
+    "from": "n",
+    "to": "n",
+    "title": "회선이 꽉 차 다른 통신이 멈춤",
+    "detail": "감염되지 않은 곳도 인터넷이 느려지거나 끊깁니다."
+   }
+  ],
+  "result": "자료를 훔치지 않았는데도 퍼지는 힘만으로 세계의 통신이 흔들렸습니다.",
+  "src": [
+   "caida"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "void on_packet(const char *data)\n{\n    char key[64] = \"SOFTWARE\\\\...\\\\\";\n    strcat(key, data + 1);         /* 길이를 재지 않고 이어 붙임 */\n    open_registry(key);\n}",
+  "fixed": "void on_packet(const char *data, size_t len)\n{\n    char key[64];\n    if (len < 2 || len > 17)       /* 이름의 최대 길이를 먼저 확인 */\n        return;\n    snprintf(key, sizeof key, \"SOFTWARE\\\\...\\\\%.*s\",\n             (int)(len - 1), data + 1);\n    open_registry(key);\n}",
+  "why": "받은 길이를 먼저 재고, 칸의 크기를 아는 함수로 씁니다. 20년이 지난 지금도 가장 흔한 실수입니다. 이 예시는 원리를 보여 주는 것이고 실제 SQL Server의 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "UDP 1434번 포트에 닿을 수 있으면 됨",
+  "settings": [
+   "MSDE는 다른 프로그램에 딸려 설치되므로, 자기 컴퓨터에 있는 줄 모르는 사람도 많았습니다."
+  ],
+  "src": [
+   "cve",
+   "caida"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "방화벽 기록",
+    "what": "같은 컴퓨터가 수많은 주소의 UDP 1434번으로 보낸 404바이트 패킷"
+   },
+   {
+    "where": "네트워크 사용량",
+    "what": "한 서버가 갑자기 회선을 모두 씀"
+   }
+  ],
+  "detect": [
+   "안쪽에서 바깥으로 나가는 UDP 1434 연결을 찾습니다. 지금도 오래된 장비에서 보일 수 있습니다."
+  ],
+  "limits": "메모리에만 있어 껐다 켜면 사라지지만, 고치지 않으면 바로 다시 감염됩니다.",
+  "src": [
+   "caida"
+  ]
+ },
+ "defense": {
+  "now": [
+   "데이터베이스의 안내 포트(UDP 1434)를 인터넷에서 막습니다.",
+   "지원이 끝난 SQL Server를 찾아 옮깁니다."
+  ],
+  "later": [
+   "서버가 바깥으로 마음대로 연결하지 못하게 합니다. 벌레는 나가는 길이 막히면 퍼지지 못합니다.",
+   "수정판이 나온 뒤 언제까지 넣을지 기한을 정합니다. 이 사건은 수정판이 나오고 여섯 달 뒤에 일어났습니다."
+  ],
+  "src": [
+   "caida"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CAIDA는 최소 75,000대가 감염됐고 취약한 컴퓨터의 90% 이상이 10분 안에 감염됐다고 밝혔습니다.",
+   "src": [
+    "caida"
+   ]
+  },
+  {
+   "text": "미국 벨뷰시의 긴급 전화(911) 입력 장비와 뱅크 오브 아메리카의 현금지급기 일부가 멈췄습니다.",
+   "src": [
+    "caida"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "여섯 달 전에 나온 수정판을 넣지 않은 대가를 10분 만에 치렀습니다. 자동으로 퍼지는 공격 앞에서는 사람이 대응할 시간이 없습니다.",
+ "unverified": [
+  "우리나라의 피해 규모는 읽은 원문에 없어 적지 않았습니다."
+ ],
+ "related": [
+  "conficker",
+  "eternalblue",
+  "bluekeep"
+ ],
+ "sources": [
+  {
+   "id": "caida",
+   "title": "Inside the Slammer Worm",
+   "publisher": "CAIDA(IEEE Security & Privacy)",
+   "kind": "research",
+   "url": "https://www.caida.org/catalog/papers/2003_sapphire2/sapphire/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2002-0649 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2002-0649",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2002-0649 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2002-0649",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

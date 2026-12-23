@@ -1,0 +1,300 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "armory-castle",
+ "cve": [
+  "CVE-2026-123890"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-102764",
+   "note": "같은 침입에서 먼저 쓰인 BeyondTrust 제로데이"
+  }
+ ],
+ "name": "시계를 읽어 가상화 관리자가 된 ARMORY CASTLE",
+ "nickname": "vCenter 시간 예측",
+ "summary": "회사의 가상 서버 전체를 관리하는 vCenter가 비밀번호 확인 과정의 비밀값을 시계로 만들어, 비밀번호 없이 최고 관리자가 될 수 있던 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "VMware",
+  "vCenter",
+  "난수",
+  "SRP",
+  "국가 배후 의심"
+ ],
+ "date": {
+  "value": "2026-11-19",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "goog",
+   "vmw"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "Broadcom(VMware)"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-123890",
+   "cve_published": "2026-11-19",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Broadcom(VMware)",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-288"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-11-20",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "VMware vCenter",
+   "versions": "5.x, 7.0, 8.0, 9.0.x, 9.1.x",
+   "fixed": "9.1.1.0200, 9.0.2.0200, 8.0 U3m 등",
+   "src": [
+    "vmw",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "vCenter는 회사의 가상 서버 수백 대를 켜고 끄고 복사하는 관리 프로그램입니다. 여기를 빼앗기면 그 위의 모든 서버를 빼앗긴 것과 같습니다.",
+   "src": [
+    "goog"
+   ]
+  },
+  {
+   "text": "Google 위협 정보팀은 중국과 연결된 것으로 의심되는 그룹이 9월 초부터 이 취약점을 썼다고 밝혔습니다. 도구 이름이 BONESAW이고, 수정판은 두 달 넘게 지나서 나왔습니다.",
+   "src": [
+    "goog"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "vCenter의 계정 저장소(vmdir)는 비밀번호를 직접 보내지 않고 서로 계산한 값으로 확인하는 방식(SRP)을 씁니다. 이 방식은 서버가 그때그때 만드는 비밀 숫자가 예측되지 않아야 안전합니다. vCenter는 이 값을 시각이 들어 있는 고유번호(UUIDv1)에서 만들었습니다. 시각을 짐작하면 비밀 숫자도 좁혀집니다.",
+  "src": [
+   "goog"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격 그룹",
+    "role": "attacker"
+   },
+   {
+    "id": "v",
+    "label": "vCenter 계정 저장소",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "vCenter 관리 기능",
+    "role": "victim"
+   },
+   {
+    "id": "m",
+    "label": "가상 서버들",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "v",
+    "title": "로그인 절차를 시작함",
+    "detail": "관리망에서 2012번 포트에 닿으면 됩니다. 비밀번호는 모릅니다."
+   },
+   {
+    "from": "v",
+    "to": "a",
+    "title": "시각에서 나온 값을 보냄",
+    "detail": "응답 안의 고유번호가 언제 만들어졌는지 알려 줍니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "비밀 숫자를 되짚음",
+    "detail": "좁혀진 시각 범위에서 맞는 값을 찾아 접속 열쇠를 계산합니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "최고 관리자로 들어감",
+    "detail": "`administrator@vsphere.local` 권한을 얻고 SSH를 켜고 새 관리자를 만듭니다."
+   },
+   {
+    "from": "c",
+    "to": "m",
+    "title": "웹셸과 뒷문을 심고 가상 서버로 감",
+    "detail": "관리 기능으로 어떤 서버든 손댈 수 있습니다."
+   }
+  ],
+  "result": "회사 전산실 전체를 한 화면에서 다루는 권한을 빼앗깁니다.",
+  "src": [
+   "goog"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "python",
+  "vulnerable": "# 시각이 들어 있는 고유번호를 비밀로 사용\nsecret = int.from_bytes(uuid.uuid1().bytes, \"big\")\nserver_public = (k * verifier + pow(g, secret, N)) % N",
+  "fixed": "# 운영체제의 보안용 난수 256비트\nsecret = secrets.randbits(256)\nserver_public = (k * verifier + pow(g, secret, N)) % N",
+  "why": "UUID는 \"겹치지 않는 번호\"이지 \"맞힐 수 없는 번호\"가 아닙니다. 특히 1번 방식은 시각과 장비 번호로 만듭니다. 비밀에는 보안용 난수만 씁니다. 이 예시는 원리를 보여 주는 것이고 VMware의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "vCenter의 계정 저장소 포트(2012번)에 닿을 수 있으면 됨",
+  "settings": [
+   "기본 설정에서 됩니다. 임시로 막는 설정은 없다고 안내됐습니다."
+  ],
+  "src": [
+   "vmw",
+   "goog"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "vCenter 장비 관리 기록",
+    "what": "API로 SSH를 켠 요청(`PUT /rest/appliance/access/ssh`)"
+   },
+   {
+    "where": "관리자 계정 목록",
+    "what": "`sps-`로 시작하는 낯선 `@vsphere.local` 관리자"
+   },
+   {
+    "where": "vCenter 웹 폴더",
+    "what": "`ActiveSer.jsp`, `u.jsp` 같은 처음 보는 파일"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "공격 도구(BEARBONES)가 쓴 53번과 33992번 포트의 낯선 연결"
+   }
+  ],
+  "detect": [
+   "vCenter 기록을 외부 서버로 실시간 전송하고 위의 흔적을 찾습니다.",
+   "vCenter가 인터넷으로 먼저 접속하면 바로 알립니다."
+  ],
+  "limits": "정상 관리 기능을 쓰므로 가상 서버 안의 백신에는 보이지 않습니다.",
+  "src": [
+   "goog"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다. 올리기 전에 뚫렸을 수 있으므로 위의 흔적을 함께 확인합니다.",
+   "vCenter를 관리 전용 망에 두고 정해진 관리 컴퓨터에서만 닿게 합니다."
+  ],
+  "later": [
+   "관리망은 들어오는 것과 나가는 것을 모두 \"기본 차단\"으로 둡니다.",
+   "가상화 관리자 계정을 회사 계정과 나눕니다."
+  ],
+  "src": [
+   "goog",
+   "vmw"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Google은 공격 그룹이 BeyondTrust의 원격 접속 제품을 먼저 뚫고 들어와 vCenter로 옮겨 갔다고 설명했습니다.",
+   "src": [
+    "goog"
+   ]
+  },
+  {
+   "text": "CISA가 공개 다음 날인 11월 20일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "겹치지 않는 것과 맞힐 수 없는 것은 다릅니다. 번호표를 비밀번호로 쓰면 안 됩니다.",
+ "unverified": [
+  "피해 조직 수는 원문에서 확인하지 못했습니다.",
+  "AI에 관한 말은 없습니다."
+ ],
+ "related": [
+  "hfs-random",
+  "zerologon",
+  "freebsd-rpcsec",
+  "debian-openssl"
+ ],
+ "sources": [
+  {
+   "id": "goog",
+   "title": "ARMORY CASTLE Exploits vSphere",
+   "publisher": "Google Threat Intelligence",
+   "kind": "vendor",
+   "url": "https://cloud.google.com/blog/topics/threat-intelligence/armory-castle-exploits-vsphere",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "vmw",
+   "title": "VMSA-2026-0009: VMware vCenter, Tools, and SDDC Manager updates",
+   "publisher": "Broadcom",
+   "kind": "vendor",
+   "url": "https://support.broadcom.com/web/ecx/support-content-notification/-/external/content/SecurityAdvisories/0/39495",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-123890 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-123890",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-123890 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-123890",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

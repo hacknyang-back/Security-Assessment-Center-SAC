@@ -1,0 +1,308 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "cisco-sdwan",
+ "cve": [
+  "CVE-2026-20127"
+ ],
+ "related_cve": [],
+ "name": "\"나는 동료 장비입니다\"를 믿은 Cisco SD-WAN",
+ "nickname": "Cisco SD-WAN",
+ "summary": "지점들의 네트워크를 한곳에서 조종하는 Cisco 장비가 상대의 \"인증됐음\" 표시를 그대로 믿어, 2023년부터 몰래 뚫리고 있던 취약점입니다.",
+ "category": "network",
+ "tags": [
+  "네트워크 장비",
+  "인증 우회",
+  "제로데이",
+  "장기 잠복"
+ ],
+ "date": {
+  "value": "2026-02-25",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "talos",
+   "helpnet"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-20127",
+   "cve_published": "2026-02-25",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "Cisco",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-287"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-02-25",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Cisco Catalyst SD-WAN Controller, Manager",
+   "versions": "각 계열의 수정판 미만",
+   "fixed": "20.9.8.2, 20.12.5.3, 20.12.6.1, 20.15.4.2, 20.18.2.1",
+   "src": [
+    "rapid7"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "SD-WAN은 여러 지점의 네트워크를 중앙에서 한 번에 관리하는 방식입니다. 중앙 장비를 얻으면 모든 지점의 길을 바꿀 수 있습니다.",
+   "src": [
+    "talos",
+    "cve"
+   ]
+  },
+  {
+   "text": "호주 신호정보국(ASD)의 사이버보안센터가 Cisco에 알렸습니다. 조사해 보니 공격 흔적이 2023년까지 거슬러 올라갔습니다.",
+   "src": [
+    "helpnet",
+    "talos"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "관리 장비끼리는 서로를 확인한 뒤 대화를 시작해야 합니다. Rapid7의 분석에 따르면 확인을 마치기 전에도 받아 주는 메시지 목록이 있었고, 그중 하나가 상대가 보낸 \"나는 인증됐다\"는 표시를 그대로 세션에 적었습니다. 암호로 증명하는 과정이 없었습니다.",
+  "src": [
+   "rapid7",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자(UAT-8616)",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "SD-WAN 제어 장비",
+    "role": "victim"
+   },
+   {
+    "id": "n",
+    "label": "전체 지점 네트워크",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "c",
+    "title": "동료 장비인 척 접속함",
+    "detail": "장비끼리 쓰는 포트(12346)에 연결합니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "인증됐다는 표시를 보냄",
+    "detail": "증명 없이 표시만으로 인증된 세션이 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "관리 계정에 자기 열쇠를 넣음",
+    "detail": "SSH 공개키를 등록해 언제든 들어올 수 있게 합니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "옛 버전으로 내려 root를 얻음",
+    "detail": "일부러 옛 버전으로 되돌려 2022년 취약점을 쓴 뒤 다시 원래 버전으로 올려 흔적을 줄였습니다."
+   },
+   {
+    "from": "c",
+    "to": "n",
+    "title": "네트워크 설정을 바꿈",
+    "detail": "설정 통로(NETCONF)로 가짜 장비를 끼워 넣거나 길을 바꿀 수 있습니다."
+   }
+  ],
+  "result": "회사 전체 네트워크의 조종석을 얻고 오래 숨어 있습니다.",
+  "src": [
+   "talos",
+   "rapid7",
+   "helpnet"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "/* 확인 전에도 받는 메시지 목록에 이것이 들어 있었음 */\ncase MSG_HELLO_ACK:\n    session->authenticated = msg->authenticated;   /* 상대의 말을 믿음 */\n    break;",
+  "fixed": "case MSG_HELLO_ACK:\n    if (session->state != CHALLENGE_SENT ||\n        !verify_signature(msg, session->nonce, trusted_peers))\n        return drop(session);\n    session->authenticated = true;     /* 내가 확인했을 때만 내가 적음 */\n    break;",
+  "why": "인증 상태는 검사한 쪽만 바꿀 수 있어야 합니다. 상대가 보낸 값으로 정해지는 순간 인증이 아니라 자기소개가 됩니다.",
+  "src": [
+   "rapid7"
+  ],
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "제어 장비의 포트(UDP와 TCP 12346)에 닿을 수 있으면 됨",
+  "settings": [
+   "인터넷에 열린 제어 장비가 가장 위험합니다."
+  ],
+  "src": [
+   "rapid7"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "장비 연결 기록(peering)",
+    "what": "모르는 주소나 이상한 시간에 vmanage 종류로 연결된 기록, 장비 번호가 비어 있거나 0.0.0.0인 연결"
+   },
+   {
+    "where": "auth.log",
+    "what": "`vmanage-admin` 계정의 공개키 로그인"
+   },
+   {
+    "where": "장비 자체",
+    "what": "계획에 없던 버전 내리기와 재부팅, 비어 있거나 잘린 로그와 명령 기록"
+   }
+  ],
+  "detect": [
+   "등록된 SSH 공개키 목록을 원래 있어야 할 것과 비교합니다.",
+   "정상 장비 주소 목록을 만들어 연결 기록과 대조합니다."
+  ],
+  "limits": "이 그룹은 로그를 지웠습니다. 로그가 깨끗하다는 것이 안전하다는 증거가 되지 못합니다.",
+  "src": [
+   "talos",
+   "rapid7"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다. 공개 당시 다른 우회 방법은 없었습니다.",
+   "올리기 전에 장비 상태와 로그를 먼저 떠 둡니다. 증거가 사라지지 않게 합니다."
+  ],
+  "later": [
+   "제어 장비는 정해진 장비 주소에서만 접속되게 막습니다.",
+   "장비 로그를 장비 밖의 서버로 실시간으로 보냅니다."
+  ],
+  "src": [
+   "helpnet",
+   "rapid7"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Talos는 이 그룹의 활동이 적어도 2023년부터 이어졌다고 밝혔습니다. 발견까지 약 3년이 걸린 셈입니다.",
+   "src": [
+    "talos"
+   ]
+  },
+  {
+   "text": "CISA는 공개 당일 실제 공격 목록에 넣고 연방 기관에 장비 목록 작성과 조사를 지시했습니다.",
+   "src": [
+    "kev",
+    "helpnet"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "네트워크 장비는 컴퓨터보다 덜 들여다보기 때문에 오래 숨기 좋은 곳입니다. 장비도 서버처럼 로그를 모으고 점검합니다.",
+ "unverified": [
+  "피해 기관 수는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "cisco-iosxe",
+  "screenos-backdoor",
+  "panos-portal"
+ ],
+ "sources": [
+  {
+   "id": "talos",
+   "title": "Active exploitation of Cisco Catalyst SD-WAN by UAT-8616",
+   "publisher": "Cisco Talos",
+   "kind": "vendor",
+   "url": "https://blog.talosintelligence.com/uat-8616-sd-wan/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "rapid7",
+   "title": "Rapid7 Analysis: CVE-2026-20127",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/ra-cve-2026-20127-analysis/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "helpnet",
+   "title": "Threat actor leveraged Cisco SD-WAN zero-day since 2023 (CVE-2026-20127)",
+   "publisher": "Help Net Security",
+   "kind": "press",
+   "url": "https://www.helpnetsecurity.com/2026/02/25/cisco-sd-wan-zero-day-cve-2026-20127/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-20127 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-20127",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-20127 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-20127",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

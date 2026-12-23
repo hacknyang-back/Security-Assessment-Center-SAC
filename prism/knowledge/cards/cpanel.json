@@ -1,0 +1,306 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "cpanel",
+ "cve": [
+  "CVE-2026-41940"
+ ],
+ "related_cve": [],
+ "name": "줄바꿈 하나로 호스팅 서버를 연 cPanel",
+ "nickname": "cPanel 인증 우회",
+ "summary": "웹 호스팅 관리 프로그램이 로그인 전에 받은 글자를 세션 파일에 그대로 적어, 줄바꿈을 끼운 요청 하나로 관리자가 될 수 있던 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "웹 호스팅",
+  "줄바꿈 주입",
+  "세션 파일",
+  "제로데이"
+ ],
+ "date": {
+  "value": "2026-04-28",
+  "label": "수정판 배포",
+  "src": [
+   "cpanel"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "VulnCheck"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-41940",
+   "cve_published": "2026-04-29",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "VulnCheck",
+     "src": "cve"
+    },
+    {
+     "version": "4.0",
+     "score": 9.3,
+     "severity": "critical",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+     "by": "VulnCheck",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-306"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-04-30",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "cPanel과 WHM",
+   "versions": "11.40 이후 모든 버전(수정 전)",
+   "fixed": "11.110.0.97, 11.118.0.63, 11.126.0.54, 11.132.0.29, 11.134.0.20 등 계열별 수정판",
+   "src": [
+    "cve",
+    "cpanel"
+   ]
+  },
+  {
+   "product": "WP Squared",
+   "versions": "11.136.1.7 미만",
+   "fixed": "11.136.1.7",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "cPanel은 서버 한 대에 수백 개의 홈페이지를 올려 파는 호스팅 회사들이 쓰는 관리 프로그램입니다. WHM은 그 서버 전체의 관리자 화면입니다. 하나가 뚫리면 그 서버의 모든 홈페이지가 뚫립니다.",
+   "src": [
+    "rapid7"
+   ]
+  },
+  {
+   "text": "호스팅 회사 KnownHost의 대표는 공개 두 달 전인 2026년 2월 23일부터 공격 시도가 보였다고 말했습니다.",
+   "src": [
+    "bleep"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "cPanel은 로그인 상태를 파일에 한 줄에 하나씩 \"이름=값\"으로 적습니다. 파일에 쓰는 길이 두 개 있었는데 한쪽(기본 인증을 처리하는 길)은 받은 값에서 줄바꿈을 걸러 내지 않았습니다. 값에 줄바꿈을 넣으면 파일에 새 줄이 생기고, 그 줄에 \"인증됨\"이라고 적을 수 있습니다.",
+  "src": [
+   "cpanel",
+   "rapid7"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "원격 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "cPanel 로그인",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "세션 파일",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "서버의 모든 홈페이지",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "c",
+    "title": "로그인 전 요청을 보냄",
+    "detail": "사용자 정보 자리에 줄바꿈과 원하는 내용을 섞습니다."
+   },
+   {
+    "from": "c",
+    "to": "f",
+    "title": "걸러 내지 않고 파일에 적음",
+    "detail": "값 하나를 적었는데 파일에는 여러 줄이 생깁니다."
+   },
+   {
+    "from": "a",
+    "to": "c",
+    "title": "같은 세션으로 다시 접속함",
+    "detail": "cPanel이 파일을 다시 읽으면서 공격자가 적은 줄을 자기가 적은 것으로 믿습니다."
+   },
+   {
+    "from": "c",
+    "to": "s",
+    "title": "관리자로 인정함",
+    "detail": "비밀번호를 확인한 적이 없는데 최고 관리자 화면이 열립니다."
+   }
+  ],
+  "result": "서버 전체의 관리자가 되어 올라간 모든 홈페이지와 메일을 다룹니다.",
+  "src": [
+   "rapid7",
+   "cpanel"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "perl",
+  "vulnerable": "# 받은 값을 그대로 \"이름=값\" 한 줄로 저장\nfor my $key (keys %$session) {\n    print {$fh} \"$key=$session->{$key}\\n\";\n}",
+  "fixed": "for my $key (keys %$session) {\n    my $value = $session->{$key};\n    die \"허용하지 않는 글자\" if $value =~ /[\\r\\n\\0]/;\n    print {$fh} \"$key=$value\\n\";\n}\n# 저장하는 함수를 하나로 합쳐 모든 길이 이 검사를 지나게 함",
+  "why": "줄바꿈이 구분자인 파일에서는 줄바꿈이 곧 명령입니다. 한쪽 길만 막은 것이 이번 사고의 원인이므로, 검사를 여러 곳에 복사하지 말고 저장 함수 하나에 모읍니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "관리 포트(2083, 2087, 2095, 2096)에 닿을 수 있으면 됨",
+  "settings": [
+   "기본 설정에서 취약합니다."
+  ],
+  "src": [
+   "rapid7",
+   "bleep"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "cPanel 세션 파일",
+    "what": "로그인 기록이 없는데 인증됨으로 표시된 세션, 값 안에 줄바꿈이 들어간 세션"
+   },
+   {
+    "where": "접속 기록",
+    "what": "로그인 화면을 거치지 않고 관리 기능을 바로 부른 요청"
+   }
+  ],
+  "detect": [
+   "cPanel이 낸 점검 스크립트로 세션 파일을 검사합니다. 5월 1일에 오탐을 줄인 판이 나왔으니 최신판을 씁니다."
+  ],
+  "limits": "세션 파일은 시간이 지나면 지워집니다. 늦게 점검하면 흔적이 없을 수 있습니다.",
+  "src": [
+   "bleep",
+   "cpanel"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다. Rapid7은 우회 방법보다 패치를 권했습니다.",
+   "바로 못 하면 관리 포트를 밖에서 막습니다.",
+   "의심되면 모든 세션을 지우고 비밀번호를 바꾼 뒤 남겨 둔 계정과 예약 작업을 찾습니다."
+  ],
+  "later": [
+   "관리 화면은 정해진 주소나 VPN에서만 열리게 합니다."
+  ],
+  "src": [
+   "rapid7",
+   "bleep",
+   "cpanel"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Shodan에서 보이는 cPanel은 약 150만 개였습니다(취약한 수는 따로 확인되지 않음).",
+   "src": [
+    "bleep"
+   ]
+  },
+  {
+   "text": "CISA가 2026년 4월 30일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "글자를 파일에 적을 때도 주입 공격이 일어납니다. SQL만이 아니라 줄, 쉼표, 따옴표로 나뉘는 모든 형식이 대상입니다.",
+ "unverified": [
+  "누가 처음 찾았는지는 읽은 원문에 없습니다.",
+  "실제로 뚫린 서버 수는 확인하지 못했습니다."
+ ],
+ "related": [
+  "libssh-auth",
+  "fortios-sslvpn",
+  "wp2shell"
+ ],
+ "sources": [
+  {
+   "id": "rapid7",
+   "title": "CVE-2026-41940: cPanel & WHM Authentication Bypass",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/etr-cve-2026-41940-cpanel-whm-authentication-bypass/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cpanel",
+   "title": "CVE-2026-41940: Response, Actions and Next Steps",
+   "publisher": "cPanel",
+   "kind": "vendor",
+   "url": "https://www.cpanel.net/blog/security/security-update-cve-2026-41940/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "bleep",
+   "title": "Critical cPanel and WHM bug exploited as a zero-day, PoC now available",
+   "publisher": "BleepingComputer",
+   "kind": "press",
+   "url": "https://www.bleepingcomputer.com/news/security/critical-cpanel-and-whm-bug-exploited-as-a-zero-day-poc-now-available/amp/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-41940 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-41940",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-41940 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-41940",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

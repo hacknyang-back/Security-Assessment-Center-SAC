@@ -1,0 +1,348 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "cisco-iosxe",
+ "cve": [
+  "CVE-2023-20198",
+  "CVE-2023-20273"
+ ],
+ "related_cve": [],
+ "name": "라우터에 관리자를 새로 만들어 준 시스코",
+ "nickname": "Cisco IOS XE",
+ "summary": "라우터와 스위치의 웹 관리 화면에 로그인하지 않고도 가장 높은 권한의 계정을 새로 만들 수 있던 취약점으로, 고치는 방법이 나오기 전에 수만 대에 뒷문이 심어졌습니다.",
+ "category": "network",
+ "tags": [
+  "라우터",
+  "관리 화면",
+  "뒷문",
+  "인증 우회"
+ ],
+ "date": {
+  "value": "2023-10-16",
+  "label": "시스코의 공지(고치기 전)",
+  "src": [
+   "tl"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-20198",
+   "cve_published": "2023-10-16",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "Cisco",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-420"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-10-16",
+    "ransomware": false
+   }
+  },
+  {
+   "cve": "CVE-2023-20273",
+   "cve_published": "2023-10-24",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.2,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.2,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Cisco",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-78"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-10-23",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Cisco IOS XE",
+   "versions": "웹 관리 화면을 켠 16.x와 17.x",
+   "fixed": "2023년 10월 22일부터 나온 수정판",
+   "src": [
+    "cve",
+    "tl"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "시스코의 고객 지원팀이 이상한 계정 하나를 조사하다가 시작됐습니다. 되짚어 보니 공격은 9월 18일부터였습니다.",
+   "src": [
+    "tl"
+   ]
+  },
+  {
+   "text": "취약점 두 개를 이어 붙인 공격입니다. 하나로 계정을 만들고, 다른 하나로 운영체제의 root가 되어 뒷문을 심었습니다.",
+   "src": [
+    "tl",
+    "cve"
+   ]
+  },
+  {
+   "text": "감염된 장비를 세는 방법이 공개되자 공격자는 뒷문을 고쳐 정해진 머리글이 있을 때만 답하게 했습니다. 겉으로는 감염된 장비가 갑자기 사라진 것처럼 보였습니다.",
+   "src": [
+    "fox"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "웹 관리 화면에는 바깥에서 부르면 안 되는 내부 기능이 있었습니다. 앞단의 검사와 뒷단의 처리가 주소를 다르게 읽어, 주소를 두 번 바꿔 적으면 검사를 지나칠 수 있던 것으로 보입니다. 두 번째 취약점은 관리 화면에 넣은 값이 운영체제 명령에 섞이는 문제입니다.",
+  "src": [
+   "fox",
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "w",
+    "label": "웹 관리 화면",
+    "role": "component"
+   },
+   {
+    "id": "r",
+    "label": "라우터 운영체제",
+    "role": "component"
+   },
+   {
+    "id": "n",
+    "label": "지나가는 모든 통신",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "w",
+    "title": "내부 기능을 부르는 요청을 보냄",
+    "detail": "로그인하지 않았지만 앞단의 검사를 지나칩니다."
+   },
+   {
+    "from": "w",
+    "to": "r",
+    "title": "가장 높은 등급(15)의 계정을 만듦",
+    "detail": "시스코 지원팀처럼 보이는 이름을 썼습니다."
+   },
+   {
+    "from": "a",
+    "to": "w",
+    "title": "새 계정으로 정상 로그인함",
+    "detail": "이제부터는 진짜 관리자와 구별되지 않습니다."
+   },
+   {
+    "from": "w",
+    "to": "r",
+    "title": "두 번째 취약점으로 root가 되어 뒷문을 심음",
+    "detail": "`BadCandy`라는 작은 프로그램이 웹 서버 설정에 끼어듭니다."
+   },
+   {
+    "from": "r",
+    "to": "n",
+    "title": "통신을 엿보고 다른 곳으로 이어 감",
+    "detail": "라우터는 모든 통신이 지나가는 자리입니다."
+   }
+  ],
+  "result": "재시작하면 뒷문은 사라지지만 만들어 둔 관리자 계정은 그대로 남습니다.",
+  "src": [
+   "tl",
+   "fox"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "python",
+  "vulnerable": "def gate(raw_path):\n    path = unquote(raw_path)           # 앞단은 한 번만 풂\n    if path.startswith(\"/internal\"):\n        return deny()\n    return backend(path)               # 뒷단이 한 번 더 풀어\n                                       # /internal이 되살아남",
+  "fixed": "def gate(raw_path):\n    path = unquote(raw_path)\n    if \"%\" in path:                    # 풀었는데도 남아 있으면 거절\n        return deny()\n    if path.startswith(\"/internal\"):\n        return deny()\n    return backend(path, decoded=True) # 뒷단은 다시 풀지 않음\n\ndef create_user(req):\n    require_login(req, level=15)       # 내부 기능도 스스로 확인\n    ...",
+  "why": "문지기와 안쪽이 같은 글을 다르게 읽으면 문지기는 소용이 없습니다. 안쪽 기능도 스스로 누구인지 확인해야 합니다. 이 예시는 탐지 규칙에서 짐작한 원리를 보여 주는 것이고 시스코의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹 관리 화면(HTTP나 HTTPS)에 닿을 수 있으면 됨",
+  "settings": [
+   "`ip http server`나 `ip http secure-server`가 켜져 있어야 합니다.",
+   "관리 화면이 인터넷에 열려 있던 장비가 당했습니다."
+  ],
+  "src": [
+   "tl"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "장비의 계정 목록",
+    "what": "`cisco_tac_admin`, `cisco_support`, `cisco_sys_manager`처럼 만든 적 없는 계정"
+   },
+   {
+    "where": "장비 기록",
+    "what": "모르는 이름의 `%SYS-5-CONFIG_P`, `%SEC_LOGIN-5-WEBLOGIN_SUCCESS`, `%WEBUI-6-INSTALL_OPERATION_INFO`"
+   },
+   {
+    "where": "장비의 파일",
+    "what": "`/usr/binos/conf/nginx-conf/cisco_service.conf`"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "`%25`처럼 퍼센트 기호를 한 번 더 바꿔 적은 주소"
+   }
+  ],
+  "detect": [
+   "Fox-IT이 공개한 점검 도구나 시스코의 탐지 규칙으로 확인합니다."
+  ],
+  "limits": "뒷문은 재시작하면 사라지므로, 파일이 없다고 안심할 수 없습니다. 계정 목록을 꼭 봅니다.",
+  "src": [
+   "tl",
+   "fox"
+  ]
+ },
+ "defense": {
+  "now": [
+   "인터넷 쪽의 웹 관리 화면을 끕니다.",
+   "고치고, 모르는 계정을 지우고, 장비에 있던 비밀번호와 열쇠를 바꿉니다."
+  ],
+  "later": [
+   "네트워크 장비의 관리는 따로 나눈 관리망에서만 합니다.",
+   "장비의 계정과 설정이 바뀌면 알림이 오게 합니다."
+  ],
+  "src": [
+   "tl"
+  ]
+ },
+ "impact": [
+  {
+   "text": "보안 회사 Censys는 공지 이틀 뒤인 10월 18일에 뒷문이 심어진 장비를 약 42,000대로 셌습니다. 인터넷에 열려 있던 관리 화면은 약 67,000개였습니다.",
+   "src": [
+    "sw"
+   ]
+  },
+  {
+   "text": "CISA가 공지와 같은 날 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "관리 화면은 편하라고 있는 것이지 누구나 보라고 있는 것이 아닙니다. 인터넷에 내놓지 않으면 대부분의 공격이 닿지 못합니다.",
+ "unverified": [
+  "정확한 원인을 시스코가 자세히 밝히지 않아, 주소를 두 번 바꿔 적는다는 설명은 공개된 탐지 규칙에서 짐작한 것입니다."
+ ],
+ "related": [
+  "screenos-backdoor",
+  "cisco-sdwan",
+  "citrixbleed",
+  "screenconnect"
+ ],
+ "sources": [
+  {
+   "id": "tl",
+   "title": "Active exploitation of Cisco IOS XE Software Web Management User Interface vulnerabilities",
+   "publisher": "Cisco Talos",
+   "kind": "vendor",
+   "url": "https://blog.talosintelligence.com/active-exploitation-of-cisco-ios-xe-software/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "fox",
+   "title": "Cisco IOS XE implant scanning & detection",
+   "publisher": "Fox-IT(GitHub)",
+   "kind": "research",
+   "url": "https://github.com/fox-it/cisco-ios-xe-implant-detection",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "sw",
+   "title": "Number of Cisco Devices Hacked via Unpatched Vulnerability Increases to 40,000",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/number-of-cisco-devices-hacked-via-unpatched-vulnerability-increases-to-40000/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-20198 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-20198",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-20198 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-20198",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

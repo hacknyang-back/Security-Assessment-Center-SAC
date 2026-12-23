@@ -1,0 +1,311 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "node2shell",
+ "cve": [
+  "CVE-2026-111497"
+ ],
+ "related_cve": [],
+ "name": "압축을 풀다 넘쳐 버린 Node2Shell",
+ "nickname": "Node2Shell",
+ "summary": "웹에서 널리 쓰는 압축 라이브러리 Brotli의 결함 때문에, 압축된 요청 하나로 Node.js 서버를 빼앗길 수 있던 취약점입니다.",
+ "category": "memory",
+ "tags": [
+  "Brotli",
+  "Node.js",
+  "압축",
+  "메모리 넘침",
+  "라이브러리"
+ ],
+ "date": {
+  "value": "2026-10-21",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "node",
+   "el"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-111497",
+   "cve_published": "2026-10-22",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "4.0",
+     "score": 9.2,
+     "severity": "critical",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+     "by": "Google",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-787",
+    "CWE-252"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-10-27",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Brotli",
+   "versions": "1.0.3부터 1.2.0까지",
+   "fixed": "1.0.10, 1.1.1, 1.2.1",
+   "src": [
+    "el",
+    "cve"
+   ]
+  },
+  {
+   "product": "Node.js",
+   "versions": "고친 Brotli가 들어가기 전 버전",
+   "fixed": "22.23.4, 24.22.1, 26.12.1",
+   "src": [
+    "node"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Brotli는 웹 문서를 작게 줄여 보내는 압축 방식입니다. Node.js에 처음부터 들어 있어서 개발자가 고른 적이 없어도 쓰고 있습니다.",
+   "src": [
+    "el"
+   ]
+  },
+  {
+   "text": "결함은 2018년 3월에 들어왔습니다. 고친 코드는 2026년 2월에 쓰였지만, 보안 문제로 알려지고 배포된 것은 10월이었습니다.",
+   "src": [
+    "el"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "압축을 푸는 코드가 있을 수 없는 지시를 만났을 때 \"잘못된 자료\"라고 멈추지 않고 \"자료가 더 필요하다\"고 답했습니다. 그래서 부르는 쪽이 자료를 더 넣어 줬고, 나머지를 임시로 담아 두는 8바이트 공간에 계속 덧붙이다가 밖으로 넘쳤습니다.",
+  "src": [
+   "el",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "e",
+    "label": "웹 앱(Express 등)",
+    "role": "component"
+   },
+   {
+    "id": "b",
+    "label": "Brotli",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "Node.js 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "e",
+    "title": "Brotli로 압축했다고 적은 요청을 보냄",
+    "detail": "본문을 읽는 앱이면 로그인 전에도 압축부터 풉니다."
+   },
+   {
+    "from": "e",
+    "to": "b",
+    "title": "압축 풀기를 맡김",
+    "detail": "앱 코드에는 잘못이 없습니다."
+   },
+   {
+    "from": "b",
+    "to": "b",
+    "title": "오류를 \"더 필요함\"으로 잘못 답함",
+    "detail": "작은 임시 공간에 자료가 끝없이 붙습니다."
+   },
+   {
+    "from": "b",
+    "to": "s",
+    "title": "옆 메모리를 덮어씀",
+    "detail": "실패하면 서버가 죽고 성공하면 코드가 실행됩니다."
+   }
+  ],
+  "result": "Node.js 서버의 권한을 얻습니다.",
+  "src": [
+   "el"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 참, 거짓만 돌려줌 */\nif (max_block_type <= 1) {\n    return BROTLI_FALSE;     /* 부른 쪽은 \"자료가 모자람\"으로 이해 */\n}",
+  "fixed": "/* 이유까지 돌려줌 */\nif (max_block_type <= 1) {\n    return BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH;  /* 잘못된 자료 */\n}\nif (!SafeReadSymbol(type_tree, br, &block_type)) {\n    return BROTLI_DECODER_NEEDS_MORE_INPUT;           /* 정말 모자람 */\n}",
+  "why": "\"아니요\" 하나로 두 가지 뜻을 나타낸 것이 시작이었습니다. 잘못된 것과 모자란 것은 다르게 다뤄야 합니다. 오류를 돌려줄 때는 이유를 함께 돌려줍니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "요청 본문을 읽는 앱이면 됩니다(Express 5의 `express.json()`, body-parser 2 등).",
+   "공격자가 정한 주소를 `fetch()`로 읽는 서버도 위험합니다.",
+   "지원이 끝난 20, 23, 25 버전에는 수정판이 없습니다."
+  ],
+  "src": [
+   "el"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "`Content-Encoding: br`이 붙은 요청. 브라우저는 보통 요청을 압축해서 보내지 않음"
+   },
+   {
+    "where": "서비스 관리자(systemd 등)",
+    "what": "Node.js 프로세스가 비정상 종료(SIGSEGV, SIGABRT)하고 다시 뜨는 일이 반복"
+   }
+  ],
+  "detect": [
+   "압축된 요청 본문을 기록하고 처음 보는 주소에서 오면 알립니다."
+  ],
+  "limits": "접속 기록에 요청 헤더를 남기지 않으면 보이지 않습니다. 성공한 공격은 서버를 죽이지 않을 수 있습니다.",
+  "src": [
+   "el"
+  ]
+ },
+ "defense": {
+  "now": [
+   "Node.js를 수정판으로 올립니다. 컨테이너는 바탕 이미지를 다시 만들어야 합니다.",
+   "앞단 서버에서 br로 압축한 요청을 거절합니다. 응답을 압축해 보내는 것과는 다른 설정입니다."
+  ],
+  "later": [
+   "직접 고르지 않은 안쪽 라이브러리까지 목록(SBOM)으로 관리합니다.",
+   "요청 크기와 압축 방식은 꼭 필요한 것만 받습니다."
+  ],
+  "src": [
+   "node",
+   "el"
+  ]
+ },
+ "impact": [
+  {
+   "text": "ELLIO는 10월 26일에 \"이미 공격에 쓰인다고 보고 지금 고치라\"고 권했습니다.",
+   "src": [
+    "el"
+   ]
+  },
+  {
+   "text": "CISA가 다음 날인 10월 27일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "내가 쓰는지도 몰랐던 라이브러리가 가장 바깥에서 자료를 받고 있을 수 있습니다.",
+ "unverified": [
+  "발견자는 \"OpenAI Codex Security\"의 두 사람으로 적혀 있습니다. AI가 찾았다고 분명히 쓴 문장은 확인하지 못해 AI 표시를 붙이지 않았습니다.",
+  "피해 규모는 원문에 없습니다."
+ ],
+ "related": [
+  "php2shell",
+  "java4shell",
+  "libwebp",
+  "heartbleed"
+ ],
+ "sources": [
+  {
+   "id": "el",
+   "title": "Node2Shell (CVE-2026-111497) aka HTTP2Shell and Broccoli2Shell: RCE analysis",
+   "publisher": "ELLIO",
+   "kind": "research",
+   "url": "https://ellio.tech/en/blog/node2shell-cve-2026-111497-rce-on-stock-nodejs-builds/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "node",
+   "title": "Wednesday, October 21, 2026 Security Releases",
+   "publisher": "Node.js",
+   "kind": "vendor",
+   "url": "https://nodejs.org/en/blog/vulnerability/october-2026-security-releases",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Brotli 1.2.0과 1.2.1의 차이",
+   "publisher": "google/brotli(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/google/brotli/compare/v1.2.0...v1.2.1",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-111497 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-111497",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-111497 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-111497",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

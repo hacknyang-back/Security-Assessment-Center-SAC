@@ -1,0 +1,293 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "conficker",
+ "cve": [
+  "CVE-2008-4250"
+ ],
+ "related_cve": [],
+ "name": "매일 주소를 바꾸며 숨은 콘피커",
+ "nickname": "Conficker",
+ "summary": "윈도우의 파일 공유 기능을 타고 수백만 대를 감염시킨 벌레로, 명령을 받을 주소를 날마다 새로 만들어 차단을 피했습니다.",
+ "category": "memory",
+ "tags": [
+  "웜",
+  "윈도우",
+  "봇넷",
+  "도메인 생성",
+  "국제 공조"
+ ],
+ "date": {
+  "value": "2008-10-23",
+  "label": "긴급 수정판(웜은 11월에 나타남)",
+  "src": [
+   "hns",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "CISA"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2008-4250",
+   "cve_published": "2008-10-23",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 10.0,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-119",
+    "CWE-94"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-05-20",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Windows",
+   "versions": "2000 SP4, XP, Server 2003, Vista, Server 2008",
+   "fixed": "2008년 10월 23일 긴급 업데이트(MS08-067)",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Microsoft가 정기 일정 밖에서 긴급히 고쳤지만, 공격자들은 그 수정판을 거꾸로 분석해 벌레를 만들었습니다.",
+   "src": [
+    "hns"
+   ]
+  },
+  {
+   "text": "보안 회사, 도메인 관리 기관, 학계가 모인 \"콘피커 워킹그룹\"이 만들어졌고 Microsoft는 범인에게 25만 달러의 현상금을 걸었습니다.",
+   "src": [
+    "hns",
+    "dr"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "파일 공유 서비스가 받은 경로를 정리할 때 `..`을 따라 위로 올라가는 계산을 잘못해, 정해진 공간의 앞쪽 바깥까지 써 버렸습니다. 로그인하지 않아도 이 기능을 부를 수 있었습니다.",
+  "src": [
+   "cve"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "w",
+    "label": "감염된 컴퓨터",
+    "role": "attacker"
+   },
+   {
+    "id": "s",
+    "label": "파일 공유 서비스",
+    "role": "component"
+   },
+   {
+    "id": "v",
+    "label": "다른 컴퓨터",
+    "role": "victim"
+   },
+   {
+    "id": "c",
+    "label": "그날의 명령 서버",
+    "role": "attacker"
+   }
+  ],
+  "steps": [
+   {
+    "from": "w",
+    "to": "s",
+    "title": "옆 컴퓨터의 445번을 두드림",
+    "detail": "사람이 아무것도 누르지 않아도 됩니다."
+   },
+   {
+    "from": "s",
+    "to": "v",
+    "title": "경로 계산이 틀려 코드가 실행됨",
+    "detail": "시스템 권한으로 벌레가 설치됩니다."
+   },
+   {
+    "from": "v",
+    "to": "v",
+    "title": "USB와 공유 폴더로도 퍼짐",
+    "detail": "두 번째 변종부터는 수정판을 넣은 컴퓨터에도 들어갈 길이 생겼습니다."
+   },
+   {
+    "from": "v",
+    "to": "c",
+    "title": "날짜로 계산한 주소에 접속함",
+    "detail": "처음에는 하루 250개, 나중에는 하루 50,000개의 주소를 만들어 그중 하나에서 명령을 받습니다."
+   }
+  ],
+  "result": "수백만 대가 한 사람의 명령을 기다리는 군대가 됩니다.",
+  "src": [
+   "hns",
+   "dr"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "/* \"\\a\\..\\..\\b\"처럼 위로 올라가는 경로를 정리 */\nwhile (*src) {\n    if (is_dotdot(src)) {\n        dst--;                       /* 앞의 '\\'를 찾아 뒤로 감 */\n        while (*dst != '\\\\') dst--;  /* 시작점을 지나쳐도 계속 */\n        src += 3;\n    } else *dst++ = *src++;\n}",
+  "fixed": "while (*src) {\n    if (is_dotdot(src)) {\n        if (dst == start) return ERROR_BAD_PATH;  /* 더 올라갈 곳 없음 */\n        dst--;\n        while (dst > start && *dst != '\\\\') dst--;\n        src += 3;\n    } else {\n        if (dst >= end) return ERROR_BAD_PATH;\n        *dst++ = *src++;\n    }\n}",
+  "why": "뒤로 가는 반복에는 \"어디까지\"가 꼭 있어야 합니다. 앞쪽 끝도 뒤쪽 끝만큼 확인합니다. 이 예시는 원리를 보여 주는 것이고 윈도우의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "XP와 Server 2003 이전은 필요 없음",
+  "interaction": "필요 없음",
+  "reach": "파일 공유 포트(445번)에 닿을 수 있으면 됨",
+  "settings": [
+   "이후 변종은 약한 비밀번호와 USB 자동 실행으로도 퍼졌습니다."
+  ],
+  "src": [
+   "cve",
+   "hns"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "DNS 기록",
+    "what": "뜻 없는 글자로 된 도메인을 하루에 수백 개 이상 조회하고 대부분 실패"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "한 컴퓨터가 주변의 445번을 차례로 두드림"
+   },
+   {
+    "where": "컴퓨터",
+    "what": "백신 회사와 윈도우 업데이트 사이트만 열리지 않음"
+   }
+  ],
+  "detect": [
+   "DNS 조회 실패가 유난히 많은 컴퓨터를 찾습니다."
+  ],
+  "limits": "지금은 드물지만 업데이트할 수 없는 공장 장비나 의료 장비에서 아직 보입니다. 이 칸의 일부는 벌레의 동작에서 끌어낸 것입니다.",
+  "src": [
+   "hns",
+   "dr"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판이 있는 윈도우로 옮깁니다. 옮길 수 없는 장비는 망을 나눠 445번을 막습니다."
+  ],
+  "later": [
+   "USB 자동 실행을 끕니다.",
+   "컴퓨터끼리 직접 파일 공유를 하지 않게 하고 서버를 거치게 합니다."
+  ],
+  "src": [
+   "hns",
+   "dr"
+  ]
+ },
+ "impact": [
+  {
+   "text": "수백만 대가 감염됐습니다. 2011년 보고서도 첫 변종들에 감염된 컴퓨터가 여전히 수백만 대라고 했습니다.",
+   "src": [
+    "hns",
+    "dr"
+   ]
+  },
+  {
+   "text": "미국 CISA는 18년이 지난 2026년 5월 20일에 이 취약점을 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "주소를 막아도 감염된 컴퓨터는 남습니다. 워킹그룹 스스로도 \"처음부터 치료에 더 힘써야 했다\"고 돌아봤습니다.",
+ "unverified": [
+  "만든 사람과 목적은 확인되지 않았습니다."
+ ],
+ "related": [
+  "eternalblue",
+  "stuxnet-lnk",
+  "sql-slammer"
+ ],
+ "sources": [
+  {
+   "id": "hns",
+   "title": "Conficker: A 10-year retrospective on a legendary worm",
+   "publisher": "Help Net Security",
+   "kind": "press",
+   "url": "https://www.helpnetsecurity.com/2018/11/21/conficker/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "dr",
+   "title": "Combating Conficker: What Worked, What Didn't",
+   "publisher": "Dark Reading",
+   "kind": "press",
+   "url": "https://www.darkreading.com/attacks-breaches/combating-conficker-what-worked-what-didn-t",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2008-4250 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2008-4250",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2008-4250 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2008-4250",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

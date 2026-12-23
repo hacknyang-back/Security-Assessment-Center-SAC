@@ -1,0 +1,308 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "zerologon",
+ "cve": [
+  "CVE-2020-1472"
+ ],
+ "related_cve": [],
+ "name": "0만 보내면 열리는 회사의 심장, 제로로그온",
+ "nickname": "Zerologon",
+ "summary": "윈도우 회사망의 모든 계정을 관리하는 서버에 0으로만 채운 값을 되풀이해 보내면, 256번에 한 번꼴로 본인 확인이 통과되던 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "액티브 디렉터리",
+  "암호 오용",
+  "초기값",
+  "도메인 컨트롤러"
+ ],
+ "date": {
+  "value": "2020-08-11",
+  "label": "첫 수정판(자세한 내용은 9월에 공개)",
+  "src": [
+   "so",
+   "sec"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2020-1472",
+   "cve_published": "2020-08-17",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 5.5,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N/E:P/RL:O/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 9.3,
+     "severity": "high",
+     "vector": "AV:N/AC:M/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "윈도우 서버(도메인 컨트롤러)",
+   "versions": "2020년 8월 업데이트 전",
+   "fixed": "2020년 8월 업데이트와 2021년 초의 강제 적용 단계",
+   "src": [
+    "so",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "네덜란드 보안 회사 Secura가 찾았습니다. 암호 방식(AES)은 튼튼했습니다. 그 암호를 쓰는 방법 하나가 틀렸을 뿐입니다.",
+   "src": [
+    "so"
+   ]
+  },
+  {
+   "text": "Microsoft는 한꺼번에 막으면 오래된 장비가 회사망에 접속하지 못할까 봐 두 단계로 나눠 고쳤습니다.",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "회사 컴퓨터와 서버는 서로 문제를 내고 암호로 풀어 본인임을 확인합니다. 이때 쓰는 방식은 매번 다른 \"시작값\"이 필요한데 늘 0으로 고정돼 있었습니다. 문제까지 0으로만 내면, 열쇠에 따라 256번에 한 번은 답도 모두 0이 됩니다. 비밀번호를 몰라도 \"답은 0입니다\"라고 말하면 언젠가 맞습니다.",
+  "src": [
+   "so"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "회사망 안의 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "n",
+    "label": "Netlogon 본인 확인",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "도메인 컨트롤러",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "n",
+    "title": "서버인 척하며 0으로 된 문제를 냄",
+    "detail": "계정 이름만 있으면 됩니다. 도메인 컨트롤러의 이름은 회사망에 공개돼 있습니다."
+   },
+   {
+    "from": "a",
+    "to": "n",
+    "title": "답도 0이라고 보냄",
+    "detail": "틀리면 다시 합니다. 매번 새 열쇠가 만들어지므로 결과가 달라집니다."
+   },
+   {
+    "from": "n",
+    "to": "a",
+    "title": "평균 256번 안에 통과됨",
+    "detail": "실패를 세어 잠그는 장치가 없습니다."
+   },
+   {
+    "from": "a",
+    "to": "d",
+    "title": "서버 자신의 비밀번호를 빈칸으로 바꿈",
+    "detail": "비밀번호 바꾸기 기능도 같은 약점으로 속입니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "회사 전체의 비밀번호 정보를 내줌",
+    "detail": "이제 어떤 직원으로든 행세할 수 있습니다."
+   }
+  ],
+  "result": "회사망에 발을 들인 지 몇 분 만에 회사 전체의 관리자가 됩니다.",
+  "src": [
+   "so",
+   "sec"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "python",
+  "vulnerable": "def netlogon_credential(session_key, challenge):\n    iv = bytes(16)                       # 늘 0으로 고정\n    return aes_cfb8_encrypt(session_key, iv, challenge)\n\n# challenge = 0000... 이면 열쇠 256개 중 하나는 답도 0000...\nok = client_answer == netlogon_credential(key, client_challenge)",
+  "fixed": "def is_weak(challenge):\n    return len(set(challenge[:5])) == 1  # 앞부분이 모두 같은 값\n\nif is_weak(client_challenge):\n    reject()                             # 뻔한 문제는 받지 않음\nif not secure_channel_enabled(client):\n    reject()                             # 서명과 암호화를 끈 접속도 거절\nok = hmac.compare_digest(client_answer,\n                         netlogon_credential(key, client_challenge))",
+  "why": "원래는 시작값을 매번 무작위로 만들어야 합니다. 이미 전 세계가 쓰는 약속이라 바꿀 수 없어, 뻔한 문제를 거절하고 안전한 연결을 강제하는 쪽으로 막았습니다. 이 예시는 원리를 보여 주는 것이고 윈도우의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "회사망 안에서 도메인 컨트롤러에 닿을 수 있으면 됨",
+  "settings": [
+   "기본 설정 그대로 해당합니다. 인터넷에서 바로 오는 공격이 아니라 안에 들어온 뒤의 두 번째 단계에 쓰입니다."
+  ],
+  "src": [
+   "so",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "도메인 컨트롤러 보안 기록",
+    "what": "서버 자신의 계정 비밀번호가 바뀜(4742번)이 익명 접속과 함께 나타남"
+   },
+   {
+    "where": "도메인 컨트롤러 시스템 기록",
+    "what": "Netlogon의 안전하지 않은 연결을 알리는 5827번부터 5831번"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "한 컴퓨터가 몇 초 동안 본인 확인을 수백 번 되풀이함"
+   }
+  ],
+  "detect": [
+   "Secura가 공개한 점검 도구로 우리 서버가 고쳐졌는지 확인합니다. 2,000번 시도해도 통과되지 않으면 안전한 것으로 봅니다."
+  ],
+  "limits": "기록 번호는 널리 알려진 Microsoft의 안내에 따른 것으로 읽은 원문에는 없습니다. 비밀번호를 바꾸는 점검 도구는 회사망을 망가뜨리므로 쓰지 않습니다.",
+  "src": [
+   "sec",
+   "so"
+  ]
+ },
+ "defense": {
+  "now": [
+   "도메인 컨트롤러를 가장 먼저 업데이트합니다.",
+   "안전하지 않은 Netlogon 접속을 허용하는 예외가 남아 있는지 확인합니다."
+  ],
+  "later": [
+   "일반 사무실 컴퓨터에서 도메인 컨트롤러로 가는 길을 꼭 필요한 것만 남깁니다.",
+   "도메인 컨트롤러의 백업을 따로 떼어 보관하고 되살리는 연습을 합니다."
+  ],
+  "src": [
+   "so",
+   "cve"
+  ]
+ },
+ "impact": [
+  {
+   "text": "MITRE ATT&CK에는 랜섬웨어 조직 Wizard Spider와 FIN7, 첩보 조직 Dragonfly, menuPass, MuddyWater 등이 이 취약점을 썼다고 기록돼 있습니다.",
+   "src": [
+    "atk"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "좋은 자물쇠도 설명서대로 쓰지 않으면 열립니다. 암호는 직접 조립하지 말고 검증된 완성품을 씁니다.",
+ "unverified": [
+  "피해 회사의 숫자는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "printnightmare",
+  "eternalblue",
+  "mysql-memcmp",
+  "curveball"
+ ],
+ "sources": [
+  {
+   "id": "so",
+   "title": "Zerologon – hacking Windows servers with a bunch of zeros",
+   "publisher": "Sophos",
+   "kind": "press",
+   "url": "https://www.sophos.com/en-us/blog/zerologon-hacking-windows-servers-with-a-bunch-of-zeros",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "sec",
+   "title": "ZeroLogon testing script",
+   "publisher": "Secura(GitHub)",
+   "kind": "research",
+   "url": "https://github.com/SecuraBV/CVE-2020-1472",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "atk",
+   "title": "Exploitation of Remote Services(T1210)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/techniques/T1210/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2020-1472 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2020-1472",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2020-1472 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2020-1472",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

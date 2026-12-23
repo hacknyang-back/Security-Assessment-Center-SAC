@@ -1,0 +1,360 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "heartbleed",
+ "cve": [
+  "CVE-2014-0160"
+ ],
+ "related_cve": [],
+ "name": "서버의 기억을 흘린 Heartbleed",
+ "nickname": "Heartbleed",
+ "summary": "OpenSSL이 \"내가 보낸 만큼 돌려줘\"라는 요청의 길이를 확인하지 않아, 요청 하나에 최대 64KB씩 서버 메모리가 밖으로 새어 나간 사건입니다.",
+ "category": "memory",
+ "tags": [
+  "OpenSSL",
+  "TLS",
+  "메모리 과다 읽기",
+  "C"
+ ],
+ "date": {
+  "value": "2014-04-07",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "hb",
+   "cert"
+  ]
+ },
+ "severity": {
+  "score": 7.5,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2014-0160",
+   "cve_published": "2014-04-07",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 5.0,
+     "severity": "medium",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-125"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2022-05-04",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "OpenSSL",
+   "versions": "1.0.1부터 1.0.1f까지",
+   "fixed": "1.0.1g",
+   "src": [
+    "hb",
+    "cert"
+   ]
+  },
+  {
+   "product": "OpenSSL 1.0.2 시험판",
+   "versions": "1.0.2-beta1까지",
+   "fixed": "이후 시험판",
+   "src": [
+    "cert"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "OpenSSL은 HTTPS 암호 통신을 맡는 라이브러리입니다. 2012년 3월 14일 1.0.1에 \"연결이 살아 있는지 확인하는\" 하트비트 기능이 들어갔는데, 받은 길이를 검사하는 코드가 빠져 있었습니다.",
+   "src": [
+    "wiki"
+   ]
+  },
+  {
+   "text": "2014년 4월에 구글의 Neel Mehta와 핀란드 회사 Codenomicon이 따로 발견했고, 4월 7일에 수정판 1.0.1g와 함께 공개됐습니다.",
+   "src": [
+    "wiki",
+    "hb"
+   ]
+  },
+  {
+   "text": "암호가 깨진 것이 아니라 암호를 다루는 프로그램의 메모리가 샌 사건입니다. 그래서 서버의 개인키, 쿠키, 비밀번호가 평문 그대로 나올 수 있었습니다.",
+   "src": [
+    "hb"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "하트비트 요청에는 \"보내는 글자\"와 \"그 글자의 길이\"가 따로 들어 있습니다. OpenSSL은 실제로 받은 양을 보지 않고 상대가 적어 낸 길이만 믿고 답장을 만들었습니다. 1글자를 보내고 6만 글자를 보냈다고 하면, 모자란 만큼을 바로 옆 메모리에서 채워 돌려준 것입니다.",
+  "src": [
+   "wiki"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "s",
+    "label": "HTTPS 서버",
+    "role": "victim"
+   },
+   {
+    "id": "m",
+    "label": "서버 메모리",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "s",
+    "title": "암호 연결을 시작함",
+    "detail": "로그인이나 인증서가 없어도 됩니다. 하트비트는 연결을 맺는 단계에서도 주고받을 수 있습니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "길이를 속인 하트비트를 보냄",
+    "detail": "실제 글자는 아주 짧은데 길이 칸에는 큰 수를 적습니다."
+   },
+   {
+    "from": "s",
+    "to": "m",
+    "title": "적힌 길이만큼 메모리를 복사함",
+    "detail": "받은 글자가 끝난 뒤에도 옆에 있던 내용까지 계속 읽습니다."
+   },
+   {
+    "from": "s",
+    "to": "a",
+    "title": "남의 기억이 섞인 답장을 보냄",
+    "detail": "한 번에 최대 64KB입니다. 어느 부분이 나올지는 공격자가 고를 수 없습니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "여러 번 되풀이해 조각을 모음",
+    "detail": "횟수 제한이 없어서 반복하면 세션 쿠키, 비밀번호, 개인키 조각이 모입니다."
+   }
+  ],
+  "result": "서버에 들어가지 않고도 통신 내용을 풀 열쇠나 다른 사용자의 로그인 정보를 얻습니다.",
+  "src": [
+   "hb",
+   "wiki",
+   "cert"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* p: 받은 하트비트, payload: 상대가 적어 낸 길이 */\nn2s(p, payload);\npl = p;\n\nbuffer = OPENSSL_malloc(1 + 2 + payload + 16);\nmemcpy(bp, pl, payload);        /* 실제로 받은 양과 비교하지 않음 */",
+  "fixed": "if (1 + 2 + 16 > s->s3->rrec.length)\n    return 0;                   /* 너무 짧으면 버림 */\nn2s(p, payload);\nif (1 + 2 + payload + 16 > s->s3->rrec.length)\n    return 0;                   /* 받은 양보다 길면 조용히 버림 */\npl = p;\n\nbuffer = OPENSSL_malloc(1 + 2 + payload + 16);\nmemcpy(bp, pl, payload);",
+  "why": "고친 것은 길이 검사 두 줄입니다. rrec.length가 실제로 받은 양이고 payload는 상대의 주장입니다. 1은 종류, 2는 길이 칸, 16은 채움 바이트입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "취약한 OpenSSL이 TLS 연결을 받는 포트에 닿기만 하면 됩니다.",
+  "settings": [
+   "하트비트 기능을 넣어 빌드한 OpenSSL이어야 합니다(기본값). 끄고 빌드한 것은 영향이 없습니다.",
+   "서버만이 아니라 클라이언트도 대상입니다. 악성 서버가 접속해 온 프로그램의 메모리를 읽을 수 있습니다."
+  ],
+  "src": [
+   "hb",
+   "wiki"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 서버 로그",
+    "what": "남지 않습니다. TLS 안쪽에서 끝나는 일이라 요청 기록이 생기지 않습니다."
+   },
+   {
+    "where": "네트워크 감시(IDS)",
+    "what": "하트비트 요청은 아주 작은데 답장은 큰 짝. 크기 차이가 가장 뚜렷한 흔적입니다."
+   }
+  ],
+  "detect": [
+   "Nmap 6.45부터 들어간 검사 스크립트와 Snort 규칙, Wireshark 필터로 확인할 수 있습니다.",
+   "버전 번호만 보지 말고 배포판이 따로 고쳐 넣었는지 함께 확인합니다."
+  ],
+  "limits": "이미 새어 나갔는지는 거의 확인할 수 없습니다. 그래서 \"샜다고 보고\" 열쇠를 모두 바꾸는 것이 원칙이 됐습니다.",
+  "src": [
+   "hb",
+   "wiki"
+  ]
+ },
+ "defense": {
+  "now": [
+   "OpenSSL을 고친 버전으로 올리고, 그 라이브러리를 쓰는 서비스를 모두 다시 시작합니다.",
+   "새 열쇠를 만들어 인증서를 다시 발급받고 옛 인증서는 폐기합니다.",
+   "그다음에 사용자 비밀번호와 세션을 바꿉니다. 고치기 전에 바꾸면 새 비밀번호도 샙니다."
+  ],
+  "later": [
+   "당장 올릴 수 없으면 하트비트를 빼고(-DOPENSSL_NO_HEARTBEATS) 다시 빌드합니다.",
+   "상대가 적어 낸 길이는 반드시 실제 받은 양과 비교합니다. 길이 검사를 언어가 해 주는 메모리 안전 언어도 방법입니다."
+  ],
+  "src": [
+   "hb",
+   "wiki",
+   "cert"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개 당시 신뢰된 인증서를 쓰는 보안 웹 서버의 약 17%(약 50만 대)가 취약한 것으로 추정됐습니다.",
+   "src": [
+    "wiki"
+   ]
+  },
+  {
+   "text": "캐나다 국세청에서 약 900명의 사회보험번호가 6시간 사이에 유출됐고 전자 신고가 며칠 멈췄습니다.",
+   "src": [
+    "wiki",
+    "cbc"
+   ]
+  },
+  {
+   "text": "미국 병원 그룹 Community Health Systems에서 환자 약 450만 명의 정보가 유출됐고 Heartbleed로 VPN 장비를 뚫은 것으로 보도됐습니다.",
+   "src": [
+    "cbc",
+    "wiki"
+   ]
+  },
+  {
+   "text": "2019년 7월에도 인터넷에서 취약한 장비가 91,063대 검색됐습니다(Shodan).",
+   "src": [
+    "wiki"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "상대가 말한 길이를 믿지 말고 직접 잰 길이와 비교합니다. 그리고 \"흔적이 없다\"는 \"피해가 없다\"가 아닙니다.",
+ "unverified": [
+  "CVSS 3.1은 7.5점이지만 개인키 유출 뒤에 이어지는 피해는 점수에 들어 있지 않습니다. 전체 피해 규모는 집계된 자료가 없습니다."
+ ],
+ "related": [
+  "citrixbleed",
+  "mongobleed",
+  "goto-fail"
+ ],
+ "sources": [
+  {
+   "id": "hb",
+   "title": "The Heartbleed Bug",
+   "publisher": "Codenomicon",
+   "kind": "research",
+   "url": "https://heartbleed.com/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cert",
+   "title": "VU#720951 OpenSSL TLS heartbeat extension read overflow",
+   "publisher": "CERT/CC",
+   "kind": "gov",
+   "url": "https://www.kb.cert.org/vuls/id/720951",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cbc",
+   "title": "Heartbleed bug used in huge Community Health Systems data breach",
+   "publisher": "CBC News",
+   "kind": "press",
+   "url": "https://www.cbc.ca/news/science/heartbleed-bug-used-in-huge-community-health-systems-data-breach-1.2741501",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "wiki",
+   "title": "Heartbleed",
+   "publisher": "위키백과(영어)",
+   "kind": "reference",
+   "url": "https://en.wikipedia.org/wiki/Heartbleed",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Add heartbeat extension bounds check",
+   "publisher": "OpenSSL",
+   "kind": "patch",
+   "url": "https://github.com/openssl/openssl/commit/96db9023b881d7cd9f379b0c154650d6c108e9a3",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2014-0160 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2014-0160",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2014-0160 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2014-0160",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}
