@@ -1,0 +1,126 @@
+{
+  "schema": "prism.demo/1",
+  "synthetic": true,
+  "project": "shop-demo",
+  "environment": "production-example",
+  "source": "lab-register",
+  "scope_revision": "S1",
+  "policy": "credential-review/1",
+  "expected_commit": "c2",
+  "expected_image": "img2",
+  "required_instances": [
+    "app-a",
+    "app-b"
+  ],
+  "required_checks": [
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6"
+  ],
+  "snapshot": "T3",
+  "records": [
+    {
+      "id": "E01",
+      "at": "2026-12-22T09:04:00+09:00",
+      "check": "C1",
+      "subject": "shop-source",
+      "result": "PASS",
+      "version": "c2",
+      "refs": "",
+      "detail": "수정 커밋 c2에서 지정한 인증정보의 평문 참조가 제거되었다는 검토 기록."
+    },
+    {
+      "id": "E02",
+      "at": "2026-12-22T09:08:00+09:00",
+      "check": "C3",
+      "subject": "shop-source",
+      "result": "PARTIAL",
+      "version": "",
+      "refs": "",
+      "detail": "저장소 이력 검토 완료. 배포 로그 검토 기록은 아직 없음."
+    },
+    {
+      "id": "E03",
+      "at": "2026-12-22T09:12:00+09:00",
+      "check": "C4",
+      "subject": "shop-image",
+      "result": "PASS",
+      "version": "img2",
+      "refs": "E01",
+      "detail": "c2에서 만든 이미지 img2의 해당 항목 검토 완료."
+    },
+    {
+      "id": "E04",
+      "at": "2026-12-22T09:16:00+09:00",
+      "check": "C5",
+      "subject": "app-a",
+      "result": "PASS",
+      "version": "img2",
+      "refs": "E03",
+      "detail": "운영 배포 기록이 img2를 가리킴."
+    },
+    {
+      "id": "E05",
+      "at": "2026-12-22T09:20:00+09:00",
+      "check": "C5",
+      "subject": "app-b",
+      "result": "FAIL",
+      "version": "img1",
+      "refs": "",
+      "detail": "운영 배포 기록이 이전 이미지 img1을 가리킴."
+    },
+    {
+      "id": "E06",
+      "at": "2026-12-22T09:24:00+09:00",
+      "check": "C2",
+      "subject": "db-access",
+      "result": "PASS",
+      "version": "",
+      "refs": "",
+      "detail": "관리자가 기존 인증정보 폐기 및 교체 확인서를 제출함. 원문 값은 포함하지 않음."
+    },
+    {
+      "id": "E07",
+      "at": "2026-12-22T09:28:00+09:00",
+      "check": "C3",
+      "subject": "shop-source",
+      "result": "PASS",
+      "version": "",
+      "refs": "E02",
+      "detail": "저장소 이력과 배포 로그를 모두 검토하고 노출 범위를 기록함."
+    },
+    {
+      "id": "E08",
+      "at": "2026-12-22T09:32:00+09:00",
+      "check": "C5",
+      "subject": "app-b",
+      "result": "PASS",
+      "version": "img2",
+      "refs": "E03",
+      "detail": "운영 배포 기록이 img2를 가리킴."
+    },
+    {
+      "id": "E09",
+      "at": "2026-12-22T09:36:00+09:00",
+      "check": "C6",
+      "subject": "shop-service",
+      "result": "PASS",
+      "version": "img2",
+      "refs": "E04|E06|E08",
+      "detail": "교체 후 app-a와 app-b가 img2에서 해당 기능 검증을 마쳤다는 기록."
+    },
+    {
+      "id": "E10",
+      "at": "2026-12-22T09:40:00+09:00",
+      "check": "C5",
+      "subject": "app-b",
+      "result": "FAIL",
+      "version": "img1",
+      "refs": "",
+      "detail": "app-b를 img1으로 되돌린 배포 기록이 추가됨."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+id,at,check,subject,result,version,refs,detail
+E01,2026-12-22T09:04:00+09:00,C1,shop-source,PASS,c2,,수정 커밋 c2에서 지정한 인증정보의 평문 참조가 제거되었다는 검토 기록.
+E02,2026-12-22T09:08:00+09:00,C3,shop-source,PARTIAL,,,저장소 이력 검토 완료. 배포 로그 검토 기록은 아직 없음.
+E03,2026-12-22T09:12:00+09:00,C4,shop-image,PASS,img2,E01,c2에서 만든 이미지 img2의 해당 항목 검토 완료.
+E04,2026-12-22T09:16:00+09:00,C5,app-a,PASS,img2,E03,운영 배포 기록이 img2를 가리킴.
+E05,2026-12-22T09:20:00+09:00,C5,app-b,FAIL,img1,,운영 배포 기록이 이전 이미지 img1을 가리킴.
