@@ -1,0 +1,329 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "copy-fail",
+ "cve": [
+  "CVE-2026-31431"
+ ],
+ "related_cve": [],
+ "name": "디스크는 그대로인데 root가 뚫린 Copy Fail",
+ "nickname": "Copy Fail",
+ "summary": "리눅스 커널의 암호 기능이 읽기 전용 파일의 메모리 사본에 4바이트를 써 버려서, 일반 사용자가 root가 될 수 있었던 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "Linux 커널",
+  "페이지 캐시",
+  "암호 API",
+  "로컬 권한 상승"
+ ],
+ "date": {
+  "value": "2026-04-29",
+  "label": "기술 내용 공개",
+  "src": [
+   "xint"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "Linux kernel"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-31431",
+   "cve_published": "2026-04-22",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Linux kernel",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-669",
+    "CWE-1288"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-05-01",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Linux 커널",
+   "versions": "4.14 이상, 각 계열의 수정판 미만",
+   "fixed": "7.0, 6.19.12, 6.18.22, 6.12.85, 6.6.137, 6.1.170, 5.15.204, 5.10.254",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "커널 4.14 때인 2017년에 암호 처리 속도를 높이려고 \"읽을 곳과 쓸 곳을 같은 메모리로 쓰는\" 변경이 들어갔습니다. 약 9년 뒤 이 변경이 보안 사고로 드러났습니다.",
+   "src": [
+    "xint",
+    "oss"
+   ]
+  },
+  {
+   "text": "보안 회사 Theori의 연구원 Taeyang Lee의 생각에서 출발해 AI 분석 도구 Xint Code로 커널의 암호 부분을 훑었고 약 한 시간 만에 찾았다고 밝혔습니다.",
+   "src": [
+    "xint"
+   ]
+  },
+  {
+   "text": "2026년 3월 23일에 커널 보안팀에 알렸고 4월 1일에 고친 코드가 들어갔습니다. 4월 22일에 CVE가 붙었고 29일에 자세한 내용이 공개됐습니다.",
+   "src": [
+    "xint"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "커널은 디스크 파일을 읽으면 그 내용을 메모리에 담아 두고 모두가 나눠 씁니다. 이것이 페이지 캐시입니다. 암호 API(AF_ALG)는 splice로 넘겨받은 이 공용 페이지를 \"쓰기 가능한 결과 칸\"에도 이어 붙였습니다. 여기에 authencesn이라는 암호 방식이 결과 칸 끝에 4바이트를 임시로 적는 버릇이 있었습니다. 둘이 만나자 읽기 권한만 있는 파일의 메모리 사본이 바뀌었습니다.",
+  "src": [
+   "xint",
+   "oss"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "u",
+    "label": "일반 사용자",
+    "role": "attacker"
+   },
+   {
+    "id": "k",
+    "label": "커널 암호 API",
+    "role": "component"
+   },
+   {
+    "id": "p",
+    "label": "페이지 캐시",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "root로 실행되는 프로그램",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "u",
+    "to": "k",
+    "title": "암호 소켓을 엶",
+    "detail": "AF_ALG 소켓은 대부분의 배포판에서 일반 사용자도 열 수 있습니다."
+   },
+   {
+    "from": "u",
+    "to": "k",
+    "title": "읽기 전용 파일의 페이지를 넘김",
+    "detail": "root 권한으로 실행되는 프로그램처럼 \"읽을 수는 있지만 고칠 수는 없는\" 파일을 splice로 연결합니다."
+   },
+   {
+    "from": "k",
+    "to": "p",
+    "title": "결과 칸 끝에 4바이트를 씀",
+    "detail": "복호화는 결국 실패로 끝나지만 임시로 적은 4바이트는 이미 파일의 메모리 사본에 들어간 뒤입니다."
+   },
+   {
+    "from": "u",
+    "to": "p",
+    "title": "되풀이해 원하는 부분을 바꿈",
+    "detail": "한 번에 4바이트씩이지만 자리와 값을 정할 수 있어 프로그램의 동작을 바꿀 수 있습니다."
+   },
+   {
+    "from": "u",
+    "to": "s",
+    "title": "바뀐 프로그램을 실행함",
+    "detail": "커널은 디스크가 아니라 메모리 사본을 실행하므로 바뀐 내용이 root 권한으로 돕니다."
+   }
+  ],
+  "result": "일반 계정에서 root가 됩니다. 페이지 캐시는 컨테이너끼리도 나눠 쓰므로 연구팀은 컨테이너 경계도 넘을 수 있다고 설명했습니다.",
+  "src": [
+   "xint",
+   "oss"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 속도를 위해 결과 칸(rx) 뒤에 입력 쪽 페이지를 이어 붙임 */\nsg_chain(rx_sgl, n + 1, tx_tag);     /* 파일의 공용 페이지일 수 있음 */\n\n/* 읽을 곳과 쓸 곳이 같다 */\naead_request_set_crypt(req, rx_sgl, rx_sgl, len, iv);",
+  "fixed": "/* 이어 붙이지 않고, 읽을 곳과 쓸 곳을 나눈다 */\naead_request_set_crypt(req, tx_sgl, rx_sgl, len, iv);\n/*                          읽기만   쓰기는 사용자 버퍼에만 */",
+  "why": "받은 자료를 제자리에서 바꾸면 복사가 줄어 빠르지만 그 자리가 내 것일 때만 안전합니다. 수정은 새 검사를 더한 것이 아니라 2017년의 속도 개선을 되돌려 읽는 곳과 쓰는 곳을 다시 나눈 것입니다.",
+  "src": [
+   "xint",
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "서버의 일반 사용자 계정이 필요함",
+  "interaction": "필요 없음",
+  "reach": "서버 안에서 프로그램을 실행할 수 있어야 합니다. 원격에서 바로 되지는 않습니다.",
+  "settings": [
+   "커널 4.14 이상이고 algif_aead 기능을 쓸 수 있어야 합니다.",
+   "연구팀은 Ubuntu 24.04, Amazon Linux 2023, RHEL 10.1, SUSE 16에서 확인했습니다.",
+   "웹 취약점으로 얻은 낮은 권한과 합쳐지면 서버 전체를 잃습니다."
+  ],
+  "src": [
+   "xint",
+   "oss",
+   "vulncheck"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "디스크의 파일",
+    "what": "바뀌지 않습니다. 커널이 이 페이지를 \"수정됨\"으로 표시하지 않아 디스크에 기록되지 않습니다."
+   },
+   {
+    "where": "실행 중인 시스템",
+    "what": "일반 사용자 프로그램이 AF_ALG 소켓을 여는 일은 드뭅니다. 곧이어 root 셸이 생기면 의심할 만합니다."
+   }
+  ],
+  "detect": [
+   "감사 도구(auditd, eBPF 기반 탐지)로 일반 사용자의 AF_ALG 소켓 생성을 기록합니다.",
+   "의심되면 재부팅하기 전에 메모리를 먼저 확보합니다. 캐시가 비워지면 바뀐 내용이 사라집니다."
+  ],
+  "limits": "디스크의 해시를 비교하는 무결성 검사로는 보이지 않습니다. 위의 탐지 방법은 원인에서 끌어낸 것이며, 읽은 원문에는 구체적인 탐지 규칙이 없었습니다.",
+  "src": [
+   "xint",
+   "vulncheck"
+  ]
+ },
+ "defense": {
+  "now": [
+   "배포판이 내놓은 커널로 올리고 재부팅합니다. 올리기만 하고 재부팅하지 않으면 옛 커널이 계속 돕니다.",
+   "바로 올릴 수 없으면 algif_aead 모듈을 못 불러오게 막습니다. 커널에 붙박이로 들어간 경우에는 이 방법이 듣지 않습니다."
+  ],
+  "later": [
+   "컨테이너의 seccomp 설정에서 AF_ALG 소켓을 막습니다. 쓰지 않는 커널 기능을 줄이면 이런 종류를 통째로 피합니다.",
+   "여러 사람이 쓰는 서버와 CI 서버를 먼저 고칩니다. 남의 코드를 돌리는 곳이 가장 위험합니다."
+  ],
+  "src": [
+   "oss",
+   "xint"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 2026년 5월 1일에 실제 공격에 쓰인 취약점 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "VulnCheck는 유효한 공개 공격 코드가 140개를 넘는다며 \"2026년에 가장 많이 연구된 취약점\"이라고 했습니다.",
+   "src": [
+    "vulncheck"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "Theori는 \"AI의 도움을 받았지만 연구원의 통찰에서 시작했다\"고 밝혔습니다. 도구는 Xint Code입니다.",
+   "src": [
+    "xint",
+    "vulncheck"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "빠르게 하려고 복사를 없앨 때는 \"이 메모리가 정말 내 것인가\"를 먼저 묻습니다. 그리고 디스크가 깨끗하다고 시스템이 깨끗한 것은 아닙니다.",
+ "unverified": [
+  "어떤 공격 집단이 어디에 썼는지는 읽은 원문에서 확인하지 못했습니다. CISA 목록에 들어 있다는 사실만 확인했습니다."
+ ],
+ "related": [
+  "dirty-pipe",
+  "dirty-cow",
+  "dirty-frag"
+ ],
+ "sources": [
+  {
+   "id": "xint",
+   "title": "Copy Fail: 732 Bytes to Root on Every Major Linux Distribution",
+   "publisher": "Xint(Theori)",
+   "kind": "research",
+   "url": "https://xint.io/blog/copy-fail-linux-distributions",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "oss",
+   "title": "CVE-2026-31431: CopyFail: linux local privilege scalation",
+   "publisher": "oss-security(Openwall)",
+   "kind": "research",
+   "url": "https://openwall.com/lists/oss-security/2026/04/29/23",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "vulncheck",
+   "title": "Copy Fail and Its Descendants: A Real Human's Guide to Kernel Page-Cache LPEs",
+   "publisher": "VulnCheck",
+   "kind": "research",
+   "url": "https://www.vulncheck.com/blog/copy-fails-descendants-recent-linux-lpes",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "crypto: algif_aead - Revert to operating out-of-place",
+   "publisher": "Linux 커널",
+   "kind": "patch",
+   "url": "https://git.kernel.org/stable/c/a664bf3d603dc3bdcf9ae47cc21e0daec706d7a5",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-31431 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-31431",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-31431 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-31431",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

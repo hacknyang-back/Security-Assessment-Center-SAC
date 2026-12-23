@@ -1,0 +1,240 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "shai-hulud",
+ "cve": [],
+ "related_cve": [],
+ "name": "스스로 퍼지는 npm 벌레 샤이 훌루드",
+ "nickname": "Shai-Hulud",
+ "summary": "개발자의 열쇠를 훔쳐 그 사람이 만든 다른 패키지까지 감염시키며, 사람 손 없이 스스로 퍼진 npm 공급망 공격입니다.",
+ "category": "supply",
+ "tags": [
+  "npm",
+  "웜",
+  "토큰 탈취",
+  "공급망",
+  "자동 전파"
+ ],
+ "date": {
+  "value": "2025-09-15",
+  "label": "퍼지기 시작",
+  "src": [
+   "bc"
+  ]
+ },
+ "severity": {
+  "score": null,
+  "version": null,
+  "level": null,
+  "by": null
+ },
+ "facts": [],
+ "affected": [
+  {
+   "product": "npm 패키지",
+   "versions": "2025년 9월 중순에 올라온 감염 버전 수백 개",
+   "fixed": "9월 16일 이전 버전으로 고정하거나 정상 새 버전 사용",
+   "src": [
+    "cisa",
+    "bc"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "이름은 소설 \"듄\"에 나오는 거대한 모래벌레입니다. 악성 코드가 훔친 자료를 올리는 공개 저장소의 이름이 \"Shai-Hulud\"였습니다.",
+   "src": [
+    "bc",
+    "cisa"
+   ]
+  },
+  {
+   "text": "일주일에 200만 번 넘게 내려받는 @ctrl/tinycolor와 보안 회사 CrowdStrike의 패키지도 감염됐습니다. CrowdStrike의 보안 제품 자체는 영향이 없었습니다.",
+   "src": [
+    "bc"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "npm에는 패키지를 설치하면 자동으로 실행되는 설치 스크립트가 있습니다. 그리고 개발자 컴퓨터와 빌드 서버에는 패키지를 올릴 수 있는 열쇠가 저장돼 있습니다. 둘이 만나면 \"설치하는 사람이 다음 전파자\"가 됩니다.",
+  "src": [
+   "bc",
+   "cisa"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "p",
+    "label": "감염된 패키지",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "개발자와 빌드 서버",
+    "role": "victim"
+   },
+   {
+    "id": "o",
+    "label": "그 개발자의 다른 패키지",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "p",
+    "title": "첫 패키지에 악성 코드를 넣음",
+    "detail": "훔친 열쇠로 정상 패키지의 새 버전을 올립니다."
+   },
+   {
+    "from": "d",
+    "to": "p",
+    "title": "평소처럼 설치함",
+    "detail": "설치 스크립트가 저절로 실행됩니다."
+   },
+   {
+    "from": "p",
+    "to": "d",
+    "title": "열쇠를 찾아 모음",
+    "detail": "공개된 비밀값 검색 도구(TruffleHog)로 GitHub, npm, 클라우드 열쇠를 찾습니다."
+   },
+   {
+    "from": "p",
+    "to": "o",
+    "title": "그 열쇠로 다른 패키지까지 감염시킴",
+    "detail": "받아서 고치고 다시 올리는 일을 자동으로 합니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "훔친 열쇠를 밖으로 보냄",
+    "detail": "피해자 계정에 공개 저장소를 만들어 올리거나 웹 주소로 보냅니다."
+   }
+  ],
+  "result": "감염이 사람 손 없이 이어지고 열쇠가 공개됩니다.",
+  "src": [
+   "bc",
+   "cisa"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "yaml",
+  "vulnerable": "# 설치할 때마다 새 버전을 받고, 설치 스크립트도 실행\n- run: npm install\n  env:\n    NPM_TOKEN: ${{ secrets.NPM_TOKEN }}   # 설치 단계에도 열쇠가 보임",
+  "fixed": "# 적어 둔 버전만 받고, 설치 스크립트는 끔\n- run: npm ci --ignore-scripts\n# 열쇠는 올리는 단계에서만, 짧게 쓰고 버리는 방식으로\n- run: npm publish --provenance",
+  "why": "세 가지를 나눕니다. 어떤 버전을 받을지 고정하고, 설치할 때 남의 코드를 돌리지 않고, 열쇠는 필요한 단계에만 줍니다. 스크립트가 꼭 필요한 패키지는 따로 허용합니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "해당 없음",
+  "interaction": "감염된 버전을 설치하면 됨",
+  "reach": "npm 패키지를 쓰는 모든 개발 환경",
+  "settings": [
+   "설치 스크립트가 켜져 있고(기본값) 열쇠가 그 컴퓨터에 있으면 다음 전파자가 됩니다."
+  ],
+  "src": [
+   "bc",
+   "cisa"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "GitHub 계정",
+    "what": "만든 기억이 없는 \"Shai-Hulud\"라는 공개 저장소"
+   },
+   {
+    "where": "저장소의 .github/workflows 폴더",
+    "what": "`shai-hulud`가 이름에 든 자동화 파일"
+   },
+   {
+    "where": "설치된 패키지 폴더",
+    "what": "설치 스크립트가 부르는 커다란 `bundle.js`"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "`webhook.site`로 나간 연결"
+   }
+  ],
+  "detect": [
+   "잠금 파일(package-lock.json)에서 9월 중순에 올라온 버전을 찾습니다."
+  ],
+  "limits": "npm이 감염 버전을 지웠어도 이미 받은 캐시와 컨테이너 이미지에는 남아 있을 수 있습니다.",
+  "src": [
+   "cisa",
+   "bc"
+  ]
+ },
+ "defense": {
+  "now": [
+   "개발자의 GitHub, npm, 클라우드 열쇠를 모두 바꿉니다.",
+   "패키지를 9월 16일 이전에 나온 버전으로 고정합니다.",
+   "바깥으로 나가는 `webhook.site` 연결을 막습니다."
+  ],
+  "later": [
+   "개발자 계정에 피싱에 강한 추가 인증을 씁니다.",
+   "새 버전은 며칠 묵혔다가 받습니다.",
+   "설치 스크립트를 기본으로 끕니다."
+  ],
+  "src": [
+   "cisa"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA는 500개가 넘는 패키지가 감염됐다고 밝혔습니다. 초기에 BleepingComputer는 최소 187개로 전했습니다.",
+   "src": [
+    "cisa",
+    "bc"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "공급망 공격이 벌레가 됐습니다. 개발자 한 사람의 열쇠가 그 사람을 믿는 모두에게 이어집니다.",
+ "unverified": [
+  "이 카드는 9월의 첫 번째 확산만 다룹니다. 11월의 두 번째 확산은 원문을 확인하지 않아 적지 않았습니다."
+ ],
+ "related": [
+  "tanstack",
+  "axios-npm",
+  "tj-actions",
+  "xz-backdoor"
+ ],
+ "sources": [
+  {
+   "id": "cisa",
+   "title": "Widespread Supply Chain Compromise Impacting npm Ecosystem",
+   "publisher": "CISA",
+   "kind": "gov",
+   "url": "https://www.cisa.gov/news-events/alerts/2025/09/23/widespread-supply-chain-compromise-impacting-npm-ecosystem",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "bc",
+   "title": "Self-propagating supply chain attack hits 187 npm packages",
+   "publisher": "BleepingComputer",
+   "kind": "press",
+   "url": "https://www.bleepingcomputer.com/news/security/self-propagating-supply-chain-attack-hits-187-npm-packages/",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

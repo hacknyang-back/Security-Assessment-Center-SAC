@@ -1,0 +1,292 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "runc-escape",
+ "cve": [
+  "CVE-2019-5736"
+ ],
+ "related_cve": [],
+ "name": "컨테이너가 자기를 실행한 도구를 바꿔치기한 runC 탈출",
+ "nickname": "runC 탈출",
+ "summary": "컨테이너 안의 root가 컨테이너를 띄우는 호스트 프로그램 runC를 덮어써, 다음 실행 때 호스트의 root가 되는 취약점입니다.",
+ "category": "cloud",
+ "tags": [
+  "컨테이너 탈출",
+  "Docker",
+  "Kubernetes",
+  "파일 덮어쓰기"
+ ],
+ "date": {
+  "value": "2019-02-11",
+  "label": "공개",
+  "src": [
+   "oss"
+  ]
+ },
+ "severity": {
+  "score": 8.6,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2019-5736",
+   "cve_published": "2019-02-11",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.6,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "2.0",
+     "score": 9.3,
+     "severity": "high",
+     "vector": "AV:N/AC:M/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-78"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "runC",
+   "versions": "1.0-rc6 이하",
+   "fixed": "수정 커밋이 들어간 이후 버전",
+   "src": [
+    "cve",
+    "oss"
+   ]
+  },
+  {
+   "product": "Docker",
+   "versions": "18.09.2 미만",
+   "fixed": "18.09.2",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "runC는 Docker, containerd, Kubernetes가 컨테이너를 실제로 띄울 때 부르는 작은 프로그램입니다. 호스트에서 root로 실행됩니다.",
+   "src": [
+    "oss",
+    "unit42"
+   ]
+  },
+  {
+   "text": "연구자 Adam Iwaniuk와 Borys Popławski가 찾았고, 관리자인 Aleksa Sarai가 고치는 과정에서 다른 컨테이너 도구인 LXC에도 비슷한 문제가 있다는 것을 확인했습니다.",
+   "src": [
+    "oss"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "리눅스에는 \"지금 실행 중인 프로그램 파일\"을 가리키는 특별한 경로(/proc/self/exe)가 있습니다. runC는 컨테이너 안으로 들어가 사용자의 명령으로 바뀌기 직전까지 컨테이너 안에 잠깐 존재합니다. 이때 컨테이너 쪽에서 이 경로를 열면 호스트에 있는 진짜 runC 파일이 손에 잡힙니다.",
+  "src": [
+   "oss",
+   "unit42"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "악성 컨테이너",
+    "role": "attacker"
+   },
+   {
+    "id": "o",
+    "label": "관리자",
+    "role": "victim"
+   },
+   {
+    "id": "r",
+    "label": "호스트의 runC",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "호스트",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "a",
+    "title": "함정을 놓음",
+    "detail": "컨테이너 안의 흔한 명령(예: 셸)을 \"나를 실행한 프로그램을 다시 실행하라\"는 내용으로 바꿔 둡니다."
+   },
+   {
+    "from": "o",
+    "to": "r",
+    "title": "컨테이너를 띄우거나 들어감",
+    "detail": "악성 이미지를 실행하거나 이미 뚫린 컨테이너에 docker exec로 접속합니다."
+   },
+   {
+    "from": "r",
+    "to": "a",
+    "title": "runC가 컨테이너 안에서 다시 실행됨",
+    "detail": "함정 때문에 컨테이너 안의 프로세스가 호스트의 runC 파일을 가리키게 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "r",
+    "title": "runC 파일을 덮어씀",
+    "detail": "실행이 끝나는 순간을 기다렸다가 파일에 자기 내용을 씁니다."
+   },
+   {
+    "from": "r",
+    "to": "h",
+    "title": "다음 실행 때 공격자의 내용이 돎",
+    "detail": "누군가 컨테이너를 또 띄우면 호스트의 root로 실행됩니다."
+   }
+  ],
+  "result": "컨테이너 하나에서 호스트의 root를 얻습니다.",
+  "src": [
+   "oss",
+   "unit42"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "/* 호스트의 실행 파일인 채로 컨테이너 안에 들어감 */\nint main(int argc, char **argv) {\n    join_container_namespaces();\n    execve(user_command, user_args, env);   /* 이 사이에 노출됨 */\n}",
+  "fixed": "int main(int argc, char **argv) {\n    if (!running_from_sealed_copy()) {\n        int fd = memfd_create(\"runc\", MFD_ALLOW_SEALING);\n        copy_self_to(fd);                   /* 메모리에 사본을 만들고 */\n        fcntl(fd, F_ADD_SEALS, ALL_SEALS);  /* 못 고치게 봉인한 뒤 */\n        fexecve(fd, argv, environ);         /* 사본으로 다시 시작 */\n    }\n    join_container_namespaces();\n    execve(user_command, user_args, env);\n}",
+  "why": "컨테이너 안에서 보이는 것은 이제 봉인된 메모리 사본입니다. 덮어쓸 수도 없고, 덮어써도 호스트의 파일이 아닙니다. 위험한 곳에 들어갈 때 원본이 아니라 사본을 들고 가는 방식입니다.",
+  "src": [
+   "oss"
+  ],
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "컨테이너 안에서 root로 코드를 실행할 수 있어야 함",
+  "interaction": "관리자가 악성 이미지를 실행하거나 뚫린 컨테이너에 exec로 들어가야 함",
+  "reach": "컨테이너 내부",
+  "settings": [
+   "컨테이너 안이 root이고 호스트의 root와 같은 번호를 쓰는 기본 설정이면 됩니다.",
+   "Docker의 기본 AppArmor 정책으로는 막히지 않습니다.",
+   "사용자 네임스페이스를 켰거나 SELinux가 컨테이너용 규칙(container_t)으로 돌면 막힙니다."
+  ],
+  "src": [
+   "oss"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "호스트의 runC 파일",
+    "what": "크기, 해시, 수정 시각이 패키지 원본과 다릅니다."
+   },
+   {
+    "where": "Docker 동작",
+    "what": "덮어쓴 뒤 컨테이너 실행이 이상한 오류로 실패할 수 있습니다."
+   }
+  ],
+  "detect": [
+   "패키지 관리자의 검증 기능으로 runC 파일이 원본인지 확인합니다.",
+   "출처를 모르는 이미지를 실행한 기록과 docker exec 기록을 함께 봅니다."
+  ],
+  "limits": "원문에는 탐지 안내가 없습니다. 위의 방법은 일반적인 무결성 점검입니다.",
+  "src": [
+   "oss"
+  ]
+ },
+ "defense": {
+  "now": [
+   "runC와 Docker, containerd를 고친 버전으로 올립니다.",
+   "출처가 분명한 이미지만 실행합니다."
+  ],
+  "later": [
+   "컨테이너 안의 프로그램을 root가 아닌 사용자로 실행합니다. Dockerfile의 USER 한 줄이 큰 차이를 만듭니다.",
+   "사용자 네임스페이스나 rootless 방식을 씁니다."
+  ],
+  "src": [
+   "oss",
+   "unit42"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Docker와 Kubernetes가 함께 쓰는 부품이라 컨테이너를 쓰는 대부분의 환경이 업데이트 대상이 됐습니다.",
+   "src": [
+    "oss",
+    "unit42"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "컨테이너 안의 root는 \"안전한 root\"가 아닙니다. 필요 없으면 root로 실행하지 않는 것이 가장 싼 방어입니다.",
+ "unverified": [
+  "실제 공격에 쓰였다는 공식 기록은 읽은 원문과 CISA 목록에서 찾지 못했습니다."
+ ],
+ "related": [
+  "leaky-vessels",
+  "cgroup-escape",
+  "nvidiascape"
+ ],
+ "sources": [
+  {
+   "id": "oss",
+   "title": "CVE-2019-5736: runc container breakout (all versions)",
+   "publisher": "oss-security",
+   "kind": "vendor",
+   "url": "https://seclists.org/oss-sec/2019/q1/119",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "unit42",
+   "title": "Breaking out of Docker via runC: Explaining CVE-2019-5736",
+   "publisher": "Palo Alto Networks Unit 42",
+   "kind": "research",
+   "url": "https://unit42.paloaltonetworks.com/breaking-docker-via-runc-explaining-cve-2019-5736/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2019-5736 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2019-5736",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2019-5736 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-5736",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

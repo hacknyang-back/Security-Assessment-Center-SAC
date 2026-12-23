@@ -1,0 +1,300 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "spectre",
+ "cve": [
+  "CVE-2017-5753"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2017-5715",
+   "note": "갈림길의 목적지를 속이는 스펙터 2"
+  },
+  {
+   "id": "CVE-2019-1125",
+   "note": "나중에 나온 스펙터 1의 변형(swapgs)"
+  }
+ ],
+ "name": "미리 짐작하는 버릇을 속인 스펙터",
+ "nickname": "Spectre",
+ "summary": "CPU가 \"이번에도 그렇겠지\" 하고 미리 짐작하는 버릇을 길들여, 검사를 건너뛰고 남의 비밀을 건드리게 만드는 결함입니다. 거의 모든 현대 CPU가 해당합니다.",
+ "category": "hardware",
+ "tags": [
+  "CPU",
+  "분기 예측",
+  "추측 실행",
+  "곁가지 정보"
+ ],
+ "date": {
+  "value": "2018-01-03",
+  "label": "공개",
+  "src": [
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 5.6,
+  "version": "3.1",
+  "level": "medium",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2017-5753",
+   "cve_published": "2018-01-04",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 5.6,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:C/C:H/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 5.6,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:C/C:H/I:N/A:N",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 4.7,
+     "severity": "medium",
+     "vector": "AV:L/AC:M/Au:N/C:C/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-203"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "인텔 Core와 Xeon",
+   "versions": "추측 실행을 하는 제품",
+   "fixed": "코드마다 막는 표시와 CPU 기능을 함께 씀",
+   "src": [
+    "sp"
+   ]
+  },
+  {
+   "product": "AMD EPYC와 Zen, 고급형 ARM, 애플 CPU, IBM POWER",
+   "versions": "추측 실행을 하는 제품",
+   "fixed": "위와 같음",
+   "src": [
+    "sp"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "멜트다운과 함께 공개됐지만 성격이 다릅니다. 멜트다운은 지도를 나눠 한 번에 막았고, 스펙터는 위험한 코드를 하나하나 찾아 고쳐야 해서 지금도 끝나지 않았습니다.",
+   "src": [
+    "sp"
+   ]
+  },
+  {
+   "text": "리눅스 문서는 이후에 나온 변형까지 계속 더하고 있습니다. 이름이 유령(Spectre)인 까닭이 여기에 있습니다.",
+   "src": [
+    "sp"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "프로그램에는 \"번호가 범위 안이면 읽어라\" 같은 검사가 많습니다. CPU는 검사 결과를 기다리지 않고 지난번처럼 될 것이라 짐작해 먼저 읽습니다. 공격자가 옳은 번호를 여러 번 넣어 길들인 다음 범위 밖의 번호를 넣으면, CPU는 검사가 끝나기 전에 읽으면 안 되는 자료를 만지고 그 흔적을 캐시에 남깁니다.",
+  "src": [
+   "sp",
+   "spec"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자 프로그램",
+    "role": "attacker"
+   },
+   {
+    "id": "v",
+    "label": "검사가 있는 정상 코드",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "CPU의 짐작 장치",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "비밀 자료",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "v",
+    "title": "옳은 번호를 여러 번 넣음",
+    "detail": "검사를 늘 통과하게 해서 버릇을 들입니다."
+   },
+   {
+    "from": "v",
+    "to": "c",
+    "title": "\"이번에도 통과\"라고 배움",
+    "detail": "갈림길마다 지난 결과를 기억합니다."
+   },
+   {
+    "from": "a",
+    "to": "v",
+    "title": "범위를 벗어난 번호를 넣음",
+    "detail": "검사 결과는 곧 \"안 됨\"으로 나올 것입니다."
+   },
+   {
+    "from": "c",
+    "to": "s",
+    "title": "결과가 나오기 전에 미리 읽음",
+    "detail": "읽은 값에 따라 다른 칸을 만져 흔적이 남습니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "시간을 재서 값을 알아냄",
+    "detail": "빨리 나오는 칸이 비밀 값을 말해 줍니다."
+   }
+  ],
+  "result": "검사가 올바른 프로그램에서도 비밀이 샙니다. 가상 머신과 브라우저의 벽도 넘을 수 있습니다.",
+  "src": [
+   "sp",
+   "spec"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "int load_array(int *array, unsigned int index)\n{\n    if (index >= MAX_ARRAY_ELEMS)\n        return 0;\n    else\n        return array[index];   /* 검사가 끝나기 전에 읽힐 수 있음 */\n}",
+  "fixed": "int load_array(int *array, unsigned int index)\n{\n    if (index >= MAX_ARRAY_ELEMS)\n        return 0;\n    else {\n        index = array_index_nospec(index, MAX_ARRAY_ELEMS);\n        return array[index];\n    }\n}",
+  "why": "왼쪽 코드는 틀린 곳이 없습니다. 그래도 샙니다. `array_index_nospec()`은 미리 짐작하는 동안에도 번호가 범위를 넘지 못하게 계산으로 묶습니다. 리눅스 커널 문서에 실린 예시입니다.",
+  "src": [
+   "spec"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "컴퓨터에서 프로그램을 실행할 수 있으면 됨",
+  "interaction": "필요 없음",
+  "reach": "같은 컴퓨터 안. 네트워크로 하는 변형도 있으나 느리고 불안정함",
+  "settings": [
+   "공격자가 값을 넣을 수 있는 \"검사 뒤에 읽는 코드\"가 있어야 합니다."
+  ],
+  "src": [
+   "sp"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "시스템 기록",
+    "what": "남는 흔적이 거의 없음"
+   },
+   {
+    "where": "`/sys/devices/system/cpu/vulnerabilities/spectre_v1`과 `spectre_v2`",
+    "what": "막는 장치의 상태"
+   }
+  ],
+  "detect": [
+   "모든 서버에서 위 파일을 모아 막는 장치가 꺼진 곳을 찾습니다."
+  ],
+  "limits": "메모리를 바꾸지 않고 읽기만 하므로 공격 여부는 알기 어렵습니다.",
+  "src": [
+   "sp"
+  ]
+ },
+ "defense": {
+  "now": [
+   "운영체제, CPU 펌웨어, 브라우저를 업데이트합니다."
+  ],
+  "later": [
+   "믿을 수 없는 코드를 돌리는 서비스는 고객마다 프로세스와 컴퓨터를 나눕니다.",
+   "비밀 값을 다루는 코드는 갈림길 없이 짜는 방법을 씁니다."
+  ],
+  "src": [
+   "sp"
+  ]
+ },
+ "impact": [
+  {
+   "text": "확인된 실제 공격은 읽은 원문에 없습니다. 리눅스 문서도 네트워크로 하는 공격은 위험이 낮다고 봅니다.",
+   "src": [
+    "sp"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "코드가 맞아도 그것을 실행하는 기계가 다르게 움직일 수 있습니다. 보안의 바닥은 생각보다 깊습니다.",
+ "unverified": [
+  "제조사별 자세한 해당 모델은 적지 않았습니다."
+ ],
+ "related": [
+  "meltdown",
+  "nvidiascape"
+ ],
+ "sources": [
+  {
+   "id": "sp",
+   "title": "Spectre Side Channels",
+   "publisher": "리눅스 커널 문서",
+   "kind": "reference",
+   "url": "https://github.com/torvalds/linux/blob/master/Documentation/admin-guide/hw-vuln/spectre.rst",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "spec",
+   "title": "Speculation",
+   "publisher": "리눅스 커널 문서",
+   "kind": "reference",
+   "url": "https://github.com/torvalds/linux/blob/master/Documentation/staging/speculation.rst",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2017-5753 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2017-5753",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2017-5753 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2017-5753",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

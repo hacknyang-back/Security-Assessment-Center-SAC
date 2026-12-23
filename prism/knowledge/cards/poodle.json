@@ -1,0 +1,262 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "poodle",
+ "cve": [
+  "CVE-2014-3566"
+ ],
+ "related_cve": [],
+ "name": "18년 묵은 암호를 되살린 푸들",
+ "nickname": "POODLE",
+ "summary": "최신 암호를 쓰던 브라우저를 일부러 낡은 SSL 3.0으로 내려가게 한 뒤, 로그인 쿠키를 한 글자씩 알아낼 수 있던 프로토콜의 약점입니다.",
+ "category": "protocol",
+ "tags": [
+  "SSL 3.0",
+  "내림 공격",
+  "채움 글자",
+  "프로토콜 은퇴"
+ ],
+ "date": {
+  "value": "2014-10-14",
+  "label": "공개",
+  "src": [
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 3.4,
+  "version": "3.1",
+  "level": "low",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2014-3566",
+   "cve_published": "2014-10-15",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 3.4,
+     "severity": "low",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 3.4,
+     "severity": "low",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:N/A:N",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 4.3,
+     "severity": "medium",
+     "vector": "AV:N/AC:M/Au:N/C:P/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-329",
+    "CWE-310"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "SSL 3.0",
+   "versions": "이 프로토콜을 쓰는 모든 제품",
+   "fixed": "고칠 수 없음. SSL 3.0을 끔",
+   "src": [
+    "rh",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "SSL 3.0은 1996년에 나온 낡은 방식입니다. 거의 아무도 쓰지 않았지만 \"혹시 몰라서\" 브라우저와 서버에 남아 있었습니다.",
+   "src": [
+    "rh"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "두 가지가 겹쳤습니다. 첫째, SSL 3.0은 자료의 빈칸을 메우는 채움 글자가 무엇인지 확인하지 않습니다. 그래서 바꿔치기한 자료가 256번에 한 번은 통과하고, 통과했다는 사실이 한 글자를 알려 줍니다. 둘째, 브라우저는 연결이 실패하면 더 낡은 방식으로 다시 시도합니다.",
+  "src": [
+   "rh"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "중간의 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "피해자의 브라우저",
+    "role": "victim"
+   },
+   {
+    "id": "s",
+    "label": "은행 서버",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "b",
+    "title": "최신 방식의 연결을 일부러 끊음",
+    "detail": "브라우저는 서버가 낡아서 그렇다고 오해합니다."
+   },
+   {
+    "from": "b",
+    "to": "s",
+    "title": "SSL 3.0으로 다시 연결함",
+    "detail": "아직 낡은 방식을 켜 둔 서버가 받아 줍니다."
+   },
+   {
+    "from": "a",
+    "to": "b",
+    "title": "요청을 계속 보내게 만듦",
+    "detail": "다른 창에 띄운 스크립트가 같은 은행 주소로 요청을 되풀이합니다. 쿠키는 저절로 붙습니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "쿠키 조각을 채움 자리에 끼워 넣음",
+    "detail": "서버가 받아 주면 그 글자가 무엇인지 계산됩니다."
+   },
+   {
+    "from": "s",
+    "to": "a",
+    "title": "한 글자씩 모아 쿠키를 완성함",
+    "detail": "한 글자에 평균 256번이면 됩니다."
+   }
+  ],
+  "result": "비밀번호 없이 피해자로 로그인한 상태를 얻습니다.",
+  "src": [
+   "rh"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "nginx",
+  "vulnerable": "# 오래된 손님을 위해 낡은 방식도 받아 줌\nssl_protocols SSLv3 TLSv1 TLSv1.1 TLSv1.2;",
+  "fixed": "# 낡은 방식은 켜 두지 않음\nssl_protocols TLSv1.2 TLSv1.3;",
+  "why": "프로토콜 자체의 약점이라 코드를 고쳐서 해결할 수 없습니다. 끄는 것이 수정입니다. 켜 두기만 해도 최신 방식을 쓰는 손님까지 끌려 내려옵니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "피해자가 공격자의 스크립트가 도는 페이지를 열어 두어야 함",
+  "reach": "통신의 중간에 있어야 함",
+  "settings": [
+   "브라우저와 서버가 모두 SSL 3.0을 켜 두어야 합니다."
+  ],
+  "src": [
+   "rh"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 서버 기록",
+    "what": "최신 브라우저인데 SSL 3.0으로 접속한 기록"
+   },
+   {
+    "where": "웹 접속 기록",
+    "what": "한 사람이 같은 주소로 짧은 시간에 수천 번 요청"
+   }
+  ],
+  "detect": [
+   "서버 기록에 TLS 버전을 남기도록 설정하고 브라우저 이름과 비교합니다."
+  ],
+  "limits": "버전을 기록하지 않으면 보이지 않습니다.",
+  "src": [
+   "rh"
+  ]
+ },
+ "defense": {
+  "now": [
+   "서버에서 SSL 3.0을 끕니다. TLS 1.0과 1.1도 함께 끕니다.",
+   "메일, VPN, 관리 화면처럼 웹이 아닌 곳도 확인합니다."
+  ],
+  "later": [
+   "낡은 방식을 언제 끌지 날짜를 미리 정해 둡니다."
+  ],
+  "src": [
+   "rh"
+  ]
+ },
+ "impact": [
+  {
+   "text": "확인된 피해 사례는 읽은 원문에 없습니다.",
+   "src": [
+    "rh"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"혹시 몰라\" 남겨 둔 낡은 문으로 새 문의 손님까지 끌려갑니다. 쓰지 않는 방식은 끄는 것이 수정입니다.",
+ "unverified": [
+  "1996년이라는 연도와 찾은 사람(Google의 연구진)은 널리 알려져 있지만 읽은 원문에는 나오지 않습니다."
+ ],
+ "related": [
+  "heartbleed",
+  "goto-fail",
+  "krack",
+  "curveball"
+ ],
+ "sources": [
+  {
+   "id": "rh",
+   "title": "POODLE - An SSL 3.0 Vulnerability (CVE-2014-3566)",
+   "publisher": "Red Hat",
+   "kind": "vendor",
+   "url": "https://www.redhat.com/en/blog/poodle-ssl-30-vulnerability-cve-2014-3566",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2014-3566 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2014-3566",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2014-3566 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2014-3566",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

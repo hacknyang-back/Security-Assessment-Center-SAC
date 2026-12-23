@@ -1,0 +1,320 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "starlette-host",
+ "cve": [
+  "CVE-2026-48710"
+ ],
+ "related_cve": [],
+ "name": "주소를 두 번 다르게 읽은 BadHost",
+ "nickname": "BadHost",
+ "summary": "파이썬 웹 뼈대 Starlette가 요청 주소를 두 가지 방법으로 읽어, 문지기가 본 주소와 실제로 열린 주소가 달라지던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "Python",
+  "FastAPI",
+  "Host 헤더",
+  "인증 우회",
+  "AI 서버"
+ ],
+ "date": {
+  "value": "2026-05-21",
+  "label": "공지와 수정판",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "severity": {
+  "score": 6.5,
+  "version": "3.1",
+  "level": "medium",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-48710",
+   "cve_published": "2026-05-26",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 6.5,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 6.5,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+     "by": "GitHub",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 6.5,
+     "severity": "medium",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N",
+     "by": "Red Hat",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-444",
+    "CWE-1289"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-09-02",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Starlette(FastAPI와 많은 AI 서버의 바탕)",
+   "versions": "1.0.1 미만",
+   "fixed": "1.0.1",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Starlette는 FastAPI의 바탕입니다. vLLM, LiteLLM, MCP 서버처럼 AI 서비스를 띄우는 프로그램들도 여기에 올라타 있습니다.",
+   "src": [
+    "badhost"
+   ]
+  },
+  {
+   "text": "X41 D-Sec의 전문가가 OSTIF가 후원한 점검에서 직접 코드를 읽어 찾았습니다. 발견자들은 \"AI가 취약점 만 개를 찾는 동안 이것은 찾지 못했다\"며 사람의 분석이 여전히 필요하다고 적었습니다.",
+   "src": [
+    "badhost",
+    "ostif"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "길을 찾는 코드(라우터)는 요청의 진짜 경로를 봤습니다. 그런데 `request.url`은 상대가 보낸 Host 값과 경로를 이어 붙인 다음 다시 나눠서 만들었습니다. Host 값에 `/`나 `?` 같은 글자를 넣으면 나누는 자리가 밀려, `request.url.path`가 실제 경로와 달라집니다.",
+  "src": [
+   "ghsa",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "권한 검사 코드",
+    "role": "component"
+   },
+   {
+    "id": "r",
+    "label": "라우터",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "관리자 기능",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "Host 값에 특수 글자를 넣음",
+    "detail": "요청 경로는 관리자 주소 그대로 두고 Host만 이상하게 적습니다."
+   },
+   {
+    "from": "m",
+    "to": "m",
+    "title": "다른 주소로 보임",
+    "detail": "`request.url.path`가 공개 주소처럼 계산되어 \"검사할 필요 없음\"으로 판단합니다."
+   },
+   {
+    "from": "m",
+    "to": "r",
+    "title": "통과시킴",
+    "detail": "문지기는 자기 일을 했다고 생각합니다."
+   },
+   {
+    "from": "r",
+    "to": "s",
+    "title": "진짜 경로로 관리자 기능을 엶",
+    "detail": "라우터는 원래 경로를 보므로 관리자 기능이 실행됩니다."
+   }
+  ],
+  "result": "로그인 없이 보호된 기능을 씁니다.",
+  "src": [
+   "ghsa",
+   "badhost"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "python",
+  "vulnerable": "# 상대가 보낸 Host를 확인하지 않고 주소에 이어 붙임\nif host_header is not None:\n    url = f\"{scheme}://{host_header}{path}\"",
+  "fixed": "# 도메인이나 IP로 볼 수 있는 글자만 허용\n_HOST_RE = re.compile(\n    r\"^([a-z0-9.-]+|\\[[a-f0-9]*:[a-f0-9.:]+\\])(?::[0-9]+)?$\",\n    re.IGNORECASE)\n\nif host_header is not None and _HOST_RE.fullmatch(host_header):\n    url = f\"{scheme}://{host_header}{path}\"\nelif server is None:\n    url = path",
+  "why": "글자를 이어 붙였다가 다시 나누면 처음과 다른 결과가 나올 수 있습니다. 내 코드에서 권한을 검사할 때는 `request.url.path` 대신 라우터가 쓰는 값(`scope[\"path\"]`)을 봅니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "권한 검사를 미들웨어에서 `request.url`로 하는 앱이 대상입니다.",
+   "이상한 Host를 거절하는 프록시(대부분의 CDN, 설정된 NGINX) 뒤에 있으면 막힙니다.",
+   "FastAPI의 Depends로 기능마다 검사하는 앱은 안전하다고 안내됐습니다."
+  ],
+  "src": [
+   "badhost",
+   "ghsa"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "Host 값에 `/`, `?`, `#`, `@`가 들어간 요청"
+   },
+   {
+    "where": "앱 기록",
+    "what": "로그인 정보가 없는데 성공(200)한 관리자 경로 요청"
+   }
+  ],
+  "detect": [
+   "접속 기록에 Host 값을 남기도록 설정하고 위의 글자를 찾습니다."
+  ],
+  "limits": "많은 서버가 Host를 기본으로 기록하지 않습니다. 원문에는 탐지 안내가 없어 위의 항목은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "defense": {
+  "now": [
+   "Starlette를 1.0.1 이상으로 올립니다. FastAPI를 쓰면 함께 올라가는지 버전을 확인합니다.",
+   "앞단 프록시에서 이상한 Host를 거절합니다."
+  ],
+  "later": [
+   "권한은 \"주소를 보고\"가 아니라 \"기능마다\" 검사합니다.",
+   "직접 만든 앱이라면 등록한 도메인만 받도록 TrustedHostMiddleware 같은 허용 목록을 씁니다."
+  ],
+  "src": [
+   "ostif",
+   "badhost"
+  ]
+ },
+ "impact": [
+  {
+   "text": "OSTIF는 고친 버전으로 옮겨 가는 속도가 느려 취약한 서비스가 많이 남아 있다고 밝혔습니다. 숫자는 밝히지 않았습니다.",
+   "src": [
+    "ostif"
+   ]
+  },
+  {
+   "text": "CISA가 석 달 뒤인 2026년 9월 2일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "같은 요청을 두 코드가 다르게 읽으면 그 틈이 곧 우회로입니다. 검사하는 쪽과 실행하는 쪽은 같은 값을 봐야 합니다.",
+ "unverified": [
+  "점수를 두고 의견이 갈립니다. 공지는 \"보통\"으로, 발견자와 OSTIF는 훨씬 심각하다고 봤습니다."
+ ],
+ "related": [
+  "nextjs-middleware",
+  "wp2shell",
+  "litellm-sqli"
+ ],
+ "sources": [
+  {
+   "id": "ghsa",
+   "title": "Missing Host header validation poisons request.url.path, bypassing path-based security checks",
+   "publisher": "Starlette(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/Kludex/starlette/security/advisories/GHSA-86qp-5c8j-p5mr",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "badhost",
+   "title": "BadHost - CVE-2026-48710 Starlette Host-Header Auth Bypass",
+   "publisher": "badhost.org",
+   "kind": "research",
+   "url": "https://badhost.org/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "ostif",
+   "title": "Disclosing the BADHOST Vulnerability in Starlette",
+   "publisher": "OSTIF",
+   "kind": "research",
+   "url": "https://ostif.org/disclosing-the-badhost-vulnerability-in-starlette",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Ignore malformed Host header when constructing request.url (#3279)",
+   "publisher": "Starlette(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/Kludex/starlette/commit/764dab0dcfb9033d75442d7a359645c9f94648c6",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-48710 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-48710",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-48710 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-48710",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

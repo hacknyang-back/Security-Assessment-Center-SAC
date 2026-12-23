@@ -1,0 +1,312 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "hfs-random",
+ "cve": [
+  "CVE-2026-61500"
+ ],
+ "related_cve": [],
+ "name": "주사위를 엿보여 준 HFS",
+ "nickname": "HFS 난수 예측",
+ "summary": "파일 공유 프로그램이 비밀 열쇠를 예측할 수 있는 난수로 만들고 같은 난수를 손님에게도 보여 줘, 관리자 출입증을 위조할 수 있던 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "Node.js",
+  "난수",
+  "세션 위조",
+  "AI 발견"
+ ],
+ "date": {
+  "value": "2026-07-13",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "vc",
+   "gh"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "VulnCheck"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-61500",
+   "cve_published": "2026-07-13",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "VulnCheck",
+     "src": "cve"
+    },
+    {
+     "version": "4.0",
+     "score": 9.3,
+     "severity": "critical",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+     "by": "VulnCheck",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-338"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-11-30",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Rejetto HFS 3",
+   "versions": "3.0.0부터 3.2.0까지",
+   "fixed": "3.2.1",
+   "src": [
+    "vc",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "HFS는 폴더 하나를 웹으로 쉽게 나눠 주는 작은 프로그램입니다. 설치가 간단해 회사 안팎에서 임시로 띄워 두는 일이 많습니다.",
+   "src": [
+    "gh"
+   ]
+  },
+  {
+   "text": "Horizon3의 Zach Hanley가 Claude, Anthropic 연구팀과 함께 찾았다고 배포 글에 적혀 있습니다.",
+   "src": [
+    "gh"
+   ]
+  },
+  {
+   "text": "석 달 뒤 한 공격 그룹이 이 프로그램을 발판으로 삼아 Check Point 관리 서버를 노렸습니다.",
+   "src": [
+    "gn"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "자바스크립트의 `Math.random()`은 게임용 주사위입니다. 겉보기에는 아무 숫자 같지만 몇 개를 보면 다음 숫자와 이전 숫자를 계산해 낼 수 있습니다. HFS는 출입증(쿠키)에 찍는 비밀 도장을 이 주사위로 만들었고, 로그인 과정에서 같은 주사위로 만든 숫자를 손님에게 그대로 보냈습니다.",
+  "src": [
+   "vc",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "h",
+    "label": "HFS 로그인",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "HFS 관리자 화면",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "h",
+    "title": "로그인을 여러 번 시작함",
+    "detail": "비밀번호를 맞힐 필요가 없습니다. 시작할 때마다 난수가 하나씩 돌아옵니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "주사위의 상태를 계산함",
+    "detail": "받은 숫자 몇 개로 난수 발생기의 속을 되살립니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "비밀 도장을 되짚어 구함",
+    "detail": "서버가 켜질 때 나온 숫자까지 거꾸로 계산합니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "관리자 출입증을 위조함",
+    "detail": "진짜 도장이 찍혀 있으므로 서버가 믿습니다. 관리자 설정에는 서버 코드를 넣는 기능이 있어 명령 실행으로 이어집니다."
+   }
+  ],
+  "result": "로그인 없이 관리자가 되고 서버에서 코드를 실행합니다.",
+  "src": [
+   "vc",
+   "gn"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "ts",
+  "vulnerable": "// 비밀 도장: Math.random()으로 만든 글자\nkeys: [randomId(30)]\n\n// 로그인할 때 같은 주사위의 숫자를 손님에게 보냄\nconst sid = Math.random()",
+  "fixed": "// 운영체제의 보안용 난수로 32바이트\nkeys: [randomBytes(32).toString('base64url')]\n\n// 손님에게 보이는 번호도 다른 난수로\nconst sid = randomUUID()",
+  "why": "두 곳을 다 고친 것이 중요합니다. 비밀은 보안용 난수로 만들고, 밖에 보이는 값에도 예측되는 난수를 쓰지 않습니다. 비밀번호, 토큰, 쿠키 열쇠에는 언제나 `crypto` 쪽 함수를 씁니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "HFS 웹 화면에 닿을 수 있으면 됨",
+  "settings": [
+   "난수의 상태가 이어져야 하므로 서버를 다시 켜면 열쇠도 바뀝니다. 공격자는 짧은 시간에 끝냅니다."
+  ],
+  "src": [
+   "vc",
+   "patch"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "`loginSrp1` 주소로 온 반복 요청 뒤 몇 분 안에 로그인 성공 기록 없이 관리자 요청이 나타남"
+   },
+   {
+    "where": "위조된 쿠키",
+    "what": "`allow_session_ip_change:true`가 들어 있음(GreyNoise 관측)"
+   }
+  ],
+  "detect": [
+   "로그인 시작만 많고 완료가 없는 주소를 찾습니다.",
+   "GreyNoise가 공개한 도메인과 브라우저 이름을 대조합니다."
+  ],
+  "limits": "위조한 출입증은 진짜와 구별되지 않습니다. \"로그인한 적이 없는데 관리자\"라는 순서로만 찾을 수 있습니다.",
+  "src": [
+   "gn"
+  ]
+ },
+ "defense": {
+  "now": [
+   "3.2.1 이상으로 올립니다. 올리면 기존 출입증이 모두 무효가 됩니다.",
+   "임시로 띄운 HFS를 찾아 끕니다."
+  ],
+  "later": [
+   "코드 검사에 \"보안 용도로 `Math.random()` 금지\" 규칙을 넣습니다.",
+   "파일 공유는 로그인 화면까지 VPN 안에 둡니다."
+  ],
+  "src": [
+   "gh",
+   "vc"
+  ]
+ },
+ "impact": [
+  {
+   "text": "GreyNoise는 2026년 10월 17일부터 11월 2일까지 이어진 공격에서 최소 22개 조직이 대상이 됐고, Check Point 서버 24대의 자료가 모였다고 밝혔습니다. HFS는 이 공격의 발판으로 쓰였습니다.",
+   "src": [
+    "gn"
+   ]
+  },
+  {
+   "text": "CISA가 2026년 11월 30일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "배포 글이 \"Horizon3의 Zach Hanley가 Claude, Anthropic Research와 협력해\" 찾았다고 밝혔습니다.",
+   "src": [
+    "gh"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "무작위처럼 보이는 것과 예측할 수 없는 것은 다릅니다. 비밀을 만드는 주사위는 따로 있습니다.",
+ "unverified": [
+  "GreyNoise는 공격자도 AI를 썼을 것이라고 봤지만 \"그렇게 생각한다\"는 추정이라 공격 표시는 붙이지 않았습니다."
+ ],
+ "related": [
+  "debian-openssl",
+  "kaminsky-dns",
+  "freebsd-rpcsec"
+ ],
+ "sources": [
+  {
+   "id": "vc",
+   "title": "Rejetto HFS < 3.2.1 Session Forgery via Predictable Signing Key",
+   "publisher": "VulnCheck",
+   "kind": "research",
+   "url": "https://www.vulncheck.com/advisories/rejetto-hfs-session-forgery-via-predictable-signing-key",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "gh",
+   "title": "Release 3.2.1",
+   "publisher": "rejetto/hfs(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/rejetto/hfs/releases/tag/v3.2.1",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "gn",
+   "title": "An Active Intrusion Campaign Against Check Point Security Management Servers",
+   "publisher": "GreyNoise",
+   "kind": "research",
+   "url": "https://www.greynoise.io/blog/check-point-security-management-servers-intrusion-campaign",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "rejetto/hfs v3.2.0과 v3.2.1의 차이",
+   "publisher": "rejetto/hfs(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/rejetto/hfs/compare/v3.2.0...v3.2.1",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-61500 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-61500",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-61500 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-61500",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

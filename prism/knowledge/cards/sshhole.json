@@ -1,0 +1,302 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "sshhole",
+ "cve": [
+  "CVE-2026-123158"
+ ],
+ "related_cve": [],
+ "name": "별표 하나로 열린 OpenSSH",
+ "nickname": "*sshole",
+ "summary": "비밀번호를 쓰지 못하게 잠근 계정에, 아주 긴 비밀번호를 넣으면 로그인되던 취약점입니다. Alpine 리눅스에서 일어났습니다.",
+ "category": "auth",
+ "tags": [
+  "SSH",
+  "Alpine",
+  "musl",
+  "비밀번호 해시",
+  "세 가지의 결합"
+ ],
+ "date": {
+  "value": "2026-11-05",
+  "label": "수정판 배포",
+  "src": [
+   "rel"
+  ]
+ },
+ "severity": {
+  "score": 8.1,
+  "version": "3.1",
+  "level": "high",
+  "by": "MITRE"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-123158",
+   "cve_published": "2026-11-05",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.1,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "MITRE",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-394"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-11-09",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "OpenSSH(musl을 쓰고 PAM 없이 만든 것, Alpine 등)",
+   "versions": "10.6p2 미만",
+   "fixed": "10.6p2, Alpine 보안 패키지",
+   "src": [
+    "rel",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "리눅스에서 비밀번호 로그인을 막아 둔 계정은 비밀번호 칸에 `*`를 적습니다. 어떤 비밀번호를 넣어도 `*`가 나올 수 없으니 안전하다고 여겨 왔습니다.",
+   "src": [
+    "ss"
+   ]
+  },
+  {
+   "text": "Alpine의 기본 라이브러리(musl)는 계산에 실패하면 바로 그 `*`를 돌려줬습니다. 2012년의 선택과 2016년의 선택이 만나 구멍이 됐습니다.",
+   "src": [
+    "ss",
+    "cso"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "세 가지가 겹쳤습니다. (1) musl의 `crypt()`는 너무 긴 비밀번호처럼 계산할 수 없는 값을 받으면 `*`를 돌려줍니다. (2) 잠긴 계정의 비밀번호 칸도 `*`입니다. (3) OpenSSH는 두 글자가 같은지만 비교했습니다. 그래서 \"실패\"와 \"잠김\"이 같다고 판단해 문을 열었습니다.",
+  "src": [
+   "ss",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "d",
+    "label": "SSH 서버",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "musl crypt()",
+    "role": "component"
+   },
+   {
+    "id": "u",
+    "label": "잠긴 계정",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "d",
+    "title": "잠긴 계정으로 로그인을 시도함",
+    "detail": "계정 이름을 알아야 합니다. 클라우드 이미지는 이름이 정해져 있습니다."
+   },
+   {
+    "from": "d",
+    "to": "c",
+    "title": "아주 긴 비밀번호를 계산해 달라고 함",
+    "detail": "256바이트를 넘으면 musl이 계산을 거절합니다."
+   },
+   {
+    "from": "c",
+    "to": "d",
+    "title": "실패했다는 뜻으로 `*`를 돌려줌",
+    "detail": "오류가 아니라 평범한 글자로 돌아옵니다."
+   },
+   {
+    "from": "d",
+    "to": "u",
+    "title": "저장된 `*`와 같다고 판단함",
+    "detail": "잠긴 계정의 문이 열립니다. 비밀번호 없이 관리자 명령을 쓰는 계정이면 바로 root가 됩니다."
+   }
+  ],
+  "result": "비밀번호가 없는 계정에 비밀번호로 들어갑니다.",
+  "src": [
+   "ss",
+   "cso"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 두 글자가 같기만 하면 통과 */\nencrypted_password = xcrypt(password, salt);\nreturn encrypted_password != NULL &&\n    strcmp(encrypted_password, pw_password) == 0;",
+  "fixed": "#define MIN_PASSWORD_HASH_LEN 4\n\n/* 진짜 해시라면 이렇게 짧을 수 없음 */\nencrypted_password = xcrypt(password, salt);\nreturn encrypted_password != NULL &&\n    strlen(encrypted_password) >= MIN_PASSWORD_HASH_LEN &&\n    strcmp(encrypted_password, pw_password) == 0;",
+  "why": "고친 줄은 하나입니다. \"같은가\"를 묻기 전에 \"비교할 만한 값인가\"를 먼저 묻습니다. 실패를 평범한 값으로 돌려주는 함수를 쓸 때는 언제나 실패인지부터 확인합니다. 코드는 핵심만 줄여 옮겼습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "SSH 포트에 닿을 수 있으면 됨",
+  "settings": [
+   "musl을 쓰는 배포판(Alpine)에서 PAM 없이 도는 OpenSSH여야 합니다. Ubuntu, Debian, RHEL은 해당하지 않습니다.",
+   "비밀번호 로그인(`PasswordAuthentication`)이 켜져 있어야 합니다.",
+   "비밀번호 칸이 `*`인 계정의 이름을 알아야 합니다. root는 `PermitRootLogin yes`일 때만 됩니다.",
+   "서버에 진짜 비밀번호가 있는 계정이 하나 이상 있어야 합니다."
+  ],
+  "src": [
+   "ss",
+   "cso"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "SSH 기록(/var/log/messages 등)",
+    "what": "비밀번호가 없는 계정인데 \"Accepted password\"로 들어온 줄"
+   }
+  ],
+  "detect": [
+   "비밀번호 칸이 `*`인 계정 목록을 뽑아, 그 이름으로 \"Accepted password\"가 있는지 봅니다."
+  ],
+  "limits": "컨테이너는 기록을 파일에 남기지 않는 경우가 많습니다.",
+  "src": [
+   "ss"
+  ]
+ },
+ "defense": {
+  "now": [
+   "OpenSSH를 10.6p2 또는 Alpine 보안 패키지로 올립니다. Alpine 컨테이너 이미지도 다시 만듭니다.",
+   "SSH에서 비밀번호 로그인을 끄고(`PasswordAuthentication no`) 열쇠만 씁니다."
+  ],
+  "later": [
+   "컨테이너 안에 SSH 서버를 두지 않습니다.",
+   "비밀번호 없이 관리자 명령을 쓰는 계정을 없앱니다."
+  ],
+  "src": [
+   "ss",
+   "rel"
+  ]
+ },
+ "impact": [
+  {
+   "text": "StepSecurity는 11월 6일 기준으로 확인된 공격이 없다고 적었습니다.",
+   "src": [
+    "ss"
+   ]
+  },
+  {
+   "text": "그 뒤 11월 9일에 CISA가 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"그럴 일은 없다\"고 믿은 값이 다른 곳에서는 실패를 뜻하는 값일 수 있습니다. 따로 보면 멀쩡한 세 가지가 모여 구멍이 됩니다.",
+ "unverified": [
+  "자료끼리 다른 점이 있습니다. CSO는 257자부터 1024자까지면 된다고 했고, StepSecurity는 먼저 한 번 실패한 뒤에 된다고 했습니다.",
+  "발견자가 AI를 썼다는 말은 없습니다. OpenSSH 배포 글에는 요즘 고치는 결함 가운데 AI가 찾은 것이 많다는 일반적인 말만 있습니다."
+ ],
+ "related": [
+  "regresshion",
+  "libssh-auth",
+  "mysql-memcmp",
+  "goto-fail"
+ ],
+ "sources": [
+  {
+   "id": "ss",
+   "title": "CVE-2026-123158 (*sshole): OpenSSH Password Authentication Bypass on Alpine Linux",
+   "publisher": "StepSecurity",
+   "kind": "research",
+   "url": "https://www.stepsecurity.io/blog/cve-2026-123158-sshhole-openssh-musl-password-bypass",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cso",
+   "title": "OpenSSH flaw lets attackers access password-disabled accounts on some Linux systems",
+   "publisher": "CSO",
+   "kind": "press",
+   "url": "https://www.csoonline.com/article/4245407/openssh-flaw-lets-attackers-access-password-disabled-accounts-on-some-linux-systems.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "rel",
+   "title": "OpenSSH: Release Notes",
+   "publisher": "OpenSSH",
+   "kind": "vendor",
+   "url": "https://www.openssh.org/releasenotes.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "avoid password authn bypass",
+   "publisher": "openssh-portable(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/openssh/openssh-portable/commit/4353fdc43ef646c43a8dda7025cc1a898caf1482",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-123158 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-123158",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-123158 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-123158",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

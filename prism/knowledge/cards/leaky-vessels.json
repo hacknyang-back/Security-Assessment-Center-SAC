@@ -1,0 +1,295 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "leaky-vessels",
+ "cve": [
+  "CVE-2024-21626"
+ ],
+ "related_cve": [],
+ "name": "닫지 않은 문으로 새어 나간 Leaky Vessels",
+ "nickname": "Leaky Vessels",
+ "summary": "runC가 호스트 폴더를 연 채로 컨테이너를 시작해, 컨테이너가 그 열린 문을 통해 호스트 파일에 닿을 수 있던 취약점입니다.",
+ "category": "cloud",
+ "tags": [
+  "컨테이너 탈출",
+  "runC",
+  "파일 디스크립터",
+  "Docker"
+ ],
+ "date": {
+  "value": "2024-01-31",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "snyk"
+  ]
+ },
+ "severity": {
+  "score": 8.6,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2024-21626",
+   "cve_published": "2024-01-31",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.6,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 8.6,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+     "by": "GitHub",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 8.6,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-403",
+    "CWE-668",
+    "CWE-200"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "runC",
+   "versions": "1.0.0-rc93부터 1.1.11까지",
+   "fixed": "1.1.12",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "containerd",
+   "versions": "고친 runC가 들어가기 전",
+   "fixed": "1.6.28",
+   "src": [
+    "snyk"
+   ]
+  },
+  {
+   "product": "Docker(moby)",
+   "versions": "고친 runC가 들어가기 전",
+   "fixed": "24.0.9, 25.0.2",
+   "src": [
+    "snyk"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Snyk의 Rory McNamara가 컨테이너 도구 여러 곳에서 비슷한 문제 네 가지를 찾아 \"새는 그릇\"이라는 이름을 붙였습니다. 그중 가장 널리 쓰이는 부품이 runC입니다.",
+   "src": [
+    "snyk"
+   ]
+  },
+  {
+   "text": "2023년 12월 11일에 Docker에 알렸고 2024년 1월 31일에 여러 회사가 함께 수정판을 냈습니다.",
+   "src": [
+    "snyk"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "프로그램이 파일이나 폴더를 열면 번호표(파일 디스크립터)를 받습니다. 새 프로그램으로 바뀔 때 닫지 않은 번호표는 그대로 물려받습니다. runC는 호스트 폴더를 연 번호표 하나를 닫지 않았고, 컨테이너의 시작 폴더를 이 번호표로 지정하면 시작 위치가 컨테이너 밖 호스트가 됐습니다.",
+  "src": [
+   "cve",
+   "snyk"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "악성 이미지",
+    "role": "attacker"
+   },
+   {
+    "id": "o",
+    "label": "관리자나 자동 빌드",
+    "role": "victim"
+   },
+   {
+    "id": "r",
+    "label": "runC",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "호스트 파일",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "o",
+    "title": "시작 폴더가 수상한 이미지를 퍼뜨림",
+    "detail": "이미지 설정의 작업 폴더(WORKDIR)가 일반 폴더가 아니라 열린 번호표를 가리킵니다."
+   },
+   {
+    "from": "o",
+    "to": "r",
+    "title": "이미지를 빌드하거나 실행함",
+    "detail": "특별한 옵션이 필요 없습니다. 이미지를 만드는 과정에서도 일어납니다."
+   },
+   {
+    "from": "r",
+    "to": "h",
+    "title": "호스트 폴더를 연 채로 컨테이너를 시작함",
+    "detail": "닫히지 않은 번호표 때문에 컨테이너의 현재 위치가 호스트가 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "h",
+    "title": "상위 폴더로 올라가 호스트 파일을 다룸",
+    "detail": "읽는 것뿐 아니라 쓰기도 되어 호스트 프로그램을 바꿀 수 있습니다."
+   }
+  ],
+  "result": "호스트의 파일을 읽고 쓰며 결국 호스트의 root를 얻습니다.",
+  "src": [
+   "cve",
+   "snyk"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "go",
+  "vulnerable": "// 호스트 폴더를 열어 두고 닫지 않은 채 컨테이너로 넘어감\nfd, _ := unix.Open(\"/sys/fs/cgroup\", unix.O_RDONLY, 0)\n\nunix.Chdir(cfg.Cwd)          // 이미지가 정한 값을 그대로 믿음\nunix.Exec(cfg.Args[0], cfg.Args, env)",
+  "fixed": "// 물려주지 않는 번호표로 열고\nfd, _ := unix.Open(\"/sys/fs/cgroup\", unix.O_RDONLY|unix.O_CLOEXEC, 0)\n\nunix.Chdir(cfg.Cwd)\nif wd, err := os.Getwd(); err != nil || !filepath.IsAbs(wd) {\n    return errors.New(\"현재 폴더가 컨테이너 밖입니다\")\n}\ncloseInternalFds()           // 시작 직전에 남은 번호표를 모두 닫음\nunix.Exec(cfg.Args[0], cfg.Args, env)",
+  "why": "여는 자리에서 \"물려주지 않음\"을 정하고, 시작 직전에 한 번 더 닫고, 현재 위치가 정말 컨테이너 안인지까지 확인합니다. 하나를 잊어도 다음 검사가 잡습니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "이미지를 실행하게 만들거나 이미 컨테이너 안에 있어야 함",
+  "interaction": "누군가 악성 이미지를 빌드하거나 실행해야 함",
+  "reach": "이미지 저장소를 통해 원격에서도 시작될 수 있음",
+  "settings": [
+   "기본 설정에서 됩니다.",
+   "공용 빌드 서버(CI)처럼 남의 Dockerfile을 대신 빌드해 주는 곳이 특히 위험합니다."
+  ],
+  "src": [
+   "cve",
+   "snyk"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "이미지 설정과 Dockerfile",
+    "what": "작업 폴더가 `/proc/self/fd/`로 시작합니다. 정상 이미지에서는 볼 수 없는 값입니다."
+   },
+   {
+    "where": "컨테이너 프로세스",
+    "what": "현재 위치가 컨테이너 안의 경로로 풀리지 않는 프로세스"
+   }
+  ],
+  "detect": [
+   "이미지 검사 단계에서 작업 폴더와 명령에 `/proc/self/fd`가 있는지 찾습니다.",
+   "Snyk가 실행 중 탐지 도구(eBPF 기반)와 Dockerfile 정적 검사 도구를 공개했습니다."
+  ],
+  "limits": "실행 중 다른 경로를 거쳐 같은 일을 하는 변형도 있어 이미지 검사만으로는 다 잡지 못합니다.",
+  "src": [
+   "snyk",
+   "cve"
+  ]
+ },
+ "defense": {
+  "now": [
+   "runC 1.1.12 이상, Docker와 containerd도 고친 버전으로 올립니다.",
+   "다시 빌드할 필요는 없지만 출처를 모르는 이미지와 Dockerfile은 빌드하지 않습니다."
+  ],
+  "later": [
+   "빌드 서버를 다른 서버와 나누고 작업마다 새 환경을 씁니다.",
+   "프로그램을 짤 때 파일은 O_CLOEXEC로 여는 것을 기본으로 합니다."
+  ],
+  "src": [
+   "snyk"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개 당시 Snyk는 실제 공격을 발견하지 못했다고 밝혔습니다.",
+   "src": [
+    "snyk"
+   ]
+  },
+  {
+   "text": "이미지를 빌드하는 것만으로 호스트가 위험해질 수 있어 CI 서버와 클라우드 빌드 서비스가 급하게 고쳐야 했습니다.",
+   "src": [
+    "snyk"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "울타리를 넘어갈 때는 손에 든 것을 모두 내려놓아야 합니다. 열어 둔 파일 하나가 통로가 됩니다.",
+ "unverified": [
+  "Docker와 containerd의 정확한 영향 시작 버전은 원문에서 확인하지 못했습니다."
+ ],
+ "related": [
+  "runc-escape",
+  "cgroup-escape",
+  "nvidiascape"
+ ],
+ "sources": [
+  {
+   "id": "snyk",
+   "title": "Leaky Vessels: Docker and runc Container Breakout Vulnerabilities - January 2024",
+   "publisher": "Snyk",
+   "kind": "research",
+   "url": "https://labs.snyk.io/resources/leaky-vessels-docker-runc-container-breakout-vulnerabilities/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2024-21626 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2024-21626",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2024-21626 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-21626",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

@@ -1,0 +1,306 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "litellm-sqli",
+ "cve": [
+  "CVE-2026-42208"
+ ],
+ "related_cve": [],
+ "name": "AI 열쇠 보관함을 연 LiteLLM SQL 주입",
+ "nickname": "LiteLLM SQL 주입",
+ "summary": "여러 AI 서비스의 열쇠를 한곳에 모아 두는 중계 서버가 로그인 확인 과정에서 SQL 주입에 뚫려, 회사의 AI 열쇠를 모두 잃을 수 있던 취약점입니다.",
+ "category": "ai",
+ "tags": [
+  "AI 게이트웨이",
+  "SQL 주입",
+  "API 키",
+  "인증 전 공격"
+ ],
+ "date": {
+  "value": "2026-04-20",
+  "label": "공지",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-42208",
+   "cve_published": "2026-05-08",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    },
+    {
+     "version": "4.0",
+     "score": 9.3,
+     "severity": "critical",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+     "by": "GitHub",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-89"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-05-08",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "LiteLLM 프록시",
+   "versions": "1.81.16 이상 1.83.7 미만",
+   "fixed": "1.83.7",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "LiteLLM은 회사 안의 프로그램들이 OpenAI, Anthropic 등 여러 AI를 한 창구로 쓰게 해 줍니다. 그래서 각 회사의 진짜 열쇠가 이 서버의 데이터베이스에 모입니다.",
+   "src": [
+    "ghsa",
+    "sysdig"
+   ]
+  },
+  {
+   "text": "취약점 정보가 공용 목록에 오른 지 36시간 7분 만에 첫 공격이 들어왔습니다. 공격자는 처음부터 열쇠가 든 표의 이름을 정확히 알고 있었습니다.",
+   "src": [
+    "sysdig"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "요청에 붙은 열쇠가 맞는지 데이터베이스에 물어보는 코드가, 받은 값을 SQL 문장에 글자로 이어 붙였습니다. 이 질문은 \"로그인됐는지\" 정하기 전에 실행됩니다. 그래서 로그인하지 않은 사람도 데이터베이스에 원하는 질문을 할 수 있었습니다.",
+  "src": [
+   "ghsa",
+   "sysdig",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "인터넷의 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "p",
+    "label": "LiteLLM 프록시",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "데이터베이스",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "p",
+    "title": "가짜 열쇠로 AI 호출을 보냄",
+    "detail": "열쇠처럼 생긴 글자 뒤에 따옴표와 SQL을 붙입니다."
+   },
+   {
+    "from": "p",
+    "to": "d",
+    "title": "열쇠를 확인하는 질문이 바뀜",
+    "detail": "따옴표가 문장을 끊어 뒤에 붙은 질문까지 실행됩니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "다른 표의 내용이 돌아옴",
+    "detail": "가상 열쇠, AI 회사의 진짜 열쇠, 서버 설정이 든 표를 차례로 읽습니다."
+   },
+   {
+    "from": "a",
+    "to": "a",
+    "title": "훔친 열쇠로 AI를 공짜로 씀",
+    "detail": "요금은 피해 회사가 내고 그 열쇠로 보낸 대화가 노출될 수 있습니다."
+   }
+  ],
+  "result": "회사가 연결해 둔 모든 AI 서비스의 열쇠를 잃습니다.",
+  "src": [
+   "sysdig",
+   "ghsa"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "python",
+  "vulnerable": "# 요청의 열쇠를 문장 안에 직접 끼워 넣음\nsql_query = f\"\"\"\n    SELECT v.*, t.spend AS team_spend\n    FROM \"LiteLLM_VerificationToken\" AS v\n    WHERE v.token = '{token}'\n\"\"\"\nresponse = await db.query_first(query=sql_query)",
+  "fixed": "sql_query = \"\"\"\n    SELECT v.*, t.spend AS team_spend\n    FROM \"LiteLLM_VerificationToken\" AS v\n    WHERE v.token = $1\n\"\"\"\nresponse = await db.query_first(sql_query, token)",
+  "why": "`$1`은 자리표입니다. 데이터베이스가 문장의 뜻을 먼저 정한 다음 값을 넣으므로, 값에 따옴표가 있어도 글자로만 취급됩니다. 1998년부터 알려진 공격이 2026년의 AI 서버에서 다시 나왔습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "LiteLLM 포트(보통 4000)에 닿을 수 있으면 됨",
+  "settings": [
+   "데이터베이스를 연결해 쓰는 프록시가 대상입니다."
+  ],
+  "src": [
+   "sysdig",
+   "ghsa"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "접속 기록",
+    "what": "`/chat/completions`에 온 요청의 Authorization 값에 따옴표나 SELECT, UNION 같은 단어가 있음"
+   },
+   {
+    "where": "데이터베이스 기록",
+    "what": "열쇠 표를 통째로 읽은 질의"
+   }
+  ],
+  "detect": [
+   "Sysdig가 공개한 주소 두 개와 프로그램 이름을 접속 기록에서 찾습니다.",
+   "AI 회사의 사용량 화면에서 평소와 다른 시간과 모델의 사용을 봅니다."
+  ],
+  "limits": "Authorization 값은 보안 때문에 기록하지 않는 경우가 많습니다. 그러면 데이터베이스 기록과 사용량으로 확인합니다.",
+  "src": [
+   "sysdig"
+  ]
+ },
+ "defense": {
+  "now": [
+   "1.83.7 이상으로 올립니다.",
+   "바로 못 하면 `disable_error_logs: true`를 설정해 문제의 길을 막습니다.",
+   "인터넷에 열려 있었다면 연결된 모든 AI 열쇠를 바꿉니다."
+  ],
+  "later": [
+   "AI 열쇠마다 하루 한도를 걸고 용도별로 나눕니다.",
+   "AI 게이트웨이도 비밀번호 금고처럼 내부망에 둡니다."
+  ],
+  "src": [
+   "ghsa",
+   "sysdig"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Sysdig는 열쇠 표를 노린 공격을 관측했지만, 훔친 열쇠를 다시 쓴 흔적이나 확인된 침해는 보지 못했다고 밝혔습니다.",
+   "src": [
+    "sysdig"
+   ]
+  },
+  {
+   "text": "CISA가 2026년 5월 8일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "새로운 AI 서비스도 바닥에는 평범한 웹 서버와 데이터베이스가 있습니다. 기본기를 빠뜨리면 AI 열쇠까지 함께 잃습니다.",
+ "unverified": [
+  "공격자가 AI를 썼는지는 확인되지 않았습니다. Sysdig는 \"소스를 읽었거나 AI의 도움을 받았을 것\"이라고 추정만 했습니다."
+ ],
+ "related": [
+  "drupalgeddon",
+  "metabase",
+  "moveit",
+  "openclaw"
+ ],
+ "sources": [
+  {
+   "id": "ghsa",
+   "title": "SQL injection in Proxy API key verification",
+   "publisher": "BerriAI(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/BerriAI/litellm/security/advisories/GHSA-r75f-5x8p-qvmc",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "sysdig",
+   "title": "CVE-2026-42208: Targeted SQL injection against LiteLLM's authentication path discovered 36 hours following vulnerability disclosure",
+   "publisher": "Sysdig",
+   "kind": "research",
+   "url": "https://www.sysdig.com/blog/litellm-cve-2026-42208-exploitation/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "BerriAI/litellm v1.83.3과 v1.83.7의 차이(proxy/utils.py)",
+   "publisher": "BerriAI(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/BerriAI/litellm/compare/v1.83.3-stable...v1.83.7-stable",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-42208 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-42208",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-42208 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-42208",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

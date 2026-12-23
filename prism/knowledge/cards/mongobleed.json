@@ -1,0 +1,296 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "mongobleed",
+ "cve": [
+  "CVE-2025-14847"
+ ],
+ "related_cve": [],
+ "name": "데이터베이스가 속말을 흘린 MongoBleed",
+ "nickname": "MongoBleed",
+ "summary": "MongoDB가 압축을 푼 뒤 실제 길이가 아니라 준비한 공간의 길이를 알려 줘, 로그인 없이 서버 메모리를 조금씩 읽어 갈 수 있던 취약점입니다.",
+ "category": "memory",
+ "tags": [
+  "MongoDB",
+  "메모리 유출",
+  "압축",
+  "한 단어 수정"
+ ],
+ "date": {
+  "value": "2025-12-19",
+  "label": "공개",
+  "src": [
+   "cve",
+   "wiz"
+  ]
+ },
+ "severity": {
+  "score": 7.5,
+  "version": "3.1",
+  "level": "high",
+  "by": "MongoDB"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-14847",
+   "cve_published": "2025-12-19",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "by": "MongoDB",
+     "src": "cve"
+    },
+    {
+     "version": "4.0",
+     "score": 8.7,
+     "severity": "high",
+     "vector": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+     "by": "MongoDB",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-130"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2025-12-29",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "MongoDB 서버",
+   "versions": "3.6부터 8.2.2까지",
+   "fixed": "8.2.3, 8.0.17, 7.0.28, 6.0.27, 5.0.32, 4.4.30 (4.2 이하는 수정판 없음)",
+   "src": [
+    "cve",
+    "wiz"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Heartbleed를 닮아 이런 이름이 붙었습니다. 둘 다 \"상대가 말한 길이\"를 믿어서 남의 메모리를 돌려준 사건입니다.",
+   "src": [
+    "wiz"
+   ]
+  },
+  {
+   "text": "성탄절 연휴인 12월 26일에 공격 방법이 공개됐고 사흘 뒤 CISA 목록에 올랐습니다.",
+   "src": [
+    "wiz",
+    "kev"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "압축된 요청에는 \"풀면 이만큼입니다\"라는 숫자가 적혀 있습니다. 서버는 그만큼 공간을 준비하고 압축을 풉니다. 실제로 나온 양이 더 적어도 서버는 준비한 공간 전체의 길이를 돌려줬습니다. 채워지지 않은 자리에는 앞서 쓰던 다른 사람의 자료가 남아 있습니다.",
+  "src": [
+   "cve",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "z",
+    "label": "압축 푸는 코드",
+    "role": "component"
+   },
+   {
+    "id": "m",
+    "label": "서버 메모리",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "z",
+    "title": "풀린 길이를 크게 속여 적음",
+    "detail": "로그인 전에도 압축된 요청을 받습니다."
+   },
+   {
+    "from": "z",
+    "to": "m",
+    "title": "큰 공간을 준비함",
+    "detail": "비우지 않은 공간이라 예전 자료가 남아 있습니다."
+   },
+   {
+    "from": "m",
+    "to": "z",
+    "title": "남은 자료까지 요청으로 읽음",
+    "detail": "실제로는 짧은데 \"길이는 이만큼\"이라고 잘못 전합니다."
+   },
+   {
+    "from": "z",
+    "to": "a",
+    "title": "오류 문구에 섞여 나감",
+    "detail": "\"이런 이름은 모르겠다\"는 오류에 메모리 조각이 들어 있습니다. 되풀이하면 비밀번호와 열쇠가 모입니다."
+   }
+  ],
+  "result": "다른 사용자의 자료와 접속 열쇠가 새어 나갑니다.",
+  "src": [
+   "wiz",
+   "aka"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "cpp",
+  "vulnerable": "// 준비한 공간의 길이를 돌려줌\ncounterHitDecompress(input.length(), output.length());\nreturn {output.length()};",
+  "fixed": "// 압축 라이브러리가 알려 준 \"실제로 푼 길이\"를 돌려줌\ncounterHitDecompress(input.length(), output.length());\nreturn {length};",
+  "why": "고친 곳은 단 한 줄입니다. 그릇의 크기와 담긴 양은 다릅니다. 함수가 길이를 돌려줄 때는 어느 쪽인지 이름과 시험으로 분명히 합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "MongoDB 포트(27017)에 닿을 수 있으면 됨",
+  "settings": [
+   "zlib 압축이 켜져 있어야 하는데 기본값이 켜짐입니다."
+  ],
+  "src": [
+   "wiz",
+   "aka"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "MongoDB 로그",
+    "what": "한 주소에서 짧은 시간에 연결과 오류가 수없이 이어지고 접속 정보(client metadata)가 없음"
+   },
+   {
+    "where": "네트워크 기록",
+    "what": "27017번 포트로 온 바깥 주소의 연결"
+   }
+  ],
+  "detect": [
+   "연결 수에 비해 접속 정보를 남긴 수가 아주 적은 주소를 찾습니다."
+  ],
+  "limits": "메모리를 읽기만 하므로 데이터베이스의 조회 기록에는 남지 않습니다. 위의 로그 항목은 공격 방식에서 끌어낸 것입니다.",
+  "src": [
+   "wiz"
+  ]
+ },
+ "defense": {
+  "now": [
+   "수정판으로 올립니다.",
+   "바로 올릴 수 없으면 압축 방식에서 zlib를 뺍니다.",
+   "27017번 포트를 인터넷에서 닫습니다.",
+   "열려 있던 서버라면 메모리에 있었을 비밀번호와 열쇠를 모두 바꿉니다."
+  ],
+  "later": [
+   "데이터베이스는 앱 서버에서만 닿게 합니다."
+  ],
+  "src": [
+   "wiz",
+   "aka"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Wiz는 Censys 자료로 취약한 서버를 약 87,000대로 봤고, 클라우드 환경의 42%에 취약한 MongoDB가 있다고 밝혔습니다. Shodan 검색으로는 213,000대가 인터넷에 열려 있었습니다.",
+   "src": [
+    "wiz",
+    "aka"
+   ]
+  },
+  {
+   "text": "CISA가 2025년 12월 29일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "숫자 하나를 잘못 돌려주면 11년 전의 사고가 다른 제품에서 되풀이됩니다.",
+ "unverified": [
+  "확인된 피해 조직 수는 원문에 없습니다."
+ ],
+ "related": [
+  "heartbleed",
+  "citrixbleed"
+ ],
+ "sources": [
+  {
+   "id": "wiz",
+   "title": "MongoBleed: Critical MongoDB Vulnerability CVE-2025-14847",
+   "publisher": "Wiz",
+   "kind": "research",
+   "url": "https://www.wiz.io/blog/mongobleed-cve-2025-14847-exploited-in-the-wild-mongodb",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "aka",
+   "title": "CVE-2025-14847: All You Need to Know About MongoBleed",
+   "publisher": "Akamai",
+   "kind": "research",
+   "url": "https://www.akamai.com/blog/security-research/cve-2025-14847-all-you-need-to-know-about-mongobleed",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "MongoDB 8.0.16과 8.0.17의 차이",
+   "publisher": "MongoDB(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/mongodb/mongo/compare/r8.0.16...r8.0.17",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-14847 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-14847",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-14847 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-14847",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

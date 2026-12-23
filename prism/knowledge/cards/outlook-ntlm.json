@@ -1,0 +1,273 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "outlook-ntlm",
+ "cve": [
+  "CVE-2023-23397"
+ ],
+ "related_cve": [],
+ "name": "알림 소리 하나로 신분을 훔친 아웃룩",
+ "nickname": "Outlook NTLM",
+ "summary": "약속 알림의 소리 파일 위치를 공격자의 서버로 적어 보내면, 메일을 열지 않아도 아웃룩이 그 서버에 접속하며 내 로그인 증명을 건네주던 취약점입니다.",
+ "category": "client",
+ "tags": [
+  "아웃룩",
+  "NTLM",
+  "제로클릭",
+  "메일",
+  "릴레이"
+ ],
+ "date": {
+  "value": "2023-03-14",
+  "label": "수정판",
+  "src": [
+   "r7",
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-23397",
+   "cve_published": "2023-03-14",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C",
+     "by": "Microsoft",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-20",
+    "CWE-294"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2023-03-14",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "윈도우용 Outlook(모든 버전)",
+   "versions": "2023년 3월 업데이트 전",
+   "fixed": "2023년 3월 업데이트",
+   "src": [
+    "r7",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "우크라이나의 침해 대응 기관(CERT-UA)이 실제 공격에서 발견해 Microsoft에 알렸습니다. Rapid7은 국가가 뒤에 있는 공격임을 강하게 내비치는 정황이라고 했습니다.",
+   "src": [
+    "r7"
+   ]
+  },
+  {
+   "text": "맥, 아이폰, 안드로이드의 아웃룩과 웹 메일은 해당하지 않습니다. 윈도우의 옛 로그인 방식(NTLM)과 이어진 문제이기 때문입니다.",
+   "src": [
+    "r7"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "아웃룩의 약속에는 \"알림이 울릴 때 쓸 소리 파일\"을 적는 칸이 있습니다. 보낸 사람이 이 칸을 채워 보낼 수 있었고, 내 컴퓨터가 아닌 남의 서버 주소도 받아 줬습니다. 윈도우는 파일을 가지러 가면서 \"나는 이 사람입니다\"라는 증명을 저절로 보냅니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "o",
+    "label": "받는 사람의 아웃룩",
+    "role": "victim"
+   },
+   {
+    "id": "s",
+    "label": "공격자의 파일 서버",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "회사의 다른 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "o",
+    "title": "이미 시간이 지난 약속을 보냄",
+    "detail": "시간이 지났으므로 도착하자마자 알림이 울립니다."
+   },
+   {
+    "from": "o",
+    "to": "s",
+    "title": "소리 파일을 가지러 바깥 서버로 감",
+    "detail": "미리 보기조차 하지 않아도 일어납니다."
+   },
+   {
+    "from": "o",
+    "to": "s",
+    "title": "로그인 증명을 저절로 보냄",
+    "detail": "비밀번호 자체는 아니지만 본인임을 보이는 값입니다."
+   },
+   {
+    "from": "s",
+    "to": "c",
+    "title": "받은 증명을 다른 서버에 그대로 내밂",
+    "detail": "다른 서버는 진짜 본인이 온 줄 압니다."
+   }
+  ],
+  "result": "아무것도 누르지 않은 사람의 이름으로 회사 서버에 들어갑니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "csharp",
+  "vulnerable": "// 보낸 사람이 적어 넣은 위치를 그대로 엶\nstring sound = message.ReminderSoundPath;\nPlaySound(sound);     // 남의 서버면 로그인 증명까지 보냄",
+  "fixed": "string sound = message.ReminderSoundPath;\nif (message.IsFromOthers || !IsLocalFile(sound))\n    sound = DefaultSound;          // 내가 정한 것만 씀\nPlaySound(sound);\n\nstatic bool IsLocalFile(string p) =>\n    Path.IsPathFullyQualified(p) && !new Uri(p).IsUnc;",
+  "why": "남이 보낸 글에 들어 있는 위치는 모두 의심합니다. 특히 윈도우에서 남의 서버의 파일을 여는 일은 내 신분증을 보여 주는 일과 같습니다. 이 예시는 원리를 보여 주는 것이고 아웃룩의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음(제로클릭)",
+  "reach": "메일 주소만 알면 됨",
+  "settings": [
+   "받는 컴퓨터에서 바깥의 445번 포트로 나갈 수 있어야 합니다.",
+   "NTLM 로그인을 받는 서버가 있어야 다음 단계로 이어집니다."
+  ],
+  "src": [
+   "r7"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "방화벽 기록",
+    "what": "직원 컴퓨터가 인터넷의 445번 포트로 접속함"
+   },
+   {
+    "where": "메일 상자",
+    "what": "알림 소리 칸(`PidLidReminderFileParameter`)에 `\\\\서버\\폴더` 모양의 주소가 든 약속과 메일"
+   }
+  ],
+  "detect": [
+   "Microsoft가 공개한 점검 스크립트로 회사의 메일 상자 전체에서 이런 항목을 찾습니다. 과거에 노려졌는지도 알 수 있습니다."
+  ],
+  "limits": "공격자가 나중에 항목을 지웠다면 메일 상자에는 남지 않습니다. 이때는 방화벽 기록이 유일한 단서입니다.",
+  "src": [
+   "r7"
+  ]
+ },
+ "defense": {
+  "now": [
+   "윈도우용 아웃룩을 업데이트합니다.",
+   "회사에서 바깥으로 나가는 445번 포트를 막습니다."
+  ],
+  "later": [
+   "중요한 계정은 NTLM을 쓰지 못하는 보호 그룹(Protected Users)에 넣습니다. 오래된 프로그램이 안 될 수 있어 먼저 시험합니다.",
+   "NTLM을 줄여 나갑니다."
+  ],
+  "src": [
+   "r7"
+  ]
+ },
+ "impact": [
+  {
+   "text": "공개한 날 이미 공격에 쓰이고 있었고 CISA도 같은 날 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "r7",
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "남의 글에 적힌 주소를 저절로 여는 기능은 모두 문입니다. 소리 파일처럼 사소해 보이는 것도 그렇습니다.",
+ "unverified": [
+  "피해 기관의 수는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "forcedentry",
+  "equation-editor",
+  "zerologon",
+  "follina"
+ ],
+ "sources": [
+  {
+   "id": "r7",
+   "title": "Rapid7 Analysis: CVE-2023-23397",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/ra-cve-2023-23397-analysis/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-23397 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-23397",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-23397 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-23397",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

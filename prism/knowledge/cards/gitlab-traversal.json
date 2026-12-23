@@ -1,0 +1,284 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "gitlab-traversal",
+ "cve": [
+  "CVE-2026-85706"
+ ],
+ "related_cve": [],
+ "name": "공개 하루 만에 공격받은 GitLab 파일 읽기",
+ "nickname": "GitLab 경로 탈출",
+ "summary": "직접 설치한 GitLab에서, 로그인하지 않은 사람이 요청 한 번으로 서버 안의 파일을 읽을 수 있던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "경로 탈출",
+  "소스 저장소",
+  "API",
+  "하루 만의 공격"
+ ],
+ "date": {
+  "value": "2026-09-10",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "r7",
+   "sw"
+  ]
+ },
+ "severity": {
+  "score": 10.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "GitLab"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-85706",
+   "cve_published": "2026-09-12",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 10.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:N",
+     "by": "GitLab",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-22"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-09-11",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "GitLab CE, EE(직접 설치)",
+   "versions": "18.7부터 각 계열의 수정판 미만",
+   "fixed": "18.11.12, 19.0.9, 19.1.8, 19.2.6, 19.3.2",
+   "src": [
+    "cve",
+    "r7"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "GitLab은 소스 코드와 배포 비밀값이 모이는 곳입니다. 서버 파일을 읽을 수 있으면 설정 파일에 있는 비밀 열쇠에도 닿을 수 있습니다.",
+   "src": [
+    "os",
+    "r7"
+   ]
+  },
+  {
+   "text": "공개 하루 뒤 watchTowr가 실제 인터넷에서 이 취약점을 찔러 보는 요청을 봤다고 밝혔습니다.",
+   "src": [
+    "sw"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "두 가지 순서와 확인이 빠졌습니다. 첫째, 요청에 적힌 경로의 파일을 여는 일이 권한 검사보다 먼저 일어났습니다. 둘째, 그 경로가 허용된 폴더 안인지 확인하지 않았습니다.",
+  "src": [
+   "os"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "g",
+    "label": "GitLab 커밋 API",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "서버의 파일",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "g",
+    "title": "커밋을 만드는 척 요청함",
+    "detail": "올릴 파일의 위치를 적는 칸에 서버 안의 다른 파일을 적습니다."
+   },
+   {
+    "from": "g",
+    "to": "f",
+    "title": "권한 검사 전에 파일을 엶",
+    "detail": "폴더 밖으로 나가는 `..`도 걸러지지 않습니다."
+   },
+   {
+    "from": "f",
+    "to": "g",
+    "title": "내용이 처리 과정에 들어감",
+    "detail": "로그인하지 않았으니 거절해야 하지만 이미 파일을 읽은 뒤입니다."
+   },
+   {
+    "from": "g",
+    "to": "a",
+    "title": "내용이 응답으로 새어 나감",
+    "detail": "그 자체로 코드가 실행되지는 않지만 읽은 비밀값으로 다음 공격을 합니다."
+   }
+  ],
+  "result": "서버 설정과 비밀 열쇠가 밖으로 나갑니다.",
+  "src": [
+   "os",
+   "r7"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "ruby",
+  "vulnerable": "# 요청이 알려 준 위치를 먼저 열고, 권한은 나중에 봄\ndef create_commit(params)\n  content = File.read(params[\"file.path\"])\n  authorize!(:push_code)\n  commit(content)\nend",
+  "fixed": "UPLOAD_ROOT = Pathname(\"/var/opt/uploads/tmp\").realpath\n\ndef create_commit(params)\n  authorize!(:push_code)                       # 1) 권한이 먼저\n  path = Pathname(params[\"file.path\"]).realpath # 2) 진짜 위치로 바꿔서\n  raise Forbidden unless path.to_s.start_with?(\"#{UPLOAD_ROOT}/\")\n  commit(path.read)\nend",
+  "why": "순서가 핵심입니다. 권한을 먼저 보고, 경로는 `..`와 링크를 모두 푼 \"진짜 위치\"로 바꾼 뒤 허용 폴더 안인지 비교합니다. 이 예시는 원리를 보여 주는 것이고 GitLab의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "직접 설치해 운영하는 GitLab이 대상입니다."
+  ],
+  "src": [
+   "os",
+   "r7"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "GitLab의 API 기록",
+    "what": "로그인 정보 없이 `/api/v4/projects/*/repository/commits`나 `/files/*`로 온 POST 요청"
+   },
+   {
+    "where": "요청 내용",
+    "what": "`file.path`라는 칸과 `../` 또는 그것을 바꿔 적은 글자"
+   }
+  ],
+  "detect": [
+   "공개된 9월 10일 이후의 기록부터 위 주소로 온 로그인 없는 요청을 찾습니다."
+  ],
+  "limits": "정상적으로 파일을 올릴 때도 비슷한 칸을 쓰는 경우가 있어, 로그인 여부와 경로 모양을 함께 봐야 합니다.",
+  "src": [
+   "r7",
+   "os"
+  ]
+ },
+ "defense": {
+  "now": [
+   "자기 계열의 수정판으로 올립니다.",
+   "공격 흔적이 있으면 GitLab 비밀 파일의 열쇠, 토큰, CI 변수를 모두 바꿉니다."
+  ],
+  "later": [
+   "GitLab을 VPN 안에 둡니다.",
+   "파일 경로를 요청에서 받지 말고 서버가 정한 번호로 다룹니다."
+  ],
+  "src": [
+   "r7",
+   "sw"
+  ]
+ },
+ "impact": [
+  {
+   "text": "watchTowr가 공개 하루 뒤 실제 공격 시도를 봤다고 밝혔습니다. 피해 조직 수는 알려지지 않았습니다.",
+   "src": [
+    "sw"
+   ]
+  },
+  {
+   "text": "CISA도 같은 날인 9월 11일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"파일을 읽기만 하는\" 취약점도 읽을 수 있는 파일에 비밀이 있으면 서버를 빼앗기는 것과 같습니다.",
+ "unverified": [
+  "읽은 원문에 AI에 관한 말은 없습니다. 발견자는 HackerOne으로 알린 s3ntago입니다."
+ ],
+ "related": [
+  "apache-traversal",
+  "gitea-hook",
+  "citrixbleed"
+ ],
+ "sources": [
+  {
+   "id": "os",
+   "title": "CVE-2026-85706: GitLab Unauthenticated Arbitrary File Read via the Repository Commits API",
+   "publisher": "OffSec",
+   "kind": "research",
+   "url": "https://www.offsec.com/blog/cve-2026-85706/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "r7",
+   "title": "CVE-2026-85706: Critical GitLab Path Traversal Exploited in the Wild",
+   "publisher": "Rapid7",
+   "kind": "research",
+   "url": "https://www.rapid7.com/blog/post/etr-cve-2026-85706-critical-gitlab-path-traversal-exploited-in-the-wild",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "sw",
+   "title": "GitLab Vulnerability Exploited One Day After Disclosure",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/gitlab-vulnerability-exploited-one-day-after-disclosure/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-85706 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-85706",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-85706 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-85706",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

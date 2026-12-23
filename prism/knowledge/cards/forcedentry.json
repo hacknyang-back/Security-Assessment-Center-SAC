@@ -1,0 +1,297 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "forcedentry",
+ "cve": [
+  "CVE-2021-30860"
+ ],
+ "related_cve": [],
+ "name": "그림 파일 속에 컴퓨터를 만든 포스드엔트리",
+ "nickname": "FORCEDENTRY",
+ "summary": "문자 메시지로 온 그림을 아이폰이 저절로 풀다가 감시 프로그램에 감염되던 취약점입니다. 받는 사람은 아무것도 누르지 않아도 됐습니다.",
+ "category": "client",
+ "tags": [
+  "아이폰",
+  "제로클릭",
+  "NSO",
+  "감시 프로그램",
+  "이미지"
+ ],
+ "date": {
+  "value": "2021-09-13",
+  "label": "iOS 14.8 수정판",
+  "src": [
+   "p0"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2021-30860",
+   "cve_published": "2021-08-24",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 6.8,
+     "severity": "medium",
+     "vector": "AV:N/AC:M/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-190"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "iOS, iPadOS",
+   "versions": "14.8 미만",
+   "fixed": "14.8",
+   "src": [
+    "p0",
+    "cve"
+   ]
+  },
+  {
+   "product": "macOS Big Sur",
+   "versions": "11.6 미만",
+   "fixed": "11.6",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Citizen Lab이 사우디아라비아 활동가의 아이폰에서 공격에 쓰인 파일을 건져 냈습니다. 이스라엘 회사 NSO가 만든 공격입니다.",
+   "src": [
+    "p0"
+   ]
+  },
+  {
+   "text": "구글의 연구자들은 분석을 마치고 지금까지 본 것 가운데 기술적으로 가장 정교한 공격 중 하나라고 평가했습니다. 그림을 푸는 부품 안에 작은 컴퓨터를 하나 만들어 냈기 때문입니다.",
+   "src": [
+    "p0"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "스캐너에서 쓰던 낡은 그림 형식(JBIG2)을 푸는 코드가 기호의 개수를 더하면서, 합이 32비트 칸을 넘치는지 확인하지 않았습니다. 큰 수가 작은 수로 바뀌어 자리를 아주 조금만 잡았고, 그 뒤에 많은 기호를 써넣어 옆 자료를 덮었습니다.",
+  "src": [
+   "p0"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "m",
+    "label": "아이메시지",
+    "role": "component"
+   },
+   {
+    "id": "g",
+    "label": "그림을 푸는 부품",
+    "role": "component"
+   },
+   {
+    "id": "u",
+    "label": "활동가의 아이폰",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "m",
+    "title": "이름만 gif인 파일을 보냄",
+    "detail": "전화번호나 애플 계정만 알면 됩니다."
+   },
+   {
+    "from": "m",
+    "to": "g",
+    "title": "움직이는 그림인 줄 알고 저절로 풂",
+    "detail": "이름을 보고 움직이는 그림 처리로 보냈지만, 푸는 부품은 내용을 보고 PDF로 알아봅니다. 20가지가 넘는 형식이 열려 있었습니다."
+   },
+   {
+    "from": "g",
+    "to": "g",
+    "title": "덧셈이 넘쳐 자리를 작게 잡음",
+    "detail": "이어서 써넣은 기호가 옆 메모리를 덮습니다."
+   },
+   {
+    "from": "g",
+    "to": "g",
+    "title": "그림 명령 7만 개로 계산기를 만듦",
+    "detail": "그림을 겹치는 규칙(AND, OR, XOR)만으로 덧셈기와 비교기를 짜서 다음 단계를 계산합니다."
+   },
+   {
+    "from": "g",
+    "to": "u",
+    "title": "울타리를 넘는 다음 단계로 이어짐",
+    "detail": "감시 프로그램이 메시지와 위치, 마이크에 손댑니다."
+   }
+  ],
+  "result": "알림도 흔적도 없이 휴대폰 전체가 감시됩니다.",
+  "src": [
+   "p0"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "uint32_t num = 0;\nfor (i = 0; i < nrefs; i++)\n    num += segs[i]->size;              /* 합이 넘치면 작은 수가 됨 */\nSym **syms = malloc(num * sizeof(Sym *));  /* 자리가 모자람 */\nfor (i = 0; i < nrefs; i++)\n    copy_all(&syms, segs[i]);          /* 실제로는 많이 씀 */",
+  "fixed": "uint32_t num = 0;\nfor (i = 0; i < nrefs; i++)\n    if (__builtin_add_overflow(num, segs[i]->size, &num))\n        return ERROR;                  /* 넘치면 그만둠 */\nif (num > MAX_SYMS) return ERROR;\nSym **syms = calloc(num, sizeof(Sym *));",
+  "why": "더하기 전에 넘치는지 확인합니다. 애플은 메시지로 온 파일이 쓸 수 있는 그림 형식 자체도 줄였습니다. 쓰지 않는 형식을 끄는 것이 하나하나 고치는 것보다 강합니다. 이 예시는 원리를 보여 주는 것이고 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음(제로클릭)",
+  "reach": "전화번호나 애플 계정",
+  "settings": [
+   "기본 설정 그대로 해당했습니다."
+  ],
+  "src": [
+   "p0"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "아이폰 백업 속의 메시지 첨부 폴더",
+    "what": "이름은 gif인데 내용은 PDF인 파일"
+   },
+   {
+    "where": "아이폰의 오류 기록",
+    "what": "`IMTranscoderAgent`가 여러 번 비정상으로 꺼짐"
+   }
+  ],
+  "detect": [
+   "위험이 큰 사람은 백업을 만들어 Citizen Lab이나 국제앰네스티 같은 전문 기관의 점검을 받습니다."
+  ],
+  "limits": "메시지를 보낸 흔적이 화면에 남지 않습니다. 구글은 당시 \"기기를 쓰지 않는 것 말고는 막을 방법이 없다\"고 했습니다. 둘째 칸은 공격이 지나간 부품에서 끌어낸 것입니다.",
+  "src": [
+   "p0"
+  ]
+ },
+ "defense": {
+  "now": [
+   "아이폰을 최신으로 유지합니다.",
+   "언론인이나 활동가처럼 표적이 될 수 있으면 잠금 모드를 켭니다. 이 사건 이후에 생긴 기능입니다."
+  ],
+  "later": [
+   "모르는 사람이 보낸 파일은 저절로 풀지 않게 만듭니다.",
+   "오래된 형식은 꼭 필요한 곳에만 남깁니다."
+  ],
+  "src": [
+   "p0"
+  ]
+ },
+ "impact": [
+  {
+   "text": "확인된 피해자는 사우디아라비아 활동가입니다. 전체 규모는 밝혀지지 않았습니다.",
+   "src": [
+    "p0"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"누르지 않으면 안전하다\"는 말은 이제 맞지 않습니다. 저절로 처리하는 기능이 가장 먼저 지켜야 할 문입니다.",
+ "unverified": [
+  "잠금 모드에 관한 설명은 읽은 원문이 아니라 널리 알려진 사실입니다."
+ ],
+ "related": [
+  "libwebp",
+  "imagetragick",
+  "sqlite-bigsleep",
+  "outlook-ntlm"
+ ],
+ "sources": [
+  {
+   "id": "p0",
+   "title": "A deep dive into an NSO zero-click iMessage exploit: Remote Code Execution",
+   "publisher": "Google Project Zero",
+   "kind": "research",
+   "url": "https://projectzero.google/2021/12/a-deep-dive-into-nso-zero-click.html",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2021-30860 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2021-30860",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2021-30860 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-30860",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

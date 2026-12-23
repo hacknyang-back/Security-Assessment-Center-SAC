@@ -1,0 +1,303 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "gitea-hook",
+ "cve": [
+  "CVE-2026-60004"
+ ],
+ "related_cve": [],
+ "name": "같은 패치를 두 번 넣어 서버를 빼앗은 Gitea",
+ "nickname": "Gitea 훅 심기",
+ "summary": "직접 운영하는 소스 저장소 Gitea에서, 웹으로 패치를 올리는 기능이 서버가 실행하는 자동 스크립트까지 덮어쓰게 해 주던 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "Git",
+  "소스 저장소",
+  "Git 훅",
+  "가입 개방"
+ ],
+ "date": {
+  "value": "2026-07-28",
+  "label": "공지(수정판은 7월 27일)",
+  "src": [
+   "ghsa",
+   "gt"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "MITRE"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-60004",
+   "cve_published": "2026-08-26",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "MITRE",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-94"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2026-08-25",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Gitea",
+   "versions": "1.17부터 1.27.0까지",
+   "fixed": "1.27.1",
+   "src": [
+    "ghsa",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Gitea는 회사나 학교에서 GitHub처럼 쓰려고 직접 설치하는 프로그램입니다. 기본 설정에서는 처음 온 사람도 스스로 가입해 저장소를 만들 수 있습니다.",
+   "src": [
+    "ghsa",
+    "rz"
+   ]
+  },
+  {
+   "text": "이 취약점은 로그인이 필요하지만 가입이 열려 있으면 사실상 누구나 공격할 수 있습니다.",
+   "src": [
+    "ghsa"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "Git 저장소 안에는 특정한 일이 생기면 자동으로 실행되는 스크립트(훅)를 두는 `hooks` 폴더가 있습니다. Gitea는 패치를 적용하려고 작업 파일이 없는 저장소(bare)를 임시로 만들었습니다. 이 모양에서는 저장소의 맨 위 폴더가 곧 Git의 속 폴더입니다. 패치가 실제 파일을 쓰게 되면 `hooks` 폴더에 바로 닿습니다.",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "가입한 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "g",
+    "label": "Gitea 패치 기능",
+    "role": "component"
+   },
+   {
+    "id": "t",
+    "label": "임시 저장소",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "Gitea 서버",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "g",
+    "title": "가입하고 자기 저장소를 만듦",
+    "detail": "자기 저장소이므로 쓰기 권한이 있습니다."
+   },
+   {
+    "from": "a",
+    "to": "g",
+    "title": "같은 패치를 두 번 보냄",
+    "detail": "`hooks` 폴더 안에 파일을 더하는 패치입니다."
+   },
+   {
+    "from": "g",
+    "to": "t",
+    "title": "충돌이 나서 파일이 실제로 써짐",
+    "detail": "기록만 바꾸라고 시켰지만 Git이 충돌을 풀려고 파일을 폴더에 꺼내 놓습니다."
+   },
+   {
+    "from": "t",
+    "to": "s",
+    "title": "훅이 실행됨",
+    "detail": "뒤이은 Git 작업이 방금 생긴 스크립트를 Gitea 계정 권한으로 실행합니다."
+   }
+  ],
+  "result": "서버에 있는 모든 저장소의 코드와 비밀 설정에 손이 닿습니다.",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "go",
+  "vulnerable": "// true: 작업 파일이 없는(bare) 저장소로 복제\n// 저장소의 맨 위 폴더 = Git의 속 폴더\nif err := t.Clone(ctx, opts.OldBranch, true); err != nil {\n    return nil, err\n}",
+  "fixed": "// here must NOT use bare repo, because the following git commands\n// might operate working tree (\"--index\") directly\nif err := t.Clone(ctx, opts.OldBranch, false); err != nil {\n    return nil, err\n}",
+  "why": "바뀐 핵심은 `true`가 `false`로 된 것입니다. 보통 저장소에서는 Git의 속 폴더가 `.git`으로 따로 있고, Git은 패치가 `.git` 안을 건드리는 것을 막습니다. 남이 준 파일이 놓이는 곳과 프로그램이 실행하는 곳을 나눈 것입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요함. 가입이 열려 있으면 누구나 가능",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "쓰기 권한이 있는 저장소가 하나 있어야 합니다. 직접 만들면 됩니다.",
+   "기본 설정이 가입 허용입니다."
+  ],
+  "src": [
+   "ghsa"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "갓 가입한 계정이 `diffpatch` 주소를 짧은 시간에 여러 번 부른 기록"
+   },
+   {
+    "where": "저장소의 가지(branch) 목록",
+    "what": "명령 결과처럼 보이는 내용이 들어 있는 낯선 가지"
+   },
+   {
+    "where": "서버 프로세스",
+    "what": "Gitea 계정이 띄운 셸이나 내려받기 프로그램"
+   }
+  ],
+  "detect": [
+   "Gitea 프로세스 아래에서 Git이 아닌 프로그램이 실행되면 알립니다."
+  ],
+  "limits": "임시 저장소는 작업이 끝나면 지워져 심은 훅 파일은 남지 않습니다. 공식 공지에 탐지 안내가 없어 위의 항목은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "ghsa"
+  ]
+ },
+ "defense": {
+  "now": [
+   "1.27.1 이상으로 올립니다.",
+   "올리기 전까지 가입을 닫고 모르는 계정을 정지합니다."
+  ],
+  "later": [
+   "소스 저장소 서버를 인터넷에 바로 열지 않습니다.",
+   "Gitea 계정에 필요한 폴더 권한만 주고, 저장소 안의 비밀값은 따로 보관합니다."
+  ],
+  "src": [
+   "gt",
+   "ghsa"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 2026년 8월 25일에 실제 공격 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "runZero는 영향받는 버전이 넓고 가입이 기본으로 열려 있다며, 자기 망의 Gitea를 찾는 방법을 안내했습니다.",
+   "src": [
+    "rz"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "데이터를 놓는 폴더와 실행되는 폴더가 같으면 \"파일 올리기\"가 \"명령 실행\"이 됩니다.",
+ "unverified": [
+  "피해 규모와 공격자는 원문에 없습니다."
+ ],
+ "related": [
+  "gitlab-traversal",
+  "tj-actions",
+  "shai-hulud"
+ ],
+ "sources": [
+  {
+   "id": "ghsa",
+   "title": "Remote Code Execution via diffpatch Git Hook Installation",
+   "publisher": "Gitea(GitHub)",
+   "kind": "vendor",
+   "url": "https://github.com/go-gitea/gitea/security/advisories/GHSA-rcr6-4jqh-j84m",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "gt",
+   "title": "Gitea 1.27.1 is released",
+   "publisher": "Gitea",
+   "kind": "vendor",
+   "url": "https://blog.gitea.com/release-of-1.27.1/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "rz",
+   "title": "Gitea vulnerability CVE-2026-60004: find impacted assets",
+   "publisher": "runZero",
+   "kind": "research",
+   "url": "https://www.runzero.com/blog/gitea/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Gitea 1.27.0과 1.27.1의 차이",
+   "publisher": "Gitea(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/go-gitea/gitea/compare/v1.27.0...v1.27.1",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-60004 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-60004",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-60004 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-60004",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

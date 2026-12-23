@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from . import config, db, findings as F, judge as J, scan as S, tools
+from . import config, db, findings as F, judge as J, learn, scan as S, tools
 
 UPLOAD_LIMIT = {"zip": 512 << 20, "bundle": 512 << 20, "image": 4 << 30, "evidence": 20 << 20}
 EXT = {"zip": (".zip",), "bundle": (".bundle", ".pack"), "image": (".tar",), "evidence": (".json", ".csv")}
@@ -607,7 +607,7 @@ def finding_view(f):
             "status_label": F.STATE["open" if expired else f.status],
             "grade_label": F.GRADE.get(d.get("grade"), ""), "status": "open" if expired else f.status,
             "status_reason": "위험 수용 만료" if expired else f.status_reason, "status_by": f.status_by, "status_at": f.status_at,
-            "accept_until": f.accept_until, "explain": F.explain(d), "class": F.klass(d), "class_label": F.CLASS[F.klass(d)]}
+            "accept_until": f.accept_until, "explain": F.explain(d), "learn": learn.for_finding(d), "class": F.klass(d), "class_label": F.CLASS[F.klass(d)]}
 
 
 def tool_summary():

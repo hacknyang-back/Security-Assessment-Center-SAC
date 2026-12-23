@@ -1,0 +1,318 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "dirty-frag",
+ "cve": [
+  "CVE-2026-43284"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2026-43500",
+   "note": "같은 원리의 RxRPC 쪽 취약점. 두 개를 이어서 씀"
+  }
+ ],
+ "name": "네트워크 조각으로 돌아온 Dirty Frag",
+ "nickname": "Dirty Frag",
+ "summary": "커널이 암호화된 네트워크 패킷을 제자리에서 풀다가 공용 파일 메모리까지 고쳐 버려, 일반 사용자가 root가 되는 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "Linux 커널",
+  "IPsec",
+  "페이지 캐시",
+  "로컬 권한 상승"
+ ],
+ "date": {
+  "value": "2026-05-07",
+  "label": "약속보다 먼저 공개됨",
+  "src": [
+   "gh",
+   "isc"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "Linux kernel"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2026-43284",
+   "cve_published": "2026-05-08",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+     "by": "Linux kernel",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Red Hat",
+     "src": "cve"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-123"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Linux 커널(ESP)",
+   "versions": "4.11 이상, 각 계열의 수정판 미만",
+   "fixed": "6.18.28, 6.12.87, 6.6.138, 6.1.171, 5.15.205, 5.10.255",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Copy Fail이 공개되고 8일 뒤, 같은 성질의 결함이 네트워크 코드에서 나왔습니다. 연구원 Hyunwoo Kim이 찾았고 두 개의 결함을 이어서 씁니다.",
+   "src": [
+    "gh",
+    "isc"
+   ]
+  },
+  {
+   "text": "배포판들이 준비할 시간을 갖도록 비밀로 하기로 했지만 관계없는 제삼자가 먼저 내용을 공개했습니다. 그래서 고친 패키지가 나오기 전에 공격 코드가 돌았습니다.",
+   "src": [
+    "isc"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "splice로 보낸 자료는 복사하지 않고 파일의 공용 메모리를 가리키기만 합니다. TCP는 이런 조각에 \"남의 것이니 고치지 말라\"는 표시를 붙였지만 UDP는 붙이지 않았습니다. 받는 쪽의 IPsec 복호화 코드는 표시가 없으니 자기 것이라고 믿고 제자리에서 암호를 풀었고, 그 결과가 파일의 메모리 사본에 쓰였습니다.",
+  "src": [
+   "cve",
+   "patch",
+   "isc"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "u",
+    "label": "일반 사용자",
+    "role": "attacker"
+   },
+   {
+    "id": "s",
+    "label": "보내는 소켓(UDP)",
+    "role": "component"
+   },
+   {
+    "id": "e",
+    "label": "받는 쪽 복호화(ESP)",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "파일의 메모리 사본",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "u",
+    "to": "s",
+    "title": "읽기 전용 파일을 패킷에 실음",
+    "detail": "자기 컴퓨터 안에서 주고받는 패킷에 파일의 공용 페이지를 연결합니다."
+   },
+   {
+    "from": "s",
+    "to": "e",
+    "title": "표시 없이 전달됨",
+    "detail": "\"공용이니 고치지 말 것\"이라는 표시가 빠진 채로 넘어갑니다."
+   },
+   {
+    "from": "e",
+    "to": "c",
+    "title": "제자리에서 복호화함",
+    "detail": "사본을 만들지 않는 빠른 길로 들어가 파일의 메모리 사본을 고칩니다."
+   },
+   {
+    "from": "u",
+    "to": "c",
+    "title": "바뀐 프로그램을 실행함",
+    "detail": "계정 파일이나 root로 실행되는 프로그램의 내용이 바뀌어 있습니다."
+   }
+  ],
+  "result": "root 권한을 얻습니다. 한쪽 길이 막힌 배포판에서는 다른 쪽(RxRPC)을 써서 서로의 빈틈을 메웁니다.",
+  "src": [
+   "gh",
+   "isc",
+   "cve"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 받는 쪽: 조각 목록만 없으면 내 것이라고 보고 제자리에서 처리 */\n} else if (!skb_has_frag_list(skb)) {\n    nfrags = skb_shinfo(skb)->nr_frags;\n    goto skip_cow;               /* 사본을 만들지 않는 빠른 길 */\n}",
+  "fixed": "/* 보내는 쪽: 공용 페이지에는 표시를 붙임 */\nskb_shinfo(skb)->flags |= SKBFL_SHARED_FRAG;\n\n/* 받는 쪽: 공용 표시가 있으면 빠른 길로 가지 않음 */\n} else if (!skb_has_frag_list(skb) && !skb_has_shared_frag(skb)) {\n    nfrags = skb_shinfo(skb)->nr_frags;\n    goto skip_cow;\n}",
+  "why": "보내는 쪽이 사실을 알리고 받는 쪽이 확인하도록 양쪽을 다 고쳤습니다. 복사를 줄이는 기능에서는 \"누구의 메모리인가\"가 코드 전체에 전달돼야 합니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "서버의 일반 사용자 계정이 필요함",
+  "interaction": "필요 없음",
+  "reach": "서버 안에서 프로그램을 실행할 수 있어야 합니다.",
+  "settings": [
+   "ESP 쪽은 네임스페이스를 만들 수 있어야 합니다. Ubuntu에서는 AppArmor가 막을 수 있습니다.",
+   "RxRPC 쪽은 그 권한이 필요 없지만 rxrpc 모듈이 있어야 합니다. 대부분의 배포판에는 없고 Ubuntu에는 기본으로 있습니다.",
+   "발견자는 Ubuntu 24.04.4, RHEL 10.1, Fedora 44 등에서 확인했습니다."
+  ],
+  "src": [
+   "gh"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "침해된 서버",
+    "what": "언론은 Microsoft가 관측한 사례로 GLPI 로그인 파일이 고쳐지고 PHP 세션 파일이 지워진 흔적을 전했습니다."
+   },
+   {
+    "where": "커널 로그",
+    "what": "실패해도 커널이 멈추지 않아 눈에 띄는 기록이 없습니다."
+   }
+  ],
+  "detect": [
+   "IPsec이나 AFS를 쓰지 않는 서버에 esp4, esp6, rxrpc 모듈이 올라와 있는지 봅니다.",
+   "일반 사용자가 새 네임스페이스를 만든 직후 root 프로세스가 생겼는지 봅니다."
+  ],
+  "limits": "디스크의 파일은 그대로일 수 있어 해시 비교로는 놓칩니다. 두 가지 탐지 방법은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "secweek",
+   "gh"
+  ]
+ },
+ "defense": {
+  "now": [
+   "배포판의 고친 커널로 올리고 재부팅합니다.",
+   "급하면 esp4, esp6, rxrpc 모듈을 막고 캐시를 비우거나 재부팅합니다. IPsec VPN과 AFS는 멈춥니다."
+  ],
+  "later": [
+   "쓰지 않는 커널 모듈은 평소에 막아 둡니다.",
+   "비밀 유지 기간이 깨질 수 있다고 보고 급한 패치를 적용하는 연습을 해 둡니다."
+  ],
+  "src": [
+   "gh",
+   "isc"
+  ]
+ },
+ "impact": [
+  {
+   "text": "SecurityWeek는 Microsoft가 제한된 실제 활동을 관측했다고 전하면서 \"이미 공격에 쓰였을 수 있다\"고 적었습니다. 확정된 표현은 아닙니다.",
+   "src": [
+    "secweek"
+   ]
+  },
+  {
+   "text": "고친 패키지가 준비되기 전에 공개되어 여러 배포판이 급하게 시험판을 내야 했습니다.",
+   "src": [
+    "isc"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "한 취약점이 공개되면 같은 성질의 결함이 다른 곳에도 있습니다. 하나를 고쳤으면 \"이 실수를 또 어디서 했을까\"를 찾습니다.",
+ "unverified": [
+  "읽은 원문에는 AI로 찾았다는 말이 없습니다.",
+  "2026년 12월 22일 판 CISA 목록에는 이 번호가 없습니다."
+ ],
+ "related": [
+  "copy-fail",
+  "dirty-pipe",
+  "dirty-cow"
+ ],
+ "sources": [
+  {
+   "id": "gh",
+   "title": "V4bel/dirtyfrag",
+   "publisher": "Hyunwoo Kim",
+   "kind": "research",
+   "url": "https://github.com/V4bel/dirtyfrag",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "isc",
+   "title": "Another Universal Linux Local Privilege Escalation (LPE) Vulnerability: Dirty Frag",
+   "publisher": "SANS Internet Storm Center",
+   "kind": "research",
+   "url": "https://isc.sans.edu/diary/32968",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "secweek",
+   "title": "New 'Dirty Frag' Linux Vulnerability Possibly Exploited in Attacks",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/new-dirty-frag-linux-vulnerability-possibly-exploited-in-attacks/amp/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "xfrm: esp: avoid in-place decrypt on shared skb frags",
+   "publisher": "Linux 커널",
+   "kind": "patch",
+   "url": "https://git.kernel.org/stable/c/f4c50a4034e62ab75f1d5cdd191dd5f9c77fdff4",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2026-43284 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2026-43284",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2026-43284 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-43284",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

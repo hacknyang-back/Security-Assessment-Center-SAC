@@ -1,0 +1,310 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "bluekeep",
+ "cve": [
+  "CVE-2019-0708"
+ ],
+ "related_cve": [],
+ "name": "두 번째 워너크라이가 될 뻔한 블루킵",
+ "nickname": "BlueKeep",
+ "summary": "윈도우의 원격 데스크톱에 로그인도 하지 않고 명령을 실행할 수 있던 취약점으로, 저절로 퍼지는 벌레가 될까 봐 전 세계가 긴장했던 사건입니다.",
+ "category": "memory",
+ "tags": [
+  "원격 데스크톱",
+  "해제 후 사용",
+  "웜 가능성",
+  "윈도우 7"
+ ],
+ "date": {
+  "value": "2019-05-16",
+  "label": "CVE 공개(수정판은 같은 주)",
+  "src": [
+   "cve"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2019-0708",
+   "cve_published": "2019-05-16",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 10.0,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-416"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Windows 7 SP1, Windows Server 2008과 2008 R2",
+   "versions": "2019년 5월 업데이트 전",
+   "fixed": "2019년 5월 업데이트",
+   "src": [
+    "cve"
+   ]
+  },
+  {
+   "product": "Windows XP, Server 2003",
+   "versions": "지원이 끝난 버전",
+   "fixed": "이례적으로 따로 낸 업데이트",
+   "src": [
+    "u42"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "공개 며칠 뒤 한 연구자가 인터넷 전체를 훑어 약 90만 대가 고쳐지지 않았다고 발표했습니다.",
+   "src": [
+    "scan"
+   ]
+  },
+  {
+   "text": "여섯 달 뒤인 11월 초, 미끼로 세워 둔 컴퓨터들이 줄줄이 파란 화면으로 꺼지면서 첫 대규모 공격이 드러났습니다. 우려했던 벌레가 아니라 암호화폐를 몰래 캐는 프로그램이었습니다.",
+   "src": [
+    "kr"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "원격 데스크톱은 소리, 프린터 같은 기능마다 통로를 만듭니다. `MS_T120`이라는 통로는 서버가 혼자 쓰려고 미리 만들어 둔 것입니다. 손님이 같은 이름의 통로를 달라고 하면 한 통로에 표지판이 두 개 생기고, 한쪽을 닫으면 통로는 사라졌는데 다른 표지판은 그대로 남습니다. 서버는 나중에 그 표지판을 따라가 사라진 자리를 씁니다.",
+  "src": [
+   "u42"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "r",
+    "label": "원격 데스크톱 서비스",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "윈도우 커널",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "r",
+    "title": "로그인 전에 접속해 통로를 요청함",
+    "detail": "서버만 쓰는 이름을 손님이 요청하는데도 막지 않습니다."
+   },
+   {
+    "from": "r",
+    "to": "r",
+    "title": "통로를 닫았는데 표지판이 남음",
+    "detail": "같은 통로가 두 자리에 등록돼 있었습니다."
+   },
+   {
+    "from": "a",
+    "to": "r",
+    "title": "빈자리를 자기 자료로 채움",
+    "detail": "같은 크기의 요청을 수만 번 보내 사라진 자리에 들어앉습니다."
+   },
+   {
+    "from": "r",
+    "to": "k",
+    "title": "남은 표지판을 따라가 공격자의 코드를 실행함",
+    "detail": "자리가 조금만 어긋나도 컴퓨터가 파란 화면으로 꺼집니다."
+   }
+  ],
+  "result": "로그인 없이 컴퓨터에서 가장 높은 권한을 얻습니다.",
+  "src": [
+   "u42",
+   "kr"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "/* 손님이 고른 이름으로 통로를 연결 */\nchannel *c = find_channel(name);     /* 이미 있으면 그것을 씀 */\nslots[wanted_slot] = c;              /* 표지판이 하나 더 생김 */\n...\nfree(slots[wanted_slot]);            /* 이 표지판으로 닫음 */\nslots[wanted_slot] = NULL;           /* 원래 표지판은 그대로 */",
+  "fixed": "if (stricmp(name, \"MS_T120\") == 0)   /* 서버 전용 이름은 */\n    wanted_slot = RESERVED_SLOT;     /* 늘 정해진 자리로만 */\nslots[wanted_slot] = find_channel(name);",
+  "why": "서버만 쓰는 이름은 손님이 요청해도 늘 같은 자리로 가게 했습니다. 표지판이 하나뿐이니 남을 표지판도 없습니다. 이 예시는 원리를 보여 주는 것이고 윈도우의 실제 코드가 아닙니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "원격 데스크톱 포트(3389)에 닿을 수 있으면 됨",
+  "settings": [
+   "네트워크 수준 인증(NLA)을 켜 두면 로그인한 사람만 시도할 수 있습니다.",
+   "윈도우 8 이상은 해당하지 않습니다."
+  ],
+  "src": [
+   "scan",
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "컴퓨터 화면과 덤프",
+    "what": "`termdd.sys`와 관련된 갑작스러운 파란 화면"
+   },
+   {
+    "where": "메모리 덤프",
+    "what": "원격 데스크톱 통로(`TSic`)가 정상은 100개 미만인데 19,000개 넘게 잡혀 있음"
+   },
+   {
+    "where": "방화벽 기록",
+    "what": "바깥에서 3389번으로 오는 접속이 되풀이됨"
+   }
+  ],
+  "detect": [
+   "원격 데스크톱 서버가 까닭 없이 꺼지면 공격 시도로 보고 덤프를 보관합니다."
+  ],
+  "limits": "작은 덤프만 남기는 설정이면 원인을 확정하기 어렵습니다. 첫 발견 때도 그랬습니다.",
+  "src": [
+   "kr"
+  ]
+ },
+ "defense": {
+  "now": [
+   "윈도우 7과 2008을 지원되는 버전으로 옮깁니다.",
+   "원격 데스크톱을 인터넷에 직접 열지 않고 VPN 뒤에 둡니다.",
+   "네트워크 수준 인증을 켭니다."
+  ],
+  "later": [
+   "인터넷에서 보이는 우리 회사의 포트를 정기적으로 훑어봅니다."
+  ],
+  "src": [
+   "scan",
+   "kr"
+  ]
+ },
+ "impact": [
+  {
+   "text": "확인된 대규모 공격은 암호화폐 채굴이었고 저절로 퍼지지는 않았습니다. 워너크라이 때 같은 폭발적인 증가도 없었습니다.",
+   "src": [
+    "kr"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "벌레가 나타나지 않은 것은 운이 아니라 여섯 달 동안 고친 사람들 덕분이기도 합니다. 막은 재앙은 뉴스가 되지 않습니다.",
+ "unverified": [
+  "XP와 2003용 업데이트에 관한 설명은 Unit 42 글의 \"정기 일정 밖의 수정판\"이라는 표현에 따랐습니다."
+ ],
+ "related": [
+  "eternalblue",
+  "conficker",
+  "sql-slammer",
+  "telnetd-root"
+ ],
+ "sources": [
+  {
+   "id": "u42",
+   "title": "Exploitation of Windows RDP Vulnerability CVE-2019-0708 (BlueKeep)",
+   "publisher": "Palo Alto Networks Unit 42",
+   "kind": "research",
+   "url": "https://unit42.paloaltonetworks.com/cve-2019-0708-bluekeep/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kr",
+   "title": "BlueKeep (CVE 2019-0708) exploitation spotted in the wild",
+   "publisher": "Kryptos Logic",
+   "kind": "research",
+   "url": "https://www.kryptoslogic.com/blog/2019/11/bluekeep-cve-2019-0708-exploitation-spotted-in-the-wild/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "scan",
+   "title": "rdpscan for CVE-2019-0708 bluekeep vuln",
+   "publisher": "Robert Graham(GitHub)",
+   "kind": "research",
+   "url": "https://github.com/robertdavidgraham/rdpscan",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2019-0708 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2019-0708",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2019-0708 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-0708",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

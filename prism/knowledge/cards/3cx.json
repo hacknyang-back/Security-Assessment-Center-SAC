@@ -1,0 +1,320 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "3cx",
+ "cve": [
+  "CVE-2023-29059"
+ ],
+ "related_cve": [],
+ "name": "정식 업데이트에 실려 온 악성 코드 3CX",
+ "nickname": "3CX 공급망 침해",
+ "summary": "회사용 인터넷 전화 프로그램 3CX의 정식 업데이트에 악성 코드가 섞여, 제대로 서명된 설치 파일을 받은 고객들이 감염된 사건입니다.",
+ "category": "supply",
+ "tags": [
+  "인터넷 전화",
+  "서명된 업데이트",
+  "DLL",
+  "국가 배후 의심"
+ ],
+ "date": {
+  "value": "2023-03-29",
+  "label": "업계가 알아챔",
+  "src": [
+   "hun"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2023-29059",
+   "cve_published": "2023-03-30",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "3CX 데스크톱 앱(윈도우)",
+   "versions": "18.12.407, 18.12.416",
+   "fixed": "앱을 지우고 웹 버전을 쓰도록 안내(이후 새 버전 배포)",
+   "src": [
+    "tcx",
+    "cve"
+   ]
+  },
+  {
+   "product": "3CX 데스크톱 앱(맥)",
+   "versions": "18.11.1213, 18.12.402, 18.12.407, 18.12.416",
+   "fixed": "위와 같음",
+   "src": [
+    "tcx",
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "가장 먼저 경고한 곳은 CrowdStrike였습니다. 제대로 서명된 정식 업데이트에 들어 있었기 때문에 의심하기 어려웠습니다.",
+   "src": [
+    "hun"
+   ]
+  },
+  {
+   "text": "악성 업데이트는 3월 22일부터 퍼졌고 업계는 일주일 뒤에 알아챘습니다. 악성 코드는 설치 뒤 7일 동안 가만히 기다렸습니다.",
+   "src": [
+    "hun"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "3CX가 프로그램을 만드는 과정에 공격자가 들어와 함께 묶이는 라이브러리를 바꿔 놓았습니다. 그 뒤에 회사가 정상 절차대로 서명하고 배포했습니다. 서명은 \"이 회사가 내보냈다\"를 증명할 뿐 \"안전하다\"를 증명하지 않습니다.",
+  "src": [
+   "tcx",
+   "hun"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격 그룹",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "3CX의 제작 과정",
+    "role": "component"
+   },
+   {
+    "id": "d",
+    "label": "3CX 앱",
+    "role": "component"
+   },
+   {
+    "id": "u",
+    "label": "고객 회사",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "b",
+    "title": "함께 묶이는 라이브러리를 바꿈",
+    "detail": "소리와 영상을 다루는 `ffmpeg.dll`에 악성 코드를 넣습니다."
+   },
+   {
+    "from": "b",
+    "to": "d",
+    "title": "정식 서명을 받아 나감",
+    "detail": "자동 업데이트로 고객에게 전해집니다."
+   },
+   {
+    "from": "d",
+    "to": "d",
+    "title": "7일 동안 기다림",
+    "detail": "바로 움직이지 않아 업데이트와 연결 짓기 어렵습니다."
+   },
+   {
+    "from": "d",
+    "to": "a",
+    "title": "다음 지시를 받으러 감",
+    "detail": "GitHub에 올려 둔 그림 파일에서 접속할 주소를 읽습니다."
+   },
+   {
+    "from": "a",
+    "to": "u",
+    "title": "관심 있는 회사에만 다음 단계를 보냄",
+    "detail": "대부분의 감염은 첫 단계에서 멈췄습니다."
+   }
+  ],
+  "result": "신뢰하던 프로그램이 회사 안의 첫 발판이 됩니다.",
+  "src": [
+   "hun"
+  ]
+ },
+ "code": {
+  "kind": "none",
+  "reason": "프로그램의 실수가 아니라 만드는 과정이 뚫린 사건입니다. 확인 장치마다 무엇을 말해 주고 무엇을 말해 주지 않는지로 봅니다.",
+  "instead": {
+   "title": "믿을 근거와 그 한계",
+   "head": [
+    "확인한 것",
+    "말해 주는 것",
+    "말해 주지 않는 것"
+   ],
+   "rows": [
+    [
+     "회사의 전자 서명",
+     "이 회사가 내보낸 파일임",
+     "만드는 과정이 깨끗했는지"
+    ],
+    [
+     "공식 업데이트 서버",
+     "가짜 사이트가 아님",
+     "서버에 올라온 파일이 안전한지"
+    ],
+    [
+     "파일 이름과 버전",
+     "어떤 제품인지",
+     "함께 묶인 라이브러리가 원래 것인지"
+    ],
+    [
+     "백신의 경고",
+     "행동이 수상함",
+     "정식 프로그램이라는 이유로 무시해도 되는지"
+    ]
+   ]
+  }
+ },
+ "conditions": {
+  "login": "해당 없음",
+  "interaction": "필요 없음. 자동 업데이트로 감염",
+  "reach": "3CX 데스크톱 앱을 쓰는 컴퓨터",
+  "settings": [
+   "웹 버전(PWA)은 해당하지 않습니다."
+  ],
+  "src": [
+   "tcx",
+   "hun"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "설치된 프로그램 목록",
+    "what": "3CXDesktopApp의 위 버전"
+   },
+   {
+    "where": "프로세스 기록",
+    "what": "3CXDesktopApp.exe가 자기 자신을 다시 실행하며 바깥으로 연결"
+   },
+   {
+    "where": "백신 기록",
+    "what": "3월 말의 \"Trojan:Win64/SamScissors\" 탐지"
+   }
+  ],
+  "detect": [
+   "Huntress가 공개한 파일 해시, 확인 스크립트, YARA 규칙을 씁니다."
+  ],
+  "limits": "7일을 기다리므로 설치 직후의 기록만 보면 정상으로 보입니다.",
+  "src": [
+   "hun"
+  ]
+ },
+ "defense": {
+  "now": [
+   "영향받은 버전을 지우고 웹 버전을 씁니다.",
+   "설치된 적이 있으면 그 컴퓨터의 저장된 비밀번호를 바꿉니다."
+  ],
+  "later": [
+   "정식 프로그램에 대한 경고도 이유를 확인한 뒤에 예외로 둡니다.",
+   "업데이트는 일부 컴퓨터에 먼저 넣고 며칠 지켜봅니다.",
+   "프로그램을 만드는 회사는 묶이는 라이브러리의 해시를 빌드마다 확인합니다."
+  ],
+  "src": [
+   "tcx",
+   "hun"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Huntress는 해시가 일치한 파일로 2,783건의 침해 보고를 보냈고, 인터넷에 열린 3CX 관리 화면을 242,519개로 봤습니다.",
+   "src": [
+    "hun"
+   ]
+  },
+  {
+   "text": "3CX는 대부분의 고객은 실제로 다음 단계까지 감염되지 않았다고 밝혔습니다.",
+   "src": [
+    "tcx"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "서명은 누가 보냈는지를 알려 줄 뿐, 상자 안에 무엇이 들었는지는 알려 주지 않습니다.",
+ "unverified": [
+  "공격자를 북한과 연결하는 것은 업계의 공통된 의견이라고 Huntress가 전했습니다. 3CX는 국가가 뒤에 있을 수 있는 표적 공격이라고만 했습니다."
+ ],
+ "related": [
+  "sunburst",
+  "xz-backdoor",
+  "axios-npm"
+ ],
+ "sources": [
+  {
+   "id": "hun",
+   "title": "3CX VoIP Software Compromise & Supply Chain Threats",
+   "publisher": "Huntress",
+   "kind": "research",
+   "url": "https://www.huntress.com/blog/3cx-voip-software-compromise-supply-chain-threats",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "tcx",
+   "title": "3CX Security Alert for Electron Windows App",
+   "publisher": "3CX",
+   "kind": "vendor",
+   "url": "https://www.3cx.com/blog/news/desktopapp-security-alert/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2023-29059 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2023-29059",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2023-29059 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-29059",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

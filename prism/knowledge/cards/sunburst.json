@@ -1,0 +1,278 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "sunburst",
+ "cve": [],
+ "related_cve": [],
+ "name": "정식 업데이트에 숨어 든 스파이, 선버스트",
+ "nickname": "SolarWinds",
+ "summary": "네트워크 관리 프로그램 회사의 빌드 과정에 몰래 들어가, 정식 서명이 붙은 업데이트에 뒷문을 넣어 약 18,000곳에 배달한 첩보 작전입니다.",
+ "category": "supply",
+ "tags": [
+  "공급망",
+  "빌드 서버",
+  "서명",
+  "국가 조직",
+  "잠복"
+ ],
+ "date": {
+  "value": "2020-12-13",
+  "label": "공개",
+  "src": [
+   "fe"
+  ]
+ },
+ "severity": {
+  "score": null,
+  "version": null,
+  "level": null,
+  "by": null
+ },
+ "facts": [],
+ "affected": [
+  {
+   "product": "SolarWinds Orion",
+   "versions": "2020년 3월부터 5월 사이에 나온 업데이트",
+   "fixed": "2020.2.1 HF 1 이후",
+   "src": [
+    "fe"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "찾아낸 곳은 보안 회사 FireEye였습니다. 자기 회사가 뚫린 것을 조사하다가 원인이 믿고 쓰던 관리 프로그램의 업데이트라는 것을 알았습니다.",
+   "src": [
+    "fe"
+   ]
+  },
+  {
+   "text": "18,000곳에 뒷문이 배달됐지만 공격자가 실제로 들어간 곳은 훨씬 적었습니다. 미국 정부의 평가입니다. 관심 있는 곳만 골라 조용히 들어갔습니다.",
+   "src": [
+    "atk"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "소스 저장소가 아니라 \"빌드\"가 뚫렸습니다. 공격자의 프로그램이 빌드 서버에 숨어 있다가, 제품을 조립하는 순간에만 파일 하나를 바꿔치기하고 끝나면 되돌려 놓았습니다. 소스를 아무리 봐도 이상이 없었고, 완성품에는 회사의 진짜 서명이 붙었습니다.",
+  "src": [
+   "atk",
+   "spot"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "APT29",
+    "role": "attacker"
+   },
+   {
+    "id": "b",
+    "label": "SolarWinds 빌드 서버",
+    "role": "component"
+   },
+   {
+    "id": "o",
+    "label": "고객사의 Orion 서버",
+    "role": "component"
+   },
+   {
+    "id": "m",
+    "label": "고객사의 메일과 클라우드",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "b",
+    "title": "빌드 서버에 숨어 때를 기다림",
+    "detail": "조립이 시작되면 파일을 바꾸고 끝나면 되돌립니다."
+   },
+   {
+    "from": "b",
+    "to": "o",
+    "title": "서명된 업데이트로 배달됨",
+    "detail": "고객은 안내대로 성실하게 업데이트했습니다."
+   },
+   {
+    "from": "o",
+    "to": "o",
+    "title": "최대 2주 동안 아무것도 하지 않음",
+    "detail": "시험용 환경이나 보안 도구가 보이면 계속 잠잡니다."
+   },
+   {
+    "from": "o",
+    "to": "a",
+    "title": "DNS 조회에 섞어 자기를 알림",
+    "detail": "어느 회사인지 알려 주고 다음 지시를 받습니다. 정상 통신처럼 꾸밉니다."
+   },
+   {
+    "from": "a",
+    "to": "m",
+    "title": "고른 곳만 들어가 신분증을 위조함",
+    "detail": "관리자 권한과 로그인 토큰을 훔쳐 메일과 클라우드로 옮겨 갑니다."
+   }
+  ],
+  "result": "정부 기관과 보안 회사의 메일이 몇 달 동안 읽혔습니다.",
+  "src": [
+   "fe",
+   "atk"
+  ]
+ },
+ "code": {
+  "kind": "none",
+  "reason": "제품 코드의 실수가 아니라 만드는 과정이 뚫린 사건이라 고친 코드로 보일 수 없습니다. 대신 각 확인 단계가 왜 통과됐는지 비교합니다.",
+  "instead": {
+   "title": "확인을 모두 통과한 까닭",
+   "head": [
+    "확인 방법",
+    "왜 통과했나",
+    "무엇이 더 필요했나"
+   ],
+   "rows": [
+    [
+     "소스 코드 검토",
+     "저장소의 소스는 멀쩡했음",
+     "완성품을 다시 빌드해 비교하기"
+    ],
+    [
+     "회사 서명 확인",
+     "바꿔치기한 뒤에 진짜 서명을 붙였음",
+     "빌드 과정의 기록과 증명"
+    ],
+    [
+     "시험 환경에서 실행",
+     "2주 동안 잠자고 시험 환경을 알아봄",
+     "오래 지켜보기, 통신 목록 확인"
+    ],
+    [
+     "백신",
+     "처음 보는 파일이라 몰랐음",
+     "서버가 평소와 다른 곳에 말을 거는지 보기"
+    ]
+   ]
+  }
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "정식 업데이트를 설치하면 됨",
+  "reach": "Orion 서버가 인터넷으로 DNS를 조회할 수 있으면 됨",
+  "settings": [
+   "회사 도메인에 속한 컴퓨터에서만 움직였습니다."
+  ],
+  "src": [
+   "fe"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "DNS 기록",
+    "what": "`avsvmcloud.com` 아래의 뜻 없는 긴 이름을 조회함"
+   },
+   {
+    "where": "Orion 서버의 파일",
+    "what": "`SolarWinds.Orion.Core.BusinessLayer.dll`의 해시가 알려진 나쁜 값과 같음"
+   },
+   {
+    "where": "클라우드 로그인 기록",
+    "what": "로그인 서버에는 없는데 클라우드에는 있는 로그인(위조한 토큰)"
+   }
+  ],
+  "detect": [
+   "FireEye가 공개한 Snort, YARA 규칙을 씁니다.",
+   "관리 서버가 바깥으로 말을 거는 곳의 목록을 만들고 새로 생긴 곳을 봅니다."
+  ],
+  "limits": "정상 프로그램의 폴더와 통신 이름을 흉내 내 섞였습니다. 이 칸의 일부 이름은 널리 알려진 값입니다.",
+  "src": [
+   "fe",
+   "rules"
+  ]
+ },
+ "defense": {
+  "now": [
+   "관리 서버는 인터넷에 직접 나가지 못하게 하고 꼭 필요한 곳만 엽니다.",
+   "관리 프로그램에 준 권한을 다시 봅니다. 모든 서버의 비밀번호를 가진 경우가 많습니다."
+  ],
+  "later": [
+   "제품을 만드는 회사는 서로 다른 두 곳에서 빌드해 결과를 비교합니다.",
+   "로그인 토큰을 만드는 열쇠를 전용 보안 장치에 넣습니다."
+  ],
+  "src": [
+   "fe",
+   "atk"
+  ]
+ },
+ "impact": [
+  {
+   "text": "약 18,000곳의 공공, 민간 고객이 영향을 받았습니다. 2021년 4월 미국과 영국 정부는 러시아 해외정보국(SVR)의 소행이라고 발표했습니다.",
+   "src": [
+    "atk"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "업데이트를 성실하게 한 곳이 피해를 봤습니다. 그래서 답은 업데이트를 하지 않는 것이 아니라, 업데이트한 프로그램도 지켜보는 것입니다.",
+ "unverified": [
+  "처음에 어떻게 SolarWinds 안으로 들어갔는지는 읽은 원문에서 확인하지 못했습니다.",
+  "미국 증권 당국과의 소송 등 이후의 일은 다루지 않았습니다."
+ ],
+ "related": [
+  "xz-backdoor",
+  "3cx",
+  "tj-actions",
+  "trivy",
+  "screenos-backdoor"
+ ],
+ "sources": [
+  {
+   "id": "fe",
+   "title": "Highly Evasive Attacker Leverages SolarWinds Supply Chain to Compromise Multiple Global Victims With SUNBURST Backdoor",
+   "publisher": "FireEye(현재 Google Cloud)",
+   "kind": "research",
+   "url": "https://cloud.google.com/blog/topics/threat-intelligence/evasive-attacker-leverages-solarwinds-supply-chain-compromises-with-sunburst-backdoor",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "atk",
+   "title": "SolarWinds Compromise(C0024)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/campaigns/C0024/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "spot",
+   "title": "SUNSPOT(S0562)",
+   "publisher": "MITRE ATT&CK",
+   "kind": "reference",
+   "url": "https://attack.mitre.org/software/S0562/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "rules",
+   "title": "FireEye Mandiant SunBurst Countermeasures",
+   "publisher": "FireEye(GitHub)",
+   "kind": "research",
+   "url": "https://github.com/mandiant/sunburst_countermeasures",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

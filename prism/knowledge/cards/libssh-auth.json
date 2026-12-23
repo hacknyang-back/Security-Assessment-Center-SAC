@@ -1,0 +1,274 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "libssh-auth",
+ "cve": [
+  "CVE-2018-10933"
+ ],
+ "related_cve": [],
+ "name": "\"저 로그인됐어요\"라고 말하면 믿던 libssh",
+ "nickname": "libssh 인증 우회",
+ "summary": "서버가 손님에게 해야 할 \"로그인 성공\"이라는 말을 손님이 먼저 하면, 서버가 그 말을 믿고 문을 열어 주던 취약점입니다.",
+ "category": "auth",
+ "tags": [
+  "SSH",
+  "상태 관리",
+  "인증 우회",
+  "라이브러리"
+ ],
+ "date": {
+  "value": "2018-10-16",
+  "label": "공개",
+  "src": [
+   "adv"
+  ]
+ },
+ "severity": {
+  "score": 9.1,
+  "version": "3.0",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2018-10933",
+   "cve_published": "2018-10-17",
+   "cvss": [
+    {
+     "version": "3.0",
+     "score": 9.1,
+     "severity": "critical",
+     "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.0",
+     "score": 9.1,
+     "severity": "critical",
+     "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "by": "Red Hat",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 6.4,
+     "severity": "medium",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-592",
+    "CWE-287"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "libssh",
+   "versions": "0.6 이상(0.7.6, 0.8.4 미만)",
+   "fixed": "0.7.6, 0.8.4",
+   "src": [
+    "adv"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "NCC Group의 Peter Winter-Smith가 찾았습니다. 비밀번호를 맞힐 필요도, 메모리를 망가뜨릴 필요도 없었습니다.",
+   "src": [
+    "adv"
+   ]
+  },
+  {
+   "text": "널리 쓰는 OpenSSH와는 다른 라이브러리입니다. 이름이 비슷해 많은 사람이 놀랐지만 리눅스 서버의 기본 SSH는 해당하지 않습니다.",
+   "src": [
+    "adv"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "이 라이브러리는 손님 역할과 서버 역할을 같은 코드로 처리했습니다. \"로그인 성공\" 메시지를 받으면 \"이제 로그인된 상태\"로 표시하는 함수가 있었는데, 손님일 때만 써야 할 이 함수를 서버일 때도 불렀습니다.",
+  "src": [
+   "adv",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "l",
+    "label": "libssh 서버",
+    "role": "component"
+   },
+   {
+    "id": "s",
+    "label": "서버 안의 기능",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "l",
+    "title": "평범하게 암호화 연결을 맺음",
+    "detail": "여기까지는 정상 접속과 같습니다."
+   },
+   {
+    "from": "a",
+    "to": "l",
+    "title": "\"로그인 성공\"을 먼저 보냄",
+    "detail": "원래 서버가 손님에게 보내는 메시지입니다."
+   },
+   {
+    "from": "l",
+    "to": "l",
+    "title": "자기 상태를 \"로그인됨\"으로 바꿈",
+    "detail": "누가 보냈는지, 지금 받을 차례인지 확인하지 않습니다."
+   },
+   {
+    "from": "a",
+    "to": "s",
+    "title": "바로 작업 창을 엶",
+    "detail": "비밀번호를 물은 적이 없는데 로그인한 사람으로 대우합니다."
+   }
+  ],
+  "result": "계정 없이 서버의 기능을 씁니다.",
+  "src": [
+   "adv"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 역할과 순서를 가리지 않고 메시지마다 정해진 함수를 부름 */\ncase SSH2_MSG_USERAUTH_SUCCESS:\n    session->auth.state = SSH_AUTH_STATE_SUCCESS;\n    session->session_state = SSH_SESSION_STATE_AUTHENTICATED;",
+  "fixed": "/* 함수를 부르기 전에 \"지금 받아도 되는 메시지인가\"를 먼저 확인 */\ncase SSH2_MSG_USERAUTH_SUCCESS:\n    /* If this is a server, reject the message */\n    if (session->server) {\n        rc = SSH_PACKET_DENIED;\n        break;\n    }\n    if (session->dh_handshake_state != DH_STATE_FINISHED) {\n        rc = SSH_PACKET_DENIED;\n        break;\n    }",
+  "why": "수정판은 모든 메시지마다 \"누가, 언제 보낼 수 있는가\"를 적은 문지기를 800줄 넘게 더했습니다. 순서가 있는 약속은 받을 수 있는 것만 적어 두고 나머지를 거절해야 합니다. 왼쪽은 흐름을 보이려고 줄인 것입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "SSH 포트",
+  "settings": [
+   "libssh로 \"서버\"를 만든 제품만 해당합니다. 접속하는 쪽으로만 쓰면 괜찮습니다."
+  ],
+  "src": [
+   "adv"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "서버 기록",
+    "what": "비밀번호나 열쇠를 확인한 기록 없이 작업 창이 열림"
+   },
+   {
+    "where": "접속 환영 글자",
+    "what": "`SSH-2.0-libssh`로 시작하고 낮은 버전을 알려 주는 서버"
+   }
+  ],
+  "detect": [
+   "회사 망의 SSH 서버가 보내는 환영 글자를 모아 libssh를 쓰는 장비를 찾습니다."
+  ],
+  "limits": "통신이 암호화돼 있어 네트워크에서는 메시지를 볼 수 없습니다. 원문에 탐지 안내는 없어 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "adv"
+  ]
+ },
+ "defense": {
+  "now": [
+   "0.7.6 또는 0.8.4 이상으로 올립니다. 개발팀은 다른 우회 방법이 없다고 했습니다.",
+   "장비 제조사에 libssh를 쓰는지 묻습니다."
+  ],
+  "later": [
+   "순서가 있는 약속을 만들 때는 상태마다 받을 수 있는 메시지를 표로 적어 둡니다."
+  ],
+  "src": [
+   "adv"
+  ]
+ },
+ "impact": [
+  {
+   "text": "실제 피해가 확인됐다는 내용은 읽은 원문에 없습니다.",
+   "src": [
+    "adv"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "로그인했는지는 상대의 말이 아니라 내가 확인한 사실로 정해야 합니다.",
+ "unverified": [
+  "공개 날짜는 CVE 기록과 널리 알려진 날짜에 따랐습니다. 공지문에는 날짜가 없습니다."
+ ],
+ "related": [
+  "erlang-ssh",
+  "sshhole",
+  "intel-amt",
+  "nextjs-middleware"
+ ],
+ "sources": [
+  {
+   "id": "adv",
+   "title": "CVE-2018-10933: Authentication bypass in server code",
+   "publisher": "libssh",
+   "kind": "vendor",
+   "url": "https://libssh.org/security/advisories/CVE-2018-10933.txt",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "libssh 0.8.3과 0.8.4의 차이(auth.c, packet.c)",
+   "publisher": "libssh(GitHub 거울)",
+   "kind": "patch",
+   "url": "https://github.com/libssh/libssh-mirror/compare/libssh-0.8.3...libssh-0.8.4",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2018-10933 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2018-10933",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2018-10933 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2018-10933",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

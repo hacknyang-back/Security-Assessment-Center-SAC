@@ -1,0 +1,270 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "sqlite-bigsleep",
+ "cve": [
+  "CVE-2025-6965"
+ ],
+ "related_cve": [],
+ "name": "공격보다 AI가 먼저 찾은 SQLite 구멍",
+ "nickname": "Big Sleep과 SQLite",
+ "summary": "거의 모든 휴대폰과 앱에 들어 있는 작은 데이터베이스 SQLite의 메모리 결함을, 공격이 시작되기 직전에 AI가 찾아낸 사건입니다.",
+ "category": "memory",
+ "tags": [
+  "SQLite",
+  "정수 크기",
+  "AI 발견",
+  "공격 전 차단"
+ ],
+ "date": {
+  "value": "2025-07-15",
+  "label": "CVE 공개(수정판은 6월 말)",
+  "src": [
+   "cve",
+   "tr"
+  ]
+ },
+ "severity": {
+  "score": 7.7,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-6965",
+   "cve_published": "2025-07-15",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.7,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:C/C:L/I:H/A:L",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "4.0",
+     "score": 7.2,
+     "severity": "high",
+     "vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:L/UI:N/VC:L/VI:H/VA:L/SC:L/SI:H/SA:L/S:N/AU:N/R:U/V:D/RE:L/U:Green",
+     "by": "Google",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-197"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "SQLite",
+   "versions": "3.50.2 미만",
+   "fixed": "3.50.2",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Google 위협 정보팀은 공격자들이 무언가 준비하고 있다는 단서를 잡았지만 어떤 취약점인지는 몰랐습니다. 이 단서를 넘겨받은 AI \"Big Sleep\"이 결함을 찾아냈습니다.",
+   "src": [
+    "sw",
+    "tr"
+   ]
+  },
+  {
+   "text": "Google은 \"공격자들만 알고 있던 취약점\"이었으며 \"실제 공격을 AI가 직접 막은 첫 사례\"라고 설명했습니다.",
+   "src": [
+    "sw"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "합계나 평균 같은 계산을 한 문장에 몇 개까지 쓸 수 있는지 한도를 확인하지 않았습니다. 계산마다 붙는 번호를 작은 칸(16비트)에 저장했는데, 개수가 너무 많으면 번호가 칸을 넘쳐 엉뚱한 값이 되고 엉뚱한 메모리를 가리킵니다.",
+  "src": [
+   "cve",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "q",
+    "label": "SQLite 문장 해석기",
+    "role": "component"
+   },
+   {
+    "id": "p",
+    "label": "SQLite를 쓰는 앱",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "q",
+    "title": "계산이 수만 개 든 문장을 실행시킴",
+    "detail": "앱의 SQL 주입 결함이나 문장을 받는 기능을 통해 넣어야 합니다."
+   },
+   {
+    "from": "q",
+    "to": "q",
+    "title": "번호가 작은 칸을 넘침",
+    "detail": "큰 번호가 음수나 다른 번호로 바뀝니다."
+   },
+   {
+    "from": "q",
+    "to": "p",
+    "title": "엉뚱한 자리를 읽고 씀",
+    "detail": "앱이 죽거나 메모리 내용이 바뀝니다."
+   }
+  ],
+  "result": "앱의 메모리가 깨집니다. 조건이 맞으면 더 큰 공격의 재료가 됩니다.",
+  "src": [
+   "cve",
+   "patch"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 번호를 16비트 칸에 그대로 넣음 */\npExpr->iAgg = (i16)k;",
+  "fixed": "/* 먼저 한도를 넘는지 보고, 넘으면 오류로 멈춤 */\nint mxTerm = pParse->db->aLimit[SQLITE_LIMIT_COLUMN];\nif( k>mxTerm ){\n  sqlite3ErrorMsg(pParse, \"more than %d aggregate terms\", mxTerm);\n  k = mxTerm;\n}\npExpr->iAgg = (i16)k;",
+  "why": "큰 수를 작은 칸에 넣기 전에는 반드시 들어가는지 확인합니다. 수정판은 넘친 값을 확인하는 내부 장치의 계산 실수도 함께 고쳤습니다. 코드는 핵심만 줄여 옮겼습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "앱에 따라 다름",
+  "interaction": "앱에 따라 다름",
+  "reach": "공격자가 고른 SQL 문장이 SQLite에서 실행되어야 함",
+  "settings": [
+   "정해진 문장만 쓰는 대부분의 앱은 바로 위험하지 않습니다."
+  ],
+  "src": [
+   "cve"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "앱 오류 기록",
+    "what": "합계 계산이 비정상으로 많은 문장과 그 직후의 비정상 종료"
+   }
+  ],
+  "detect": [
+   "앱에 SQL 주입 흔적이 있는지 먼저 찾습니다."
+  ],
+  "limits": "SQLite는 자체 기록을 남기지 않습니다. 앱이 문장을 기록하지 않으면 알 수 없습니다. 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "cve"
+  ]
+ },
+ "defense": {
+  "now": [
+   "앱에 든 SQLite를 3.50.2 이상으로 올립니다. 운영체제와 언어 도구에 든 것도 확인합니다."
+  ],
+  "later": [
+   "바깥에서 온 글을 SQL 문장으로 실행하지 않습니다.",
+   "문장 길이와 항목 수의 한도(`sqlite3_limit`)를 필요한 만큼만 줄입니다."
+  ],
+  "src": [
+   "cve"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Google은 공격에 쓰이기 직전이었고 AI가 먼저 찾아 막았다고 밝혔습니다. 알려진 피해는 없습니다.",
+   "src": [
+    "sw",
+    "tr"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": true,
+   "text": "CVE 기록의 발견자 칸에 \"Google Threat Analysis Group의 Vlad Stolyarov, Google Big Sleep의 도움\"이라고 적혀 있습니다.",
+   "src": [
+    "cve",
+    "sw"
+   ]
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "AI는 공격자만의 도구가 아닙니다. 단서를 가진 사람과 코드를 빨리 읽는 AI가 함께하면 먼저 막을 수 있습니다.",
+ "unverified": [
+  "공격자가 어떤 앱을 노렸는지는 공개되지 않았습니다."
+ ],
+ "related": [
+  "libwebp",
+  "copy-fail",
+  "nginx2root"
+ ],
+ "sources": [
+  {
+   "id": "sw",
+   "title": "Google Says AI Agent Thwarted Exploitation of Critical Vulnerability",
+   "publisher": "SecurityWeek",
+   "kind": "press",
+   "url": "https://www.securityweek.com/google-says-ai-agent-thwarted-exploitation-of-critical-vulnerability/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "tr",
+   "title": "Google's Big Sleep Foils Hackers by Spotting SQLite Flaw Before Exploit",
+   "publisher": "TechRepublic",
+   "kind": "press",
+   "url": "https://www.techrepublic.com/article/news-google-big-sleep-sqlite-zero-day/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "SQLite 3.50.1과 3.50.2의 차이",
+   "publisher": "SQLite(GitHub 거울)",
+   "kind": "patch",
+   "url": "https://github.com/sqlite/sqlite/compare/version-3.50.1...version-3.50.2",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-6965 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-6965",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-6965 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-6965",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

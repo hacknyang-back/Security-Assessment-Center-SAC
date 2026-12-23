@@ -1,0 +1,296 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "dirty-pipe",
+ "cve": [
+  "CVE-2022-0847"
+ ],
+ "related_cve": [],
+ "name": "깨진 로그 파일에서 찾아낸 Dirty Pipe",
+ "nickname": "Dirty Pipe",
+ "summary": "커널이 파이프의 표시 하나를 초기화하지 않아, 읽기만 할 수 있는 파일의 내용을 일반 사용자가 덮어쓸 수 있던 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "Linux 커널",
+  "파이프",
+  "초기화 누락",
+  "페이지 캐시"
+ ],
+ "date": {
+  "value": "2022-03-07",
+  "label": "공개",
+  "src": [
+   "site"
+  ]
+ },
+ "severity": {
+  "score": 7.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2022-0847",
+   "cve_published": "2022-03-07",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 7.2,
+     "severity": "high",
+     "vector": "AV:L/AC:L/Au:N/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-665"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2022-04-25",
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Linux 커널",
+   "versions": "5.8 이상",
+   "fixed": "5.16.11, 5.15.25, 5.10.102",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "웹 호스팅 회사의 개발자 Max Kellermann은 \"압축된 로그 파일이 가끔 깨진다\"는 고객 문의를 받았습니다. 2021년 4월의 일입니다.",
+   "src": [
+    "site"
+   ]
+  },
+  {
+   "text": "석 달 동안 37개 파일이 똑같은 모양으로 깨진 것을 알아채고 원인을 좇다가 2022년 2월 19일에 커널의 결함이라는 것을 밝혀냈습니다.",
+   "src": [
+    "site"
+   ]
+  },
+  {
+   "text": "2월 23일에 고친 커널이 나왔고 3월 7일에 자세한 내용이 공개됐습니다. 단순한 오류를 끝까지 추적해 보안 취약점을 찾은 사례입니다.",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "파이프는 메모리 조각을 줄 세워 자료를 넘깁니다. 조각마다 \"여기에 이어 써도 된다\"는 표시가 붙을 수 있습니다. splice로 파일을 파이프에 연결하면 커널은 파일의 메모리 사본(페이지 캐시)을 복사 없이 그대로 조각으로 끼우는데, 이때 표시 칸을 지우지 않았습니다. 앞서 쓰던 조각의 표시가 남아 있으면 커널은 파일의 사본에도 \"이어 써도 된다\"고 착각합니다.",
+  "src": [
+   "site",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "u",
+    "label": "일반 사용자",
+    "role": "attacker"
+   },
+   {
+    "id": "p",
+    "label": "파이프",
+    "role": "component"
+   },
+   {
+    "id": "c",
+    "label": "파일의 메모리 사본",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "u",
+    "to": "p",
+    "title": "파이프를 채웠다가 비움",
+    "detail": "모든 조각에 \"이어 써도 된다\"는 표시가 남게 만듭니다."
+   },
+   {
+    "from": "u",
+    "to": "p",
+    "title": "읽기 전용 파일을 파이프에 연결함",
+    "detail": "고치고 싶은 위치 바로 앞의 1바이트만 splice로 넘깁니다. 읽기 권한만 있으면 됩니다."
+   },
+   {
+    "from": "p",
+    "to": "c",
+    "title": "파일의 사본이 조각으로 끼워짐",
+    "detail": "표시 칸이 초기화되지 않아 예전 표시가 그대로 붙습니다."
+   },
+   {
+    "from": "u",
+    "to": "c",
+    "title": "파이프에 쓴 내용이 파일 사본에 들어감",
+    "detail": "커널이 새 조각을 만들지 않고 파일의 사본에 이어 씁니다."
+   }
+  ],
+  "result": "계정 파일이나 root로 실행되는 프로그램의 내용을 바꿔 root가 됩니다. 읽기 전용으로 붙인 디스크와 변경 금지 속성이 붙은 파일도 통합니다.",
+  "src": [
+   "site"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "buf->ops = &page_cache_pipe_buf_ops;\n/* flags를 정하지 않음: 전에 쓰던 값이 그대로 남아 있음 */\nget_page(page);\nbuf->page = page;",
+  "fixed": "buf->ops = &page_cache_pipe_buf_ops;\nbuf->flags = 0;          /* 새 조각은 항상 깨끗한 상태에서 시작 */\nget_page(page);\nbuf->page = page;",
+  "why": "실제 수정도 두 곳에 `buf->flags = 0;`을 더한 것이 전부입니다. 초기화를 빠뜨린 것은 2016년인데 그때는 문제가 없었고, 2020년에 이 칸에 새 의미가 생기면서 취약점이 됐습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "서버의 일반 사용자 계정이 필요함",
+  "interaction": "필요 없음",
+  "reach": "서버나 컨테이너 안에서 프로그램을 실행할 수 있어야 합니다.",
+  "settings": [
+   "고칠 파일을 읽을 수 있어야 합니다.",
+   "한 페이지(4KB)의 첫 바이트는 못 바꾸고, 한 번에 페이지 경계를 넘을 수 없고, 파일 크기를 늘릴 수 없습니다."
+  ],
+  "src": [
+   "site"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "디스크의 파일",
+    "what": "바뀌지 않았을 수 있습니다. 재부팅하거나 캐시가 비워지면 원래대로 돌아옵니다."
+   },
+   {
+    "where": "메모리의 파일 내용",
+    "what": "다른 프로그램이 읽을 때는 바뀐 내용이 보입니다. 처음 발견된 단서도 압축 파일의 검사값(CRC) 오류였습니다."
+   }
+  ],
+  "detect": [
+   "실행 중인 시스템에서 읽은 해시와 디스크에서 직접 읽은 해시를 비교합니다.",
+   "일반 사용자의 splice 호출 뒤에 root 셸이 생긴 기록을 감사 로그에서 찾습니다."
+  ],
+  "limits": "원문에는 공격 탐지 방법이 없습니다. 위의 방법은 동작 원리에서 끌어낸 것입니다.",
+  "src": [
+   "site"
+  ]
+ },
+ "defense": {
+  "now": [
+   "고친 커널로 올리고 재부팅합니다. 원문에는 설정으로 막는 방법이 없습니다.",
+   "컨테이너를 돌리는 서버를 먼저 고칩니다. 커널은 모두가 함께 씁니다."
+  ],
+  "later": [
+   "새 구조체는 만드는 자리에서 모든 칸을 초기화합니다.",
+   "설명되지 않는 자료 손상을 \"가끔 있는 일\"로 넘기지 않습니다."
+  ],
+  "src": [
+   "site"
+  ]
+ },
+ "impact": [
+  {
+   "text": "CISA가 2022년 4월 25일에 실제 공격에 쓰인 취약점 목록에 넣었습니다.",
+   "src": [
+    "kev"
+   ]
+  },
+  {
+   "text": "발견자의 서버에서는 석 달 동안 로그 파일 37개가 깨졌습니다. 공격이 아니라 같은 결함이 우연히 일으킨 일입니다.",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "초기화하지 않은 칸 하나가 몇 년 뒤 다른 변경과 만나 취약점이 됩니다. 이상한 오류를 끝까지 따라가는 습관이 보안 연구의 시작입니다.",
+ "unverified": [
+  "누가 어떤 공격에 썼는지는 읽은 원문에서 확인하지 못했습니다."
+ ],
+ "related": [
+  "dirty-cow",
+  "copy-fail",
+  "dirty-frag"
+ ],
+ "sources": [
+  {
+   "id": "site",
+   "title": "The Dirty Pipe Vulnerability",
+   "publisher": "Max Kellermann(CM4all)",
+   "kind": "research",
+   "url": "https://dirtypipe.cm4all.com/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "lib/iov_iter: initialize \"flags\" in new pipe_buffer",
+   "publisher": "Linux 커널",
+   "kind": "patch",
+   "url": "https://git.kernel.org/linus/9d2231c5d74e13b2a0546fee6737ee4446017903",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2022-0847 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2022-0847",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2022-0847 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2022-0847",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

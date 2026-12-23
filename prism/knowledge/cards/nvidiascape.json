@@ -1,0 +1,265 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "nvidiascape",
+ "cve": [
+  "CVE-2025-23266"
+ ],
+ "related_cve": [],
+ "name": "Dockerfile 세 줄로 AI 서버를 빠져나간 NVIDIAScape",
+ "nickname": "NVIDIAScape",
+ "summary": "GPU를 컨테이너에 연결해 주는 NVIDIA 도구가 컨테이너 이미지의 환경 변수를 물려받아, 악성 이미지가 AI 서버의 root를 얻을 수 있던 취약점입니다.",
+ "category": "cloud",
+ "tags": [
+  "AI 인프라",
+  "GPU",
+  "컨테이너 탈출",
+  "환경 변수"
+ ],
+ "date": {
+  "value": "2025-07-15",
+  "label": "NVIDIA의 보안 공지",
+  "src": [
+   "wiz"
+  ]
+ },
+ "severity": {
+  "score": 9.0,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVIDIA"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2025-23266",
+   "cve_published": "2025-07-17",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.0,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:A/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H",
+     "by": "NVIDIA",
+     "src": "cve"
+    }
+   ],
+   "cwe": [
+    "CWE-426"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "NVIDIA Container Toolkit",
+   "versions": "1.17.7 이하",
+   "fixed": "1.17.8",
+   "src": [
+    "wiz"
+   ]
+  },
+  {
+   "product": "NVIDIA GPU Operator",
+   "versions": "25.3.0 이하",
+   "fixed": "25.3.1",
+   "src": [
+    "wiz"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "AI 서비스는 비싼 GPU 서버 한 대를 여러 고객이 나눠 쓰는 경우가 많습니다. 고객마다 컨테이너를 주고 NVIDIA Container Toolkit이 GPU를 연결해 줍니다. 그래서 이 도구의 결함은 곧 고객 사이의 벽이 무너지는 일입니다.",
+   "src": [
+    "wiz"
+   ]
+  },
+  {
+   "text": "Wiz의 Nir Ohfeld와 Shir Tamari가 2025년 5월 해킹 대회 Pwn2Own 베를린에서 보였고 7월 15일에 NVIDIA가 공지했습니다.",
+   "src": [
+    "wiz"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "컨테이너를 만들 때 도구는 준비 작업을 할 프로그램(훅)을 호스트에서 높은 권한으로 실행합니다. 이 훅이 컨테이너 이미지에 적힌 환경 변수까지 물려받았습니다. 리눅스에는 \"프로그램보다 먼저 이 라이브러리를 불러오라\"는 환경 변수(LD_PRELOAD)가 있고, 훅이 실행되는 현재 위치는 컨테이너의 파일 폴더였습니다. 그래서 이미지 안의 파일이 호스트 권한으로 실행됐습니다.",
+  "src": [
+   "wiz"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "악성 이미지",
+    "role": "attacker"
+   },
+   {
+    "id": "c",
+    "label": "AI 플랫폼",
+    "role": "component"
+   },
+   {
+    "id": "t",
+    "label": "NVIDIA 준비 훅",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "GPU 서버(호스트)",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "c",
+    "title": "자기 이미지를 올림",
+    "detail": "자기 모델이나 이미지를 실행하게 해 주는 서비스라면 정상적인 사용입니다."
+   },
+   {
+    "from": "c",
+    "to": "t",
+    "title": "GPU 컨테이너를 만들며 훅을 부름",
+    "detail": "훅은 컨테이너가 시작되기 전에 호스트에서 높은 권한으로 돕니다."
+   },
+   {
+    "from": "t",
+    "to": "a",
+    "title": "이미지의 환경 변수를 물려받음",
+    "detail": "먼저 불러올 라이브러리의 이름이 이미지 안의 파일을 가리킵니다."
+   },
+   {
+    "from": "a",
+    "to": "h",
+    "title": "이미지 속 파일이 호스트에서 실행됨",
+    "detail": "컨테이너는 아직 시작도 안 했지만 공격은 이미 끝났습니다."
+   }
+  ],
+  "result": "서버의 root를 얻고 같은 서버를 쓰는 다른 고객의 모델과 자료까지 볼 수 있습니다.",
+  "src": [
+   "wiz"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "go",
+  "vulnerable": "// 이미지가 정한 환경 변수를 그대로 물려주고 높은 권한으로 실행\ncmd := exec.Command(hookPath, \"createContainer\")\ncmd.Env = append(os.Environ(), container.Env...)\ncmd.Dir = container.RootFS        // 현재 위치도 이미지 안\ncmd.Run()",
+  "fixed": "// 필요한 값만 직접 적어 새 환경으로 시작\ncmd := exec.Command(hookPath, \"createContainer\")\ncmd.Env = []string{\"PATH=/usr/sbin:/usr/bin:/sbin:/bin\"}\ncmd.Dir = \"/\"\ncmd.Run()",
+  "why": "환경 변수도 입력입니다. 높은 권한으로 돌 프로그램에는 빈 환경에서 시작해 필요한 것만 넣어 줍니다. 위험한 것을 골라 지우는 방식은 하나를 빠뜨리기 쉽습니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "컨테이너 이미지를 실행시킬 수 있으면 됨",
+  "interaction": "필요 없음(이미지를 받아 주는 플랫폼의 경우)",
+  "reach": "AI 클라우드 서비스라면 가입한 고객 누구나",
+  "settings": [
+   "NVIDIA Container Toolkit의 기본 설정에서 됩니다.",
+   "Wiz는 Dockerfile 세 줄이면 충분했다고 설명했습니다."
+  ],
+  "src": [
+   "wiz"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "이미지 설정",
+    "what": "환경 변수에 LD_PRELOAD가 있고 값이 이미지 안의 낯선 라이브러리를 가리킴"
+   },
+   {
+    "where": "호스트",
+    "what": "컨테이너 생성 순간에 NVIDIA 훅의 자식으로 나타난 낯선 프로세스"
+   }
+  ],
+  "detect": [
+   "이미지를 받을 때 환경 변수와 숨은 라이브러리 파일을 검사합니다.",
+   "GPU 서버에서 도구의 버전을 확인하고 1.17.8 미만을 찾습니다."
+  ],
+  "limits": "원문은 버전 확인을 중심으로 안내합니다. 호스트 흔적은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "wiz"
+  ]
+ },
+ "defense": {
+  "now": [
+   "Container Toolkit 1.17.8, GPU Operator 25.3.1 이상으로 올립니다.",
+   "바로 못 올리면 설정에서 문제의 훅을 끕니다(`disable-cuda-compat-lib-hook = true`)."
+  ],
+  "later": [
+   "서로 다른 고객을 컨테이너만으로 나누지 않습니다. 가상 머신 같은 벽을 하나 더 둡니다.",
+   "새 기술(AI)을 떠받치는 옛 기술(컨테이너, 드라이버)의 보안을 함께 봅니다."
+  ],
+  "src": [
+   "wiz"
+  ]
+ },
+ "impact": [
+  {
+   "text": "Wiz는 NVIDIA 도구를 쓰는 주요 클라우드의 AI 서비스가 폭넓게 영향을 받는다고 설명했습니다.",
+   "src": [
+    "wiz"
+   ]
+  },
+  {
+   "text": "공개 당시 실제 공격이 있었다는 보고는 없습니다.",
+   "src": [
+    "wiz"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "AI 보안이라고 해서 모델만 보면 안 됩니다. 이번 사고의 원인은 모델이 아니라 오래전부터 알려진 환경 변수 문제였습니다.",
+ "unverified": [
+  "읽은 원문에는 AI가 이 취약점을 찾았다는 말이 없습니다."
+ ],
+ "related": [
+  "runc-escape",
+  "leaky-vessels",
+  "ingressnightmare"
+ ],
+ "sources": [
+  {
+   "id": "wiz",
+   "title": "NVIDIAScape - NVIDIA AI Vulnerability (CVE-2025-23266)",
+   "publisher": "Wiz",
+   "kind": "research",
+   "url": "https://www.wiz.io/blog/nvidia-ai-vulnerability-cve-2025-23266-nvidiascape",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2025-23266 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2025-23266",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2025-23266 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-23266",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

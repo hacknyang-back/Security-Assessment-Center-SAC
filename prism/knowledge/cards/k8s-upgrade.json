@@ -1,0 +1,276 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "k8s-upgrade",
+ "cve": [
+  "CVE-2018-1002105"
+ ],
+ "related_cve": [],
+ "name": "끊기지 않은 전화, 쿠버네티스 첫 치명 결함",
+ "nickname": "K8s 업그레이드 결함",
+ "summary": "거절된 요청의 연결을 끊지 않고 그대로 이어 주는 바람에, 작은 권한만 가진 사람이 쿠버네티스의 가장 높은 권한을 얻을 수 있던 취약점입니다.",
+ "category": "cloud",
+ "tags": [
+  "쿠버네티스",
+  "API 서버",
+  "프록시",
+  "권한 상승"
+ ],
+ "date": {
+  "value": "2018-12-03",
+  "label": "수정판 공개",
+  "src": [
+   "rh"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.0",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2018-1002105",
+   "cve_published": "2018-12-05",
+   "cvss": [
+    {
+     "version": "3.0",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.0",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "Kubernetes",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-388"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Kubernetes",
+   "versions": "1.10.11, 1.11.5, 1.12.3 미만 전체",
+   "fixed": "1.10.11, 1.11.5, 1.12.3",
+   "src": [
+    "cve"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Darren Shepherd가 알렸습니다. 쿠버네티스가 널리 쓰이기 시작한 뒤 처음 나온 심각한 결함이라 클라우드 업계 전체가 한꺼번에 업데이트했습니다.",
+   "src": [
+    "cve",
+    "rh"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "API 서버는 손님의 연결을 안쪽 서버로 이어 주는 교환원입니다. \"실시간 연결로 바꿔 달라\"는 요청이 오면 두 전화선을 직접 이어 줍니다. 안쪽 서버가 거절했을 때는 끊어야 하는데, 대답을 확인하지 않고 그냥 이어 두었습니다. 손님은 교환원의 신분으로 열린 선에 하고 싶은 말을 이어서 했습니다.",
+  "src": [
+   "rh",
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "작은 권한의 사용자",
+    "role": "attacker"
+   },
+   {
+    "id": "p",
+    "label": "API 서버",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "노드의 kubelet",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "p",
+    "title": "일부러 틀린 실시간 연결을 요청함",
+    "detail": "자기 컨테이너에 접속할 권한은 있으니 요청 자체는 허락됩니다."
+   },
+   {
+    "from": "p",
+    "to": "k",
+    "title": "교환원이 자기 신분으로 연결함",
+    "detail": "안쪽 서버는 API 서버를 완전히 믿습니다."
+   },
+   {
+    "from": "k",
+    "to": "p",
+    "title": "잘못된 요청이라고 거절함",
+    "detail": "여기서 선을 끊어야 했습니다."
+   },
+   {
+    "from": "p",
+    "to": "a",
+    "title": "거절인 줄 모르고 선을 이어 줌",
+    "detail": "두 연결 사이의 자료를 그대로 옮기기만 합니다."
+   },
+   {
+    "from": "a",
+    "to": "k",
+    "title": "열린 선으로 다른 컨테이너에 명령함",
+    "detail": "더는 권한을 확인하는 사람이 없습니다."
+   }
+  ],
+  "result": "같은 노드의 모든 컨테이너를 다루고, 확장 API가 있으면 클러스터 관리자까지 됩니다.",
+  "src": [
+   "rh",
+   "cve"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "go",
+  "vulnerable": "// 안쪽 서버의 대답을 확인하지 않고 두 연결을 이어 붙임\nrequestHijackedConn, _, err := requestHijacker.Hijack()\n...\ngo func() { io.Copy(backendConn, requestHijackedConn) }()\ngo func() { io.Copy(requestHijackedConn, backendConn) }()",
+  "fixed": "rawResponseCode, headerBytes, err := getResponseCode(...)\n...\nif rawResponseCode != http.StatusSwitchingProtocols {\n    // 거절이면 대답만 전하고 끝냄 -> 연결이 닫힘\n    _, err := io.Copy(requestHijackedConn, backendConn)\n    ...\n    return true\n}\n// 101(바꾸기 성공)일 때만 양쪽을 이어 줌",
+  "why": "대답이 101인지 확인하는 조건이 생겼습니다. 중간에서 이어 주는 프로그램은 \"성공했다고 믿고\" 넘어가면 안 됩니다. 왼쪽과 오른쪽은 실제 코드를 짧게 줄인 것입니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "자기 컨테이너에 접속할 권한이 있으면 됨. 확장 API가 있으면 로그인 없이도 가능",
+  "interaction": "필요 없음",
+  "reach": "API 서버에 닿을 수 있으면 됨",
+  "settings": [
+   "지표 수집이나 서비스 카탈로그 같은 확장 API가 설치돼 있으면 더 위험합니다."
+  ],
+  "src": [
+   "rh"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "쿠버네티스 감사 기록",
+    "what": "이어진 뒤의 요청은 아무것도 남지 않음"
+   },
+   {
+    "where": "노드의 kubelet 기록",
+    "what": "API 서버가 보낸 것처럼 보이는 요청"
+   }
+  ],
+  "detect": [
+   "업그레이드 요청(101)이 실패로 끝났는데 연결이 오래 이어진 기록을 찾습니다."
+  ],
+  "limits": "API 서버의 신분으로 이루어지므로 정상 요청과 구별하기 어렵습니다. 버전으로 판단하는 것이 확실합니다. 이 칸은 원리에서 끌어낸 것입니다.",
+  "src": [
+   "rh"
+  ]
+ },
+ "defense": {
+  "now": [
+   "지원되는 버전의 쿠버네티스를 씁니다.",
+   "API 서버를 인터넷에 그대로 열어 두지 않습니다."
+  ],
+  "later": [
+   "컨테이너에 접속하는 권한(`exec`, `attach`, `portforward`)을 꼭 필요한 사람에게만 줍니다.",
+   "쓰지 않는 확장 API를 지웁니다."
+  ],
+  "src": [
+   "rh"
+  ]
+ },
+ "impact": [
+  {
+   "text": "확인된 실제 피해는 읽은 원문에 없습니다.",
+   "src": [
+    "rh"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "대신 전해 주는 프로그램은 자기 신분으로 말합니다. 상대의 대답을 확인하지 않으면 그 신분을 빌려주는 셈입니다.",
+ "unverified": [
+  "공격이 있었는지는 기록에 남지 않아 확인할 방법이 없었습니다."
+ ],
+ "related": [
+  "ingressnightmare",
+  "leaky-vessels",
+  "capital-one",
+  "proxylogon"
+ ],
+ "sources": [
+  {
+   "id": "rh",
+   "title": "Understanding the critical Kubernetes privilege escalation flaw in OpenShift 3",
+   "publisher": "Red Hat",
+   "kind": "vendor",
+   "url": "https://www.redhat.com/en/blog/understanding-critical-kubernetes-privilege-escalation-flaw-openshift-3",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Kubernetes 1.12.2와 1.12.3의 차이(upgradeaware.go)",
+   "publisher": "Kubernetes(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/kubernetes/kubernetes/compare/v1.12.2...v1.12.3",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2018-1002105 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2018-1002105",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2018-1002105 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2018-1002105",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

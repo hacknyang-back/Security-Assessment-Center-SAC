@@ -1,0 +1,287 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "krack",
+ "cve": [
+  "CVE-2017-13077"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2017-13082",
+   "note": "공유기 쪽의 빠른 이동(802.11r)에서 생기는 같은 약점"
+  }
+ ],
+ "name": "와이파이 열쇠를 두 번 꽂게 한 크랙",
+ "nickname": "KRACK",
+ "summary": "와이파이 접속 과정의 메시지를 다시 보내 이미 쓰던 암호 열쇠를 처음 상태로 되돌리게 하면, 비밀번호를 몰라도 통신을 풀어 볼 수 있던 WPA2의 약점입니다.",
+ "category": "protocol",
+ "tags": [
+  "와이파이",
+  "WPA2",
+  "재전송",
+  "일회용 번호"
+ ],
+ "date": {
+  "value": "2017-10-16",
+  "label": "공개",
+  "src": [
+   "site"
+  ]
+ },
+ "severity": {
+  "score": 6.8,
+  "version": "3.0",
+  "level": "medium",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2017-13077",
+   "cve_published": "2017-10-17",
+   "cvss": [
+    {
+     "version": "3.0",
+     "score": 6.8,
+     "severity": "medium",
+     "vector": "CVSS:3.0/AV:A/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "2.0",
+     "score": 5.4,
+     "severity": "medium",
+     "vector": "AV:A/AC:M/Au:N/C:P/I:P/A:P",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-330"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "WPA2",
+   "versions": "규격대로 만든 거의 모든 기기",
+   "fixed": "기기마다 나온 업데이트",
+   "src": [
+    "site"
+   ]
+  },
+  {
+   "product": "리눅스 wpa_supplicant 2.4 이상, 안드로이드 6.0 이상",
+   "versions": "모두 0인 열쇠를 쓰게 되는 특히 위험한 경우",
+   "fixed": "wpa_supplicant와 안드로이드 업데이트",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "벨기에 KU Leuven의 Mathy Vanhoef가 찾았습니다. 제품 하나가 아니라 \"약속\" 자체에 빈틈이 있어, 약속을 충실히 지킨 기기일수록 위험했습니다.",
+   "src": [
+    "site"
+   ]
+  },
+  {
+   "text": "WPA2의 안전함은 수학으로 증명까지 됐습니다. 증명은 맞았습니다. 다만 \"열쇠를 언제 꽂는가\"는 증명한 범위에 없었습니다.",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "접속할 때 기기와 공유기는 메시지를 네 번 주고받습니다. 셋째를 받으면 기기는 열쇠를 꽂습니다. 답이 없으면 공유기는 셋째를 다시 보내는데, 기기는 그때마다 열쇠를 다시 꽂으면서 \"몇 번째 자료인가\"를 세는 번호를 처음으로 되돌렸습니다. 암호는 같은 열쇠와 같은 번호를 두 번 쓰면 풀립니다.",
+  "src": [
+   "site",
+   "repo"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "c",
+    "label": "피해자의 기기",
+    "role": "victim"
+   },
+   {
+    "id": "m",
+    "label": "가까이 있는 공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "r",
+    "label": "진짜 공유기",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "m",
+    "to": "c",
+    "title": "같은 이름의 가짜 신호로 중간에 섬",
+    "detail": "다른 채널에서 진짜 공유기의 메시지를 그대로 전해 줍니다."
+   },
+   {
+    "from": "c",
+    "to": "m",
+    "title": "넷째 메시지를 공유기에 전하지 않음",
+    "detail": "기기는 접속이 끝났다고 생각하고 암호 통신을 시작합니다."
+   },
+   {
+    "from": "r",
+    "to": "c",
+    "title": "답이 없어 셋째를 다시 보냄",
+    "detail": "규격에 적힌 정상 동작입니다. 공격자는 그대로 전해 줍니다."
+   },
+   {
+    "from": "c",
+    "to": "c",
+    "title": "열쇠를 다시 꽂고 번호를 처음으로 되돌림",
+    "detail": "이미 쓴 번호를 또 쓰게 됩니다."
+   },
+   {
+    "from": "c",
+    "to": "m",
+    "title": "같은 번호로 잠근 두 자료를 비교해 풂",
+    "detail": "한쪽 내용을 짐작하면 다른 쪽이 나옵니다."
+   }
+  ],
+  "result": "HTTPS로 한 번 더 감싸지 않은 통신을 읽고, 경우에 따라 가짜 자료를 끼워 넣습니다. 와이파이 비밀번호는 알아내지 못합니다.",
+  "src": [
+   "site",
+   "repo"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "static int wpa_supplicant_install_ptk(struct wpa_sm *sm, ...)\n{\n    /* 셋째 메시지를 받을 때마다 열쇠를 다시 꽂음 */\n    if (wpa_sm_set_key(sm, alg, sm->bssid, 0, 1, key_rsc, rsclen,\n                       sm->ptk.tk, keylen) < 0)\n        return -1;\n    ...\n}",
+  "fixed": "static int wpa_supplicant_install_ptk(struct wpa_sm *sm, ...)\n{\n    if (sm->ptk.installed) {\n        /* Do not re-install same PTK to the driver */\n        return 0;\n    }\n    if (wpa_sm_set_key(sm, alg, sm->bssid, 0, 1, key_rsc, rsclen,\n                       sm->ptk.tk, keylen) < 0)\n        return -1;\n    ...\n    sm->ptk.installed = 1;\n}",
+  "why": "\"이미 꽂았는가\"를 기억하는 칸 하나가 답이었습니다. 다시 온 메시지에는 답만 하고 열쇠는 건드리지 않습니다. 연구자가 제안한 방법 그대로입니다. 오른쪽은 공개된 코드를, 왼쪽은 확인하는 부분이 없던 때를 줄여 적은 것입니다.",
+  "src": [
+   "repo"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "피해자의 기기와 공유기 모두에 전파가 닿는 거리",
+  "settings": [
+   "멀리서 인터넷으로는 할 수 없습니다.",
+   "와이파이 비밀번호를 바꿔도 막을 수 없습니다."
+  ],
+  "src": [
+   "site"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "무선 감시 장비",
+    "what": "같은 이름의 공유기가 다른 채널에 갑자기 나타남"
+   },
+   {
+    "where": "무선 자료 기록",
+    "what": "같은 번호(패킷 번호)가 두 번 쓰임"
+   }
+  ],
+  "detect": [
+   "연구자가 공개한 점검 프로그램으로 내 기기와 공유기가 열쇠를 다시 꽂는지 확인합니다."
+  ],
+  "limits": "연구자들도 실제로 쓰였는지 알 방법이 없다고 했습니다. 첫 칸은 공격 방식에서 끌어낸 것입니다.",
+  "src": [
+   "site",
+   "repo"
+  ]
+ },
+ "defense": {
+  "now": [
+   "휴대폰과 노트북, 공유기를 모두 업데이트합니다. 특히 접속하는 쪽의 기기가 중요합니다.",
+   "업데이트가 끊긴 안드로이드와 사물인터넷 기기는 중요한 망에서 뺍니다."
+  ],
+  "later": [
+   "무선 구간을 믿지 않고 HTTPS와 VPN으로 한 번 더 감쌉니다.",
+   "WPA3를 지원하는 장비로 바꿉니다."
+  ],
+  "src": [
+   "site"
+  ]
+ },
+ "impact": [
+  {
+   "text": "연구자는 공개 무렵 안드로이드 기기의 약 절반이 특히 위험한 경우에 해당한다고 했습니다. 실제 피해는 확인된 적이 없습니다.",
+   "src": [
+    "site"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "증명된 암호도 \"언제, 몇 번 쓰는가\"를 틀리면 풀립니다. 다시 온 메시지는 처음 온 메시지와 다르게 다뤄야 합니다.",
+ "unverified": [
+  "공개 날짜(10월 16일)는 널리 알려진 날짜입니다. 읽은 부분에는 논문 발표일(11월 1일)만 나옵니다."
+ ],
+ "related": [
+  "poodle",
+  "goto-fail",
+  "heartbleed"
+ ],
+ "sources": [
+  {
+   "id": "site",
+   "title": "KRACK Attacks: Breaking WPA2",
+   "publisher": "Mathy Vanhoef(KU Leuven)",
+   "kind": "research",
+   "url": "https://krackattacks.com/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "repo",
+   "title": "krackattacks-scripts(점검 프로그램과 설명)",
+   "publisher": "Mathy Vanhoef(GitHub)",
+   "kind": "research",
+   "url": "https://github.com/vanhoefm/krackattacks-scripts",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2017-13077 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2017-13077",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2017-13077 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2017-13077",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

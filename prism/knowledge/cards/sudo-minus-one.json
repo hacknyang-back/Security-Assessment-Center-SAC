@@ -1,0 +1,252 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "sudo-minus-one",
+ "cve": [
+  "CVE-2019-14287"
+ ],
+ "related_cve": [],
+ "name": "사용자 번호 -1이 root가 된 sudo",
+ "nickname": "sudo -1",
+ "summary": "\"root만 빼고 누구로든 실행 가능\"이라고 정해 둔 sudo 규칙이 사용자 번호 -1을 만나 root를 허용해 버린 취약점입니다.",
+ "category": "privesc",
+ "tags": [
+  "Linux",
+  "sudo",
+  "정수 처리",
+  "설정 실수"
+ ],
+ "date": {
+  "value": "2019-10-14",
+  "label": "공개와 수정판 배포",
+  "src": [
+   "sudo"
+  ]
+ },
+ "severity": {
+  "score": 8.8,
+  "version": "3.1",
+  "level": "high",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2019-14287",
+   "cve_published": "2019-10-17",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 8.8,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "2.0",
+     "score": 9.0,
+     "severity": "high",
+     "vector": "AV:N/AC:L/Au:S/C:C/I:C/A:C",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-755"
+   ],
+   "kev": {
+    "listed": false,
+    "added": null,
+    "ransomware": false
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "sudo",
+   "versions": "1.8.28 미만",
+   "fixed": "1.8.28",
+   "src": [
+    "sudo"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "sudo는 이름 대신 번호로도 사용자를 고를 수 있습니다. `-u#1000`처럼 씁니다. 관리자는 가끔 \"모든 사용자로 실행해도 되지만 root는 안 된다\"는 뜻으로 `(ALL, !root)`라는 규칙을 씁니다.",
+   "src": [
+    "sudo"
+   ]
+  },
+  {
+   "text": "애플 보안팀의 Joe Vennix가 번호 자리에 -1을 넣으면 이 금지가 통하지 않는다는 것을 찾았습니다.",
+   "src": [
+    "sudo"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "리눅스에서 사용자를 바꾸는 함수(setresuid)는 -1을 \"바꾸지 말고 그대로 두라\"는 뜻으로 씁니다. sudo는 -1을 \"root가 아닌 어떤 번호\"로 보고 규칙을 통과시킨 뒤 이 함수에 그대로 넘겼습니다. sudo는 이미 root로 돌고 있었으므로, 바꾸지 않은 결과가 root였습니다.",
+  "src": [
+   "sudo"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "u",
+    "label": "sudo 허락을 일부 받은 사용자",
+    "role": "attacker"
+   },
+   {
+    "id": "s",
+    "label": "sudo 규칙 검사",
+    "role": "component"
+   },
+   {
+    "id": "k",
+    "label": "커널(사용자 바꾸기)",
+    "role": "component"
+   }
+  ],
+  "steps": [
+   {
+    "from": "u",
+    "to": "s",
+    "title": "사용자 번호 자리에 -1을 넣음",
+    "detail": "허락된 명령을 실행하면서 \"누구로 실행할지\"만 이상한 번호로 바꿉니다."
+   },
+   {
+    "from": "s",
+    "to": "k",
+    "title": "root가 아니니 통과",
+    "detail": "규칙에는 \"root 금지\"만 있고 -1은 root와 글자가 다르므로 허용됩니다."
+   },
+   {
+    "from": "k",
+    "to": "s",
+    "title": "\"-1이면 바꾸지 않음\"",
+    "detail": "커널은 약속대로 아무것도 바꾸지 않습니다. 프로세스는 원래 권한인 root로 남습니다."
+   },
+   {
+    "from": "s",
+    "to": "u",
+    "title": "명령이 root로 실행됨",
+    "detail": "금지했던 바로 그 권한입니다."
+   }
+  ],
+  "result": "root를 금지한 규칙을 받은 사용자가 그 명령을 root로 실행합니다.",
+  "src": [
+   "sudo"
+  ]
+ },
+ "code": {
+  "kind": "principle",
+  "lang": "c",
+  "vulnerable": "uid_t uid = (uid_t) strtol(arg, NULL, 10);   /* \"-1\"도 숫자로 통과 */\nif (rule_forbids(uid))                       /* 금지 목록엔 0(root)만 있음 */\n    deny();\nsetresuid(uid, uid, uid);                    /* -1 = 바꾸지 않음 = root 유지 */",
+  "fixed": "if (!parse_id(arg, &uid) || uid == (uid_t) -1)\n    deny();                                  /* 특별한 뜻의 값은 처음부터 거절 */\nif (rule_forbids(uid))\n    deny();\nif (setresuid(uid, uid, uid) != 0 || geteuid() != uid)\n    abort();                                 /* 정말 바뀌었는지도 확인 */",
+  "why": "-1은 32비트에서 4294967295와 같은 값이라 둘 다 막아야 합니다. 사용자가 준 번호를 다른 함수에 넘기기 전에, 그 함수가 특별하게 여기는 값이 아닌지 먼저 봅니다.",
+  "notice": "원리를 보여 주려고 새로 쓴 짧은 예시입니다. 실제 제품의 코드가 아닙니다."
+ },
+ "conditions": {
+  "login": "서버 계정과 sudo 허락 규칙이 필요함",
+  "interaction": "필요 없음",
+  "reach": "서버 안에서 sudo를 쓸 수 있어야 합니다.",
+  "settings": [
+   "sudoers에 `(ALL, !root)`처럼 ALL이 들어간 규칙이 있을 때만 됩니다. 기본 설정은 영향이 없습니다.",
+   "허락받은 명령만 root로 실행됩니다. 그 명령이 셸이나 편집기라면 사실상 전체 root입니다."
+  ],
+  "src": [
+   "sudo"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "sudo 로그",
+    "what": "실행 대상 사용자가 `4294967295`로 찍힙니다. root라고 적히지 않으므로 이 숫자로 찾습니다."
+   },
+   {
+    "where": "로그인 세션 기록",
+    "what": "이 명령에는 PAM 세션 처리가 실행되지 않아 다른 기록이 비어 있을 수 있습니다."
+   }
+  ],
+  "detect": [
+   "`4294967295`를 로그 전체에서 찾습니다. 있으면 거의 확실한 시도입니다.",
+   "sudoers와 그 하위 폴더에서 `!root`를 찾아 이런 규칙이 있는지 먼저 확인합니다."
+  ],
+  "limits": "이 규칙이 없는 서버라면 걱정하지 않아도 됩니다. 버전보다 설정을 먼저 보는 것이 빠릅니다.",
+  "src": [
+   "sudo"
+  ]
+ },
+ "defense": {
+  "now": [
+   "sudo를 1.8.28 이상으로 올립니다.",
+   "`(ALL, !root)` 규칙을 \"실행해도 되는 사용자를 하나씩 적는\" 규칙으로 바꿉니다."
+  ],
+  "later": [
+   "금지 목록보다 허용 목록을 씁니다. 금지 목록은 생각하지 못한 값 하나에 무너집니다."
+  ],
+  "src": [
+   "sudo"
+  ]
+ },
+ "impact": [
+  {
+   "text": "흔하지 않은 설정이 있어야 하므로 대규모 피해로 알려진 사건은 아닙니다. 규칙을 \"빼기\"로 쓰는 습관이 왜 위험한지 보여 주는 사례로 자주 쓰입니다.",
+   "src": [
+    "sudo"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "\"이것만 빼고 전부\"보다 \"이것만 됩니다\"가 안전합니다. 그리고 특별한 뜻을 가진 숫자는 입구에서 막습니다.",
+ "unverified": [
+  "실제 공격에 쓰였다는 공식 기록은 찾지 못했습니다. CISA 목록에도 없습니다."
+ ],
+ "related": [
+  "baron-samedit",
+  "pwnkit"
+ ],
+ "sources": [
+  {
+   "id": "sudo",
+   "title": "Potential bypass of Runas user restrictions",
+   "publisher": "Sudo",
+   "kind": "vendor",
+   "url": "https://www.sudo.ws/security/advisories/minus_1_uid/",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2019-14287 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2019-14287",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2019-14287 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-14287",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}

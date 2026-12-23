@@ -1,0 +1,313 @@
+{
+ "schema": "sac-knowledge/1",
+ "id": "apache-traversal",
+ "cve": [
+  "CVE-2021-41773"
+ ],
+ "related_cve": [
+  {
+   "id": "CVE-2021-42013",
+   "note": "첫 수정이 부족해 사흘 뒤 다시 고친 결함"
+  }
+ ],
+ "name": "점 하나를 다르게 적어 넘은 아파치 울타리",
+ "nickname": "Apache 경로 탐색",
+ "summary": "주소의 점(.)을 다른 표기로 적으면 웹 폴더 밖의 파일까지 보여 주고, 설정에 따라 명령까지 실행하던 아파치 웹 서버의 취약점입니다.",
+ "category": "web",
+ "tags": [
+  "아파치",
+  "경로 탐색",
+  "URL 부호화",
+  "부족한 수정"
+ ],
+ "date": {
+  "value": "2021-10-04",
+  "label": "2.4.50 수정판",
+  "src": [
+   "h1"
+  ]
+ },
+ "severity": {
+  "score": 9.8,
+  "version": "3.1",
+  "level": "critical",
+  "by": "NVD"
+ },
+ "facts": [
+  {
+   "cve": "CVE-2021-41773",
+   "cve_published": "2021-10-05",
+   "cvss": [
+    {
+     "version": "3.1",
+     "score": 9.8,
+     "severity": "critical",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+     "by": "NVD",
+     "src": "nvd"
+    },
+    {
+     "version": "3.1",
+     "score": 7.5,
+     "severity": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+     "by": "CISA",
+     "src": "cve"
+    },
+    {
+     "version": "2.0",
+     "score": 4.3,
+     "severity": "medium",
+     "vector": "AV:N/AC:M/Au:N/C:P/I:N/A:N",
+     "by": "NVD",
+     "src": "nvd"
+    }
+   ],
+   "cwe": [
+    "CWE-22"
+   ],
+   "kev": {
+    "listed": true,
+    "added": "2021-11-03",
+    "ransomware": true
+   }
+  }
+ ],
+ "affected": [
+  {
+   "product": "Apache HTTP Server",
+   "versions": "2.4.49, 2.4.50",
+   "fixed": "2.4.51",
+   "src": [
+    "h1",
+    "h2"
+   ]
+  }
+ ],
+ "story": [
+  {
+   "text": "Ash Daulton과 cPanel 보안팀이 알렸을 때 이미 공격에 쓰이고 있었습니다. 새로 나온 2.4.49 한 버전에만 있던 결함입니다.",
+   "src": [
+    "h1"
+   ]
+  },
+  {
+   "text": "급히 낸 2.4.50에도 빠뜨린 경우가 있어 여러 사람이 곧바로 우회법을 알렸고, 며칠 만에 2.4.51이 나왔습니다.",
+   "src": [
+    "h2"
+   ]
+  }
+ ],
+ "cause": {
+  "text": "새 버전에서 주소를 정리하는 함수를 다시 썼습니다. 이 함수는 글자를 하나씩 풀면서 `..`(위 폴더로)를 찾았는데, 첫째 점은 풀어서 보고 둘째 점은 풀지 않은 채 봤습니다. `.%2e`처럼 적으면 위 폴더로 가는 표시인 줄 모르고 지나쳤다가, 나중에 풀려서 정말 위로 올라갔습니다.",
+  "src": [
+   "patch"
+  ]
+ },
+ "attack": {
+  "actors": [
+   {
+    "id": "a",
+    "label": "공격자",
+    "role": "attacker"
+   },
+   {
+    "id": "n",
+    "label": "주소 정리 함수",
+    "role": "component"
+   },
+   {
+    "id": "h",
+    "label": "아파치 서버",
+    "role": "component"
+   },
+   {
+    "id": "f",
+    "label": "서버의 파일과 명령",
+    "role": "victim"
+   }
+  ],
+  "steps": [
+   {
+    "from": "a",
+    "to": "n",
+    "title": "점을 다르게 적은 주소를 보냄",
+    "detail": "둘째 점만 부호로 적습니다."
+   },
+   {
+    "from": "n",
+    "to": "h",
+    "title": "위험한 표시가 없다고 넘김",
+    "detail": "검사할 때의 글자와 쓸 때의 글자가 다릅니다."
+   },
+   {
+    "from": "h",
+    "to": "f",
+    "title": "웹 폴더 밖의 파일을 엶",
+    "detail": "서버 설정에 \"기본으로 모두 막음\"이 없을 때 됩니다."
+   },
+   {
+    "from": "a",
+    "to": "f",
+    "title": "CGI가 켜져 있으면 명령도 실행함",
+    "detail": "파일을 읽는 대신 서버의 프로그램을 스크립트처럼 부릅니다."
+   }
+  ],
+  "result": "설정 파일과 비밀번호가 새고, 최악의 경우 서버를 차지합니다.",
+  "src": [
+   "h1",
+   "h2"
+  ]
+ },
+ "code": {
+  "kind": "patch",
+  "lang": "c",
+  "vulnerable": "/* 글자를 하나 풀고, \"다음 글자가 점인가\"는 풀지 않은 채로 봄 */\nif (path[l] == '.') {\n    /* Remove /xx/../ segments */\n    if (path[l + 1] == '.' && IS_SLASH_OR_NUL(path[l + 2])) {\n        ...",
+  "fixed": "if (path[l] == '.') {\n    /* 위에서 첫째 점만 풀었으므로, 둘째 점은 다르게 적은\n     * 경우(% 2 e)까지 확인해야 함\n     */\n    n = l + 1;\n    if ((path[n] == '.' || (decode_unreserved\n                            && path[n] == '%'\n                            && path[++n] == '2'\n                            && (path[++n] == 'e' || path[n] == 'E')))\n            && IS_SLASH_OR_NUL(path[n + 1])) {\n        ...",
+  "why": "둘째 점의 다른 표기까지 알아봅니다. 근본 원칙은 \"먼저 끝까지 풀고, 그다음 검사하고, 검사한 그 글자를 쓴다\"입니다. 두 번 풀리는 곳이 있으면 검사는 소용이 없습니다.",
+  "src": [
+   "patch"
+  ],
+  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+ },
+ "conditions": {
+  "login": "필요 없음",
+  "interaction": "필요 없음",
+  "reach": "웹",
+  "settings": [
+   "웹 폴더 밖이 \"모두 막음(Require all denied)\"으로 되어 있지 않아야 합니다.",
+   "명령 실행은 CGI 기능이 켜져 있을 때만 됩니다."
+  ],
+  "src": [
+   "h1",
+   "h2"
+  ]
+ },
+ "traces": {
+  "items": [
+   {
+    "where": "웹 접속 기록",
+    "what": "주소에 `.%2e`, `%%32%65`처럼 이상하게 적은 점이 여러 번 나옴"
+   },
+   {
+    "where": "웹 접속 기록",
+    "what": "`/cgi-bin/`으로 시작해 `/bin/sh`로 끝나는 주소"
+   }
+  ],
+  "detect": [
+   "이상한 표기에 200(성공)으로 답한 기록을 먼저 봅니다."
+  ],
+  "limits": "원문에는 탐지 안내가 없어 이 칸은 결함의 구조에서 끌어낸 것입니다.",
+  "src": [
+   "patch",
+   "h2"
+  ]
+ },
+ "defense": {
+  "now": [
+   "2.4.51 이상으로 올립니다.",
+   "설정의 맨 위에 `<Directory />`를 모두 막는 줄이 있는지 확인합니다."
+  ],
+  "later": [
+   "쓰지 않는 CGI를 끕니다.",
+   "급한 수정판 뒤에는 며칠 동안 다음 수정판이 나오는지 지켜봅니다."
+  ],
+  "src": [
+   "h1",
+   "h2"
+  ]
+ },
+ "impact": [
+  {
+   "text": "아파치는 수정판을 낼 때 이미 실제 공격에 쓰이고 있다고 밝혔습니다. 피해 규모는 밝히지 않았습니다.",
+   "src": [
+    "h1"
+   ]
+  },
+  {
+   "text": "CISA의 실제 공격 목록에 있습니다.",
+   "src": [
+    "kev"
+   ]
+  }
+ ],
+ "ai": {
+  "found": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  },
+  "attack": {
+   "confirmed": false,
+   "text": null,
+   "src": []
+  }
+ },
+ "lesson": "잘 돌던 코드를 새로 쓰면 예전에 막아 둔 구멍이 다시 열립니다. 오래된 시험 문제를 새 코드에도 풀려야 합니다.",
+ "unverified": [
+  "피해 서버의 숫자는 읽은 원문에 없습니다."
+ ],
+ "related": [
+  "gitlab-traversal",
+  "fortios-sslvpn",
+  "php-cgi-bestfit",
+  "nginx2root"
+ ],
+ "sources": [
+  {
+   "id": "h1",
+   "title": "Path traversal and file disclosure vulnerability in Apache HTTP Server 2.4.49",
+   "publisher": "Apache HTTP Server",
+   "kind": "vendor",
+   "url": "https://github.com/apache/httpd-site/blob/main/content/security/json/CVE-2021-41773.json",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "h2",
+   "title": "Path Traversal and Remote Code Execution in Apache HTTP Server 2.4.49 and 2.4.50",
+   "publisher": "Apache HTTP Server",
+   "kind": "vendor",
+   "url": "https://github.com/apache/httpd-site/blob/main/content/security/json/CVE-2021-42013.json",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "patch",
+   "title": "Apache 2.4.49와 2.4.51의 차이(server/util.c)",
+   "publisher": "Apache HTTP Server(GitHub)",
+   "kind": "patch",
+   "url": "https://github.com/apache/httpd/compare/2.4.49...2.4.51",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "cve",
+   "title": "CVE-2021-41773 공식 기록",
+   "publisher": "CVE Program",
+   "kind": "record",
+   "url": "https://www.cve.org/CVERecord?id=CVE-2021-41773",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "nvd",
+   "title": "CVE-2021-41773 상세",
+   "publisher": "NVD(NIST)",
+   "kind": "record",
+   "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-41773",
+   "read": true,
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "kev",
+   "title": "실제 공격에 쓰인 취약점 목록(KEV)",
+   "publisher": "CISA",
+   "kind": "record",
+   "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+   "read": true,
+   "checked": "2026-12-23"
+  }
+ ],
+ "updated": "2026-12-23"
+}
