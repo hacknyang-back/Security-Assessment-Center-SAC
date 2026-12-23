@@ -6,6 +6,7 @@ import { AppCtx, Btn, Fail, Field, link, readRoute, submit, useAct, Wait } from 
 import './prism.css'
 import Evidence from './pages/evidence'
 import Findings from './pages/findings'
+import Hosts from './pages/hosts'
 import Judgment from './pages/judgment'
 import Projects from './pages/projects'
 import Report from './pages/report'
@@ -13,6 +14,8 @@ import Results from './pages/results'
 import Scan from './pages/scan'
 import Scope from './pages/scope'
 import Settings from './pages/settings'
+import Site from './pages/site'
+import Tiers from './pages/tiers'
 import Trust from './pages/trust'
 
 const loadGraph = () => import('./pages/graph') // 그래프 라이브러리는 그 화면을 열 때만 받는다
@@ -25,18 +28,22 @@ HN.registerIcons({
   scan: ['M4 8V5a1 1 0 0 1 1-1h3', 'M16 4h3a1 1 0 0 1 1 1v3', 'M20 16v3a1 1 0 0 1-1 1h-3', 'M8 20H5a1 1 0 0 1-1-1v-3', 'M7 12h10'],
   graph: ['M6 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', 'M18 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', 'M6 20.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', 'M8.3 7 15.7 11', 'M8.3 17 15.7 13'],
   target: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+  tiers: ['M4 4h16v4H4z', 'M4 10h16v4H4z', 'M4 16h16v4H4z', 'M9.5 4v16', 'M15 4v16'],
+  site: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M3 12h18', 'M12 3c3 3 3 15 0 18', 'M12 3c-3 3-3 15 0 18'],
+  host: ['M4 5h16v6H4z', 'M4 13h16v6H4z', 'M7.5 8h.01', 'M7.5 16h.01'],
   doc: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   folder: ['M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z'],
 })
 
 const PAGES: Record<string, React.ComponentType> = {
-  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report,
+  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts,
 }
 const nav = (p?: string) => {
   const it = (id: string, label: string, icon: string) => ({ id, label, icon, href: link(id, { p }) })
   const work = [
     { id: 'g-scan', label: '점검', icon: 'scan', items: [it('scan', '점검하기', 'scan'), it('results', '점검 결과', 'chart'), it('findings', '발견과 조치', 'list')] },
     { id: 'g-check', label: '조치 확인', icon: 'shield', items: [it('trust', 'Trust Center', 'shield'), it('scope', '검토 범위', 'target'), it('evidence', '근거', 'box'), it('judgment', '판정과 결정', 'check'), it('graph', '관계 그래프', 'graph'), it('report', '보고서', 'doc')] },
+    { id: 'g-live', label: '배포된 모습', icon: 'tiers', items: [it('tiers', '3티어 비교', 'tiers'), it('site', '사이트 외부 확인', 'site'), it('hosts', '서버 자료', 'host')] },
   ]
   return [...(p ? work : []), { id: 'g-all', label: '관리', icon: 'settings', items: [it('projects', '프로젝트', 'folder'), it('settings', '설정', 'settings')] }]
 }

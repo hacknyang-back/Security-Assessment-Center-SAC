@@ -5,7 +5,7 @@ import re
 
 from sqlalchemy import select
 
-from . import db, findings as F, judge as J, service as svc
+from . import db, deploy, findings as F, judge as J, service as svc
 
 TRUST = {"unchecked": "확인 안 함", "partial": "일부 확인", "action": "조치 필요", "progress": "조치 중", "ready": "검토 가능"}
 OPEN = ("open", "fp_review", "incomparable")  # 비교할 수 없게 된 발견은 해결된 것이 아니다
@@ -69,7 +69,7 @@ def trust(s, project):
                                [f for f in fs if f["area"] == "image_vuln" or (f["area"] == "config" and (f["rule"] or "").startswith("DS"))
                                 or (f["rule"] or "").startswith("compose-")])
     areas["cloud"] = _area(rep, ["config", "rules"], [f for f in fs if (f["rule"] or "").startswith(("AWS-", "sg-"))],
-                           True, "실제 클라우드 계정은 확인하지 않음(선언만, Phase 3)")
+                           True, "실제 클라우드 계정은 확인하지 않음(선언만). 배포된 모습은 3티어 비교에서 봅니다")
     for key, c in (("deploy", "C5"), ("recheck", "C6")):
         if j.get("undefined"):
             areas[key] = {"state": "unchecked", "note": "범위 미정"}
@@ -265,6 +265,7 @@ def node_detail(s, project, node_id, as_of=None):
 
 
 # ---------------- 보고서
+ITEM = {"problem": "문제", "unknown": "확인 못 함", "ok": "확인", "info": "사실"}
 SECRETISH = [re.compile(p) for p in (r"(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
                                      r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", r"gh[pousr]_[A-Za-z0-9]{30,}",
                                      r"(?i)(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{4,}", r"[A-Za-z0-9+/=_-]{32,}")]
@@ -280,6 +281,20 @@ def mask(text):
 
 def _bounds(check, e):
     return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else ""
+
+
+def _tier_rows(s, project, e):
+    """배포된 3티어 비교. 보지 않은 칸도 '확인 안 함'으로 적어 빠진 것이 문제없음으로 읽히지 않게 한다."""
+    t, out = deploy.tiers(s, project), []
+    for x in t["tiers"]:
+        cells = "".join(f"<td><b>{e(c['label'])}</b>" + (f" <small>{e(c['at'][:16].replace('T', ' '))} UTC</small>" if c["at"] else "")
+                        + "".join(f"<br>{e(ITEM[i['state']])}: {e(i['text'])}" for i in c["items"]) + (f"<br><small>{e(c['note'])}</small>" if c["note"] else "") + "</td>"
+                        for c in x["columns"].values())
+        diff = "".join(f"<li>{e(d['text'])}</li>" for d in x["differences"])
+        out.append(f"<tr><td>{x['key']}<br><small>{e(x['question'])}</small></td>{cells}</tr>" + (f"<tr><td>서로 다른 점</td><td colspan=3><ul>{diff}</ul></td></tr>" if diff else ""))
+    return ("<h2>배포된 3티어 비교</h2><p class=muted>세 칸은 서로 다른 사실입니다. 외부에서 연결되지 않은 것은 그 시각, 그 위치에서 본 결과입니다."
+            + (" 이 결과는 내부망에서 본 것이며 인터넷에서 보이는 모습과 다를 수 있습니다." if t["private"] else "")
+            + f"</p><table><tr><th>계층</th><th>선언</th><th>외부에서 본 것</th><th>서버에서 본 것</th></tr>{''.join(out)}</table>")
 
 
 def report_html(s, project):
@@ -305,6 +320,8 @@ def report_html(s, project):
         gone = [x for x in j["excluded"] if x.get("withdrawn")]
         if gone:
             rows.append(f"<p>사람이 판정에서 제외한 기록 {len(gone)}건</p><ul>" + "".join(f"<li>{e(x['id'])}: {e(x['reason'])}</li>" for x in gone) + "</ul>")
+    if project.kind == "real":
+        rows.append(_tier_rows(s, project, e))
     tools_ = "".join(f"<li>{e(a)}: {e(v.get('tool'))} {e(v.get('version'))}" + (f" · DB {e((v.get('db') or {}).get('updated_at', '')[:10])}" if v.get("db") else "")
                      + "</li>" for a, v in (rep.get("areas") or {}).items() if v.get("tool"))
     rows.append(f"<h2>점검기 버전</h2><ul>{tools_ or '<li>점검 기록 없음</li>'}</ul>")

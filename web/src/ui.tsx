@@ -23,7 +23,8 @@ export const useProject = () => {
 }
 
 // ---------------- 읽기와 바꾸기
-export function useData<T>(path: string | null) {
+/** keep: 다시 읽다 실패해도 앞서 받은 것을 남긴다. 진행 중 조회가 한 번 끊겨도 화면과 쓰던 내용이 사라지지 않는다. 오류는 화면이 함께 보여야 한다. */
+export function useData<T>(path: string | null, keep = false) {
   const [st, set] = useState<{ path: string | null; data?: T; error?: string }>({ path: null })
   const last = useRef(0)
   const reload = useCallback(async () => {
@@ -33,9 +34,9 @@ export function useData<T>(path: string | null) {
       const data = await api<T>('GET', path)
       if (n === last.current) set({ path, data }) // 늦게 온 이전 응답은 버린다
     } catch (e) {
-      if (n === last.current) set({ path, error: (e as Error).message })
+      if (n === last.current) set(old => ({ path, error: (e as Error).message, data: keep && old.path === path ? old.data : undefined }))
     }
-  }, [path])
+  }, [path, keep])
   useEffect(() => { void reload(); return () => { last.current++ } }, [reload])
   return st.path === path ? { data: st.data, error: st.error, reload } : { data: undefined, error: undefined, reload }
 }
@@ -59,6 +60,7 @@ type Shape = 'check' | 'alert' | 'half' | 'empty' | 'off' | 'redo' | 'moving'
 const SHAPE: Record<string, [Shape, string]> = {
   PASS: ['check', 'ok'], FAIL: ['alert', 'err'], PARTIAL: ['half', 'warn'], NOT_TESTED: ['empty', 'mute'], NOT_APPLICABLE: ['off', 'mute'],
   ready: ['check', 'ok'], action: ['alert', 'err'], partial: ['half', 'warn'], progress: ['moving', 'warn'], unchecked: ['empty', 'mute'],
+  problem: ['alert', 'err'], unknown: ['empty', 'warn'], ok: ['check', 'ok'], info: ['off', 'mute'], seen: ['check', 'ok'], pass: ['check', 'ok'], fail: ['alert', 'err'], not_reached: ['empty', 'mute'], risk: ['alert', 'err'], check: ['half', 'warn'],
 }
 export const toneOf = (state: string) => `tone-${SHAPE[state]?.[1] ?? 'mute'}`
 const SHAPES: Record<Shape, ReactNode> = {
@@ -82,6 +84,11 @@ export function State({ state, stale }: { state: CheckState; stale?: boolean }) 
 export const Grade = ({ grade, target }: { grade?: string; target?: string }) => (
   <span className="grade" title="근거 등급과 본 대상">{grade}{target && target !== grade ? <> / {target}</> : null}</span>
 )
+const ITEM: Record<string, string> = { problem: '문제', unknown: '확인 못 함', ok: '확인', info: '사실', risk: '위험', check: '확인할 것', pass: '통과', fail: '통과 못 함', not_reached: '하지 않음' }
+/** 본 것 한 줄. 모양과 색을 볼 수 없어도 상태를 글자로 알 수 있다. */
+export const Seen = ({ state, children }: { state: string; children: ReactNode }) => (
+  <li className="seen"><Mark state={state} size={16} /><span><span className={state === 'unknown' ? `area-word ${toneOf(state)}` : 'hn-sr'}>{ITEM[state]}: </span>{children}</span></li>
+)
 const FIND_TONE: Record<string, string> = { open: 'err', fp_review: 'warn', fixed: 'warn', accepted: 'warn', incomparable: 'warn', verified: 'ok' }
 export const FindingState = ({ status, label }: { status: string; label: string }) => <span className={`hn-badge ${FIND_TONE[status] ?? ''}`}>{label}</span>
 
@@ -90,7 +97,7 @@ export const Head = ({ title, lead, children }: { title: string; lead?: ReactNod
   <header className="hn-page-head"><div><h1 className="hn-h1">{title}</h1>{lead && <p className="hn-lead">{lead}</p>}</div>{children && <div className="acts">{children}</div>}</header>
 )
 export const Panel = ({ title, meta, children, flush, id }: { title: string; meta?: ReactNode; children: ReactNode; flush?: boolean; id?: string }) => (
-  <section className="hn-panel" id={id} aria-label={title}><div className="hn-panel-head"><h3>{title}</h3>{meta && <div className="meta">{meta}</div>}</div>{flush ? children : <div className="hn-panel-body">{children}</div>}</section>
+  <section className="hn-panel" id={id} aria-label={title}><div className="hn-panel-head"><h3>{title}</h3>{meta && <div className="meta"><span>{meta}</span></div>}</div>{flush ? children : <div className="hn-panel-body">{children}</div>}</section>
 )
 export const Fail = ({ children }: { children?: ReactNode }) => (children ? <p className="note err" role="alert">{children}</p> : null)
 export const Note = ({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'ok'; children: ReactNode }) => <div className={`note ${tone}`}>{children}</div>

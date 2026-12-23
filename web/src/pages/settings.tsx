@@ -25,7 +25,7 @@ export default function Settings() {
   const go = (path: string) => act.run(async () => { await api('POST', path); reloadSys() })
   return (
     <>
-      <Head title="설정" lead={`SAC Prism ${sys.version}. 네트워크는 아래 설치와 갱신 버튼을 누를 때만 씁니다.`} />
+      <Head title="설정" lead={`SAC Prism ${sys.version}. 네트워크는 아래 설치와 갱신 버튼을 누를 때, 그리고 승인한 사이트의 외부 확인을 시작할 때만 씁니다.`} />
       <Panel title="점검기" flush>
         <div className="hn-table-wrap"><table className="hn-table stack"><thead><tr><th>점검기</th><th>버전</th><th>상태</th></tr></thead><tbody>
           {tools.map(t => <tr key={t.name}><td data-label="점검기"><b>{t.name}</b></td><td data-label="버전">{t.version}</td><td data-label="상태"><span className={`hn-badge ${t.status === 'ok' ? 'ok' : 'warn'}`}>{TOOL[t.status] ?? t.status}</span></td></tr>)}

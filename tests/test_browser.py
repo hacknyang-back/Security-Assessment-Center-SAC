@@ -485,7 +485,7 @@ def test_review_roles_cancel_and_conflict_in_browser(site, page):
 
 
 SIZES = [(1440, 900), (1366, 768), (1920, 1080), (1024, 768), (390, 844)]
-VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings"]
+VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts"]
 
 
 def test_sizes_themes_and_keyboard(site, page):

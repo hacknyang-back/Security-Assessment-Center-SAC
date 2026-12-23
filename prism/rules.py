@@ -1,6 +1,7 @@
 """Prism 자체 규칙: 점검기 기본 규칙이 놓치는 Compose·보안 그룹의 흔한 실수. 파일을 읽기만 한다.
 참고: tests/fixtures/scan/reference_rules.py (네 규칙). 여기서는 열 개로 넓히고 입력 크기를 제한한다."""
 import ast
+import ipaddress
 import json
 import os
 import re
@@ -29,6 +30,11 @@ RULES = {
     "sg-all-ports-open-to-world": ("exposure", "CRITICAL", "모든 포트가 전 세계에 열린 보안 그룹"),
 }
 WORLD = ("0.0.0.0/0", "::/0")
+RISKY_CAPS = {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"}
+
+
+def risky_caps(caps):
+    return sorted(RISKY_CAPS & {str(c).upper().removeprefix("CAP_") for c in caps or []})
 
 
 def _u(v):
@@ -98,7 +104,7 @@ def compose(path, rel):
                 yield "compose-docker-socket", name
         if svc.get("network_mode") == "host" or svc.get("pid") == "host":
             yield "compose-host-namespace", name
-        if {"SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE"} & {str(c).upper() for c in svc.get("cap_add") or []}:
+        if risky_caps(svc.get("cap_add")):
             yield "compose-dangerous-capability", name
 
 
@@ -158,6 +164,139 @@ def run(root):
     return found, errors
 
 
+MAX_ITEMS = 500
+
+
+def reach(host):
+    """이 주소에 묶은 포트가 어디까지 닿는가: public(모든 주소나 공인 주소) | inner(내부 주소) | local."""
+    host = host.strip("[]").partition("%")[0]
+    try:
+        ip = ipaddress.ip_address("127.0.0.1" if host == "localhost" else host)
+    except ValueError:
+        return "public"  # 빈칸, *
+    ip = getattr(ip, "ipv4_mapped", None) or ip
+    return "public" if ip.is_unspecified or ip.is_global else "local" if ip.is_loopback else "inner"
+
+
+def _published(spec):
+    """Compose ports 한 줄이 서버에 여는 포트. 반환: (public | inner | local, UDP면 앞에 udp-를 붙임, [처음, 끝]). 포트를 알 수 없으면 (…, None)."""
+    if isinstance(spec, dict):
+        ip, port, proto = str(spec.get("host_ip") or ""), spec.get("published"), str(spec.get("protocol") or "tcp")
+        port = "" if port is None or "$" in f"{ip}{port}{proto}" else str(port)
+    else:
+        text, _, proto = str(spec).partition("/")
+        ip, rest = re.fullmatch(r"(?:(\[[^\]]*\]|[^:]*):(?=[^:]*:))?(.*)", text, re.S).groups() if "$" not in text else ("", "")
+        port = rest.rpartition(":")[0]
+    where, proto = reach(ip or ""), (proto or "tcp").lower()
+    m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", port)
+    return where if proto == "tcp" else f"udp-{where}", [int(m[1]), int(m[2] or m[1])] if m and int(m[1]) else None  # 0은 임의 포트
+
+
+def _compose_items(path, rel):
+    doc = _load_yaml(path.read_text(errors="replace"))
+    for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
+        if not isinstance(svc, dict):
+            continue
+        ports, net, rights = list(map(_published, svc.get("ports") or [])), str(svc.get("network_mode") or ""), str(svc.get("privileged"))
+        # 변수나 다른 파일에 적혀 읽지 못한 설정. 서버와 견줄 때 '선언에 없다'고 하지 않는다
+        vague = {"privileged": "$" in rights, "caps": "$" in str(svc.get("cap_add")), "docker_socket": any(re.fullmatch(r"\$\w+|\$\{[^}]*\}", str(v)) for v in svc.get("volumes") or [])}
+        at = {k: [r for w, r in ports if r and w == k] for k in ("public", "inner", "local", "udp-public")}
+        image, user = str(svc.get("image") or ""), str(svc.get("user") or "")
+        yield {"kind": "compose", "name": str(name), "public": at["public"], "some": at["inner"], "local": at["local"], "udp": at["udp-public"],
+               "unknown": "extends" in svc or "$" in net or net.startswith(("host", "service:", "container:")) or any(r is None for _, r in ports), "image": image if re.fullmatch(r"[\w./:@-]{1,200}", image) else None,
+               "user": user if re.fullmatch(r"[\w.:-]{1,64}", user) else None, "privileged": rights.lower() == "true",
+               "caps": risky_caps(svc.get("cap_add")), "host_network": net == "host",
+               "docker_socket": "docker.sock" in str(svc.get("volumes") or ""), "built": "build" in svc, "vague": [k for k, v in vague.items() if v or "extends" in svc]}
+
+
+def _flat(v):
+    return [x for y in v for x in _flat(y)] if isinstance(v, list) else [_s(v)]
+
+
+def _tf_items(path, rel):
+    doc = hcl2.loads(path.read_text(errors="replace"))
+    for block in doc.get("resource", []):
+        for kind, body in block.items():
+            kind = _s(kind)
+            for name, conf in body.items():
+                item = {"name": f"{kind}.{_s(name)}"}
+                if kind in ("aws_db_instance", "aws_rds_cluster_instance"):
+                    v = _u(conf.get("publicly_accessible", False))  # 적지 않으면 공개하지 않는 것이 기본값이다
+                    yield item | {"kind": "rds", "public_access": v if isinstance(v, bool) else None}
+                rules = (conf.get("ingress") or []) if kind == "aws_security_group" else [conf] if kind == "aws_vpc_security_group_ingress_rule" or \
+                    kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress" else None
+                if rules is None:
+                    continue
+                world, some, udp, unknown = [], [], [], kind == "aws_security_group" and not rules  # 규칙을 다른 곳에 적었을 수 있다
+                for r in rules:
+                    if not isinstance(r, dict):  # dynamic 블록 등은 펼치지 못한다
+                        unknown = True
+                        continue
+                    cidrs = _flat([r.get(k) for k in ("cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6")])
+                    proto = _s(r.get("protocol", r.get("ip_protocol", ""))).lower()
+                    try:
+                        ports = [0, 65535] if proto in ("-1", "all") else [int(_u(r.get("from_port", 0))), int(_u(r.get("to_port", 0)))]
+                    except (TypeError, ValueError):
+                        ports = None
+                    if proto not in ("tcp", "6", "udp", "17", "-1", "all") and "${" not in proto and proto:
+                        continue  # ICMP 등은 포트가 없다
+                    everyone = any(w in cidrs for w in WORLD)  # 조건식 안에 든 것은 세지 않는다
+                    vague = any("${" in c for c in cidrs) and not everyone or any(r.get(k) for k in ("prefix_list_ids", "prefix_list_id"))
+                    if ports is None or "${" in proto or not proto:
+                        unknown = True
+                        continue
+                    unknown |= vague
+                    if proto in ("udp", "17"):
+                        udp += [ports] if everyone else []
+                    elif everyone:
+                        world.append(ports)
+                    elif not vague:
+                        some.append(ports)  # 정한 주소나 다른 보안 그룹에만 연다
+                group = re.search(r"aws_security_group\.([\w-]+)", _s(conf.get("security_group_id", "")))
+                yield item | {"kind": "sg", "public": world, "some": some, "udp": udp, "unknown": unknown or "dynamic" in conf, "group": group and group[1]}
+
+
+def _dockerfile_items(path, rel):
+    user, stage, stages, ends = None, None, {}, []
+    text = re.sub(r"(?m)^[ \t]*#.*\n", "", path.read_text(errors="replace"))
+    for line in re.sub(r"\\[ \t]*\r?\n", " ", text).splitlines():
+        if ends:  # 여러 줄로 적은 스크립트(heredoc) 안
+            ends = ends[line.strip() == ends[0]:]
+            continue
+        word, rest = (line.split(None, 1) + ["", ""])[:2]
+        if word.upper() in ("RUN", "COPY", "ADD"):
+            rest = re.sub(r"\"[^\"]*\"|'[^']*'", "", re.sub(r"(<<-?)([\"'])([\w.-]+)\2", r"\1\3", rest))  # 따옴표 안의 <<는 heredoc이 아니다
+            ends = re.findall(r"(?:^|\s)\d*<<-?([\w.-]+)", rest)
+        if word.upper() == "FROM":  # 앞 단계를 이어 쓰면 그 단계의 사용자도 이어진다
+            base, *more = [x.lower() for x in rest.split() if not x.startswith("--")] or [""]
+            user, stage = stages.get(base), more[1] if more[:1] == ["as"] and len(more) > 1 else None
+        elif word.upper() == "USER":
+            user = rest.strip() if re.fullmatch(r"[\w.:-]{1,64}", rest.strip()) else "?"
+        if stage:
+            stages[stage] = user
+    yield {"kind": "dockerfile", "name": rel, "user": "?" if ends else user}  # 끝을 찾지 못했으면 어디까지가 지시문인지 알 수 없다
+
+
+def declared(root):
+    """선언된 것의 목록: 어떤 서비스가 어느 포트를 여는가. 발견이 아니라 배포한 뒤의 비교에 쓴다. 환경 변수 등의 값은 읽지 않는다."""
+    def clean(text, limit):  # 짝이 없는 유니코드 조각은 저장하거나 보낼 수 없다
+        return text.encode("utf-8", "replace").decode()[:limit]
+
+    root, out = Path(root), []
+    for p in sorted(root.rglob("*")):
+        n, rel = p.name, p.relative_to(root).as_posix()
+        fn = _compose_items if n.startswith(("docker-compose", "compose")) and n.endswith((".yml", ".yaml")) else _tf_items if n.endswith(".tf") else \
+            _dockerfile_items if n == "Dockerfile" or n.startswith("Dockerfile.") or n.endswith(".Dockerfile") else None
+        if not fn or not p.is_file() or p.stat().st_size > MAX_BYTES:
+            continue
+        try:
+            for x in fn(p, rel):
+                out.append({"key": clean(f"{rel}#{x['name']}", 300), "file": clean(rel, 200), **x, "name": clean(x["name"], 120)})
+        except Exception:  # 읽지 못한 파일은 run()이 '확인 못 함'으로 적는다
+            continue
+    return {"items": out[:MAX_ITEMS], "cut": len(out) > MAX_ITEMS}
+
+
 def routes(root):
     """도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
     out = []
@@ -197,4 +336,4 @@ def routes(root):
 if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세스에서 읽는다. 큰 입력이 서버의 메모리와 시간을 쓰지 못하게 한다
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     found_, errors_ = run(sys.argv[1])
-    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1])}, sys.stdout)
+    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1])}, sys.stdout)

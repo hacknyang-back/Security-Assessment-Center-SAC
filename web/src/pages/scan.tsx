@@ -33,7 +33,7 @@ export const live = (r: Run) => r.status === 'queued' || r.status === 'running'
 export default function Scan() {
   const { sys } = useApp()
   const { p, base, canWrite, to } = useProject()
-  const { data: runs, error, reload } = useData<Run[]>(`${base}/scans`)
+  const { data: runs, error, reload } = useData<Run[]>(`${base}/scans`, true)
   const act = useAct()
   const [mode, setMode] = useState('folder')
   const [img, setImg] = useState('none')
@@ -87,11 +87,12 @@ export default function Scan() {
               <li>코드를 실행하거나 빌드하지 않고, 의존성도 설치하지 않습니다.</li>
               <li>찾은 비밀번호나 키로 로그인해 보지 않습니다.</li>
               <li>폴더 밖을 가리키는 링크는 따라가지 않습니다.</li>
-              <li>실제 서버나 클라우드 계정은 보지 않습니다.</li>
+              <li>실제 서버나 클라우드 계정은 보지 않습니다. 배포된 모습은 3티어 비교에서 따로 봅니다.</li>
             </ul>
           </Panel></div>
         </div>)}
       <Panel title="점검 기록" flush>
+        {runs && <Fail>{error}</Fail>}
         {!runs ? <Wait error={error} /> : !runs.length ? <Empty>아직 점검하지 않았습니다.</Empty> : (
           <ul className="runs">{runs.map(r => (
             <li key={r.id}>
