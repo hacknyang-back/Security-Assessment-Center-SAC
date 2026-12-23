@@ -1,4 +1,5 @@
 """릴리스 전 독립 검토(2026-12-23)에서 나온 결함의 회귀 시험."""
+import io
 import json
 import os
 import random
@@ -386,8 +387,19 @@ def test_image_file_cannot_exhaust_memory(tmp_path):
         files = {m.name: t.extractfile(m).read() for m in t.getmembers()}
     cfg = json.loads(files["manifest.json"])[0]["Config"]
     (tmp_path / "big.tar").write_bytes(layer_tar((files | {cfg: b" " * (20 << 20)}).items()))
-    r = Scan(KEY).run_all(None, tmp_path / "big.tar")
-    assert r["areas"]["image"]["status"] == "failed" and "너무 큼" in r["areas"]["image"]["reason"]
+    with tarfile.open(tmp_path / "link.tar", "w") as t:  # 크기가 0으로 적힌 링크로 큰 파일을 가리킨다
+        for n, data in (files | {"big": b" " * (20 << 20)}).items():
+            m = tarfile.TarInfo(n)
+            if n == cfg:
+                continue
+            m.size = len(data)
+            t.addfile(m, io.BytesIO(data))
+        m = tarfile.TarInfo(cfg)
+        m.type, m.linkname = tarfile.LNKTYPE, "big"
+        t.addfile(m)
+    for name in ("big.tar", "link.tar"):
+        r = Scan(KEY).run_all(None, tmp_path / name)
+        assert r["areas"]["image"]["status"] == "failed" and "너무 큼" in r["areas"]["image"]["reason"], name
 
 
 def test_ignore_comments_in_config_files_do_not_hide_findings(tmp_path):
@@ -395,11 +407,11 @@ def test_ignore_comments_in_config_files_do_not_hide_findings(tmp_path):
              "main.tf": '{0}resource "aws_db_instance" "d" {{\n  engine = "mysql"\n  publicly_accessible = true\n  storage_encrypted = false\n}}\n',
              "pod.yaml": "{0}apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n    - name: c\n      image: nginx:1\n      securityContext:\n        privileged: true\n"}
     found = []
-    for note in ("", "# trivy:ignore:*\n#tfsec:ignore:*\n"):
+    for note in ("", "# trivy:ignore:*\n#tfsec:ignore:*\n", "# trivy:exp:2099-01-01:ignore:*\n", "# trivy:ws:ignore:ignore:*\n"):
         d = tmp_path / f"r{len(found)}"
         d.mkdir()
         for n, text in files.items():
             (d / n).write_text(text.format(note))
         r = Scan(KEY).run_all(("folder", str(d)), None)
         found.append({(f["rule"], f["file"]) for f in r["findings"] if f["area"] == "config"})
-    assert {f for _, f in found[0]} == set(files) and found[1] == found[0]
+    assert {f for _, f in found[0]} == set(files) and all(x == found[0] for x in found)

@@ -56,7 +56,7 @@ def tag(key, value):
     return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()[:16]
 
 
-IGNORE_NOTE = re.compile(rb"(?i)(?:trivy|tfsec)\s*:\s*ignore")
+IGNORE_KEY = re.compile(rb":ignore(?=:)")  # Trivy 0.77.0은 trivy:나 tfsec: 뒤의 키:값 쌍 어디에 있든 ignore를 받는다(pkg/iac/ignore/parse.go)
 
 
 def mark(f):
@@ -464,10 +464,11 @@ class Scan:
             raise Stop("압축하지 않은 docker save tar가 아님") from e
 
         def meta(name):
-            """이미지 설명 파일. 층과 달리 통째로 읽으므로 크기를 먼저 본다."""
-            if t.getmember(name).size > MAX_META:
+            """이미지 설명 파일. 층과 달리 통째로 메모리에 읽으므로 크기를 제한한다."""
+            data = t.extractfile(name).read(MAX_META + 1)  # 적힌 크기를 믿지 않는다. 링크는 0으로 적혀 있어도 큰 파일로 이어진다
+            if len(data) > MAX_META:
                 raise Stop(f"이미지 설명 파일이 너무 큼: {name[:80]}")
-            return t.extractfile(name).read()
+            return data
         with t:
             names = set(t.getnames())
             if "manifest.json" not in names:
@@ -578,8 +579,8 @@ class Scan:
     def scan_deps_config(self, tree):
         for _, p in tree.walk():  # 대상이 주석으로 결과를 숨기지 못하게 사본의 표시만 바꾼다. 길이와 행은 그대로다
             data = p.read_bytes()
-            if IGNORE_NOTE.search(data):
-                p.write_bytes(IGNORE_NOTE.sub(lambda m: m[0][:-1] + b"_", data))
+            if b"trivy:" in data or b"tfsec:" in data:
+                p.write_bytes(IGNORE_KEY.sub(b":ignor_", data))
         doc, info = self.trivy("deps", ["fs", str(tree.root)], ["vuln", "misconfig"])
         db = info.get("db", {})
         if doc is False:
