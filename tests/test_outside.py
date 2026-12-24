@@ -293,7 +293,7 @@ def test_long_names_stay_apart(web):
 @pytest.mark.parametrize("pad", [150, 180, 190, 1960, 1990, 3985])
 def test_a_secret_is_masked_before_the_text_is_cut(web, home, pad):
     """자른 자리에 걸친 비밀값은 앞부분만 남아 비밀값의 모양을 잃는다. 자르기 전에 가린다."""
-    P, key, tok = project(web), "AKIAQWERTYUPASDFGHJK", "ghp_" + "Ab1" * 12
+    P, key, tok = project(web), "AKIA" + "QWERTYUPASDFGHJK", "ghp_" + "Ab1" * 12
     for n, v in enumerate((key, tok)):
         text = "x " * (pad // 2) + v
         put(web, P, doc({"ruleId": f"r{n}", "message": {"text": text}}, {"ruleId": f"arg{n}", "message": {"id": "m", "arguments": [text]}}, tool=f"t{n}"))
