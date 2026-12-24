@@ -213,6 +213,11 @@ def _flat(v):
     return [x for y in v for x in _flat(y)] if isinstance(v, list) else [_s(v)]
 
 
+def _literal(v):
+    """변수나 식이 아닌, 적힌 그대로의 이름."""
+    return _s(v) if isinstance(_u(v), str) and _s(v) and "${" not in _s(v) else None
+
+
 def _tf_items(path, rel):
     doc = hcl2.loads(path.read_text(errors="replace"))
     for block in doc.get("resource", []):
@@ -222,7 +227,7 @@ def _tf_items(path, rel):
                 item = {"name": f"{kind}.{_s(name)}"}
                 if kind in ("aws_db_instance", "aws_rds_cluster_instance"):
                     v = _u(conf.get("publicly_accessible", False))  # 적지 않으면 공개하지 않는 것이 기본값이다
-                    yield item | {"kind": "rds", "public_access": v if isinstance(v, bool) else None}
+                    yield item | {"kind": "rds", "real": _literal(conf.get("identifier")), "public_access": v if isinstance(v, bool) else None}
                 rules = (conf.get("ingress") or []) if kind == "aws_security_group" else [conf] if kind == "aws_vpc_security_group_ingress_rule" or \
                     kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress" else None
                 if rules is None:
@@ -253,7 +258,8 @@ def _tf_items(path, rel):
                     elif not vague:
                         some.append(ports)  # 정한 주소나 다른 보안 그룹에만 연다
                 group = re.search(r"aws_security_group\.([\w-]+)", _s(conf.get("security_group_id", "")))
-                yield item | {"kind": "sg", "public": world, "some": some, "udp": udp, "unknown": unknown or "dynamic" in conf, "group": group and group[1]}
+                yield item | {"kind": "sg", "public": world, "some": some, "udp": udp, "unknown": unknown or "dynamic" in conf, "group": group and group[1],
+                              **({"real": _literal(conf.get("name"))} if kind == "aws_security_group" else {})}
 
 
 def _dockerfile_items(path, rel):

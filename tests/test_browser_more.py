@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from .test_browser import expect, nav, new_project, page, panel, pw, pytestmark, shot, site  # noqa: F401
+from .test_cloud import aws_world, collect, later
 from .test_outside import doc, result
 
 C2 = "2" * 40
@@ -176,3 +177,33 @@ def test_graph_move_and_save(shop):
     page.get_by_role("button", name="확대").click()
     assert page.locator(".cy-stage").evaluate("e => e.style.transform") != before
     assert page.problems == []
+
+
+def test_cloud_report_from_upload_to_fixed(shop, tmp_path):
+    """클라우드 자료: 확인하고 저장하고, 고친 뒤의 자료를 올리면 고쳐진 것이 보인다."""
+    page, raw = shop, collect(tmp_path, aws_world())
+
+    def upload(text):
+        nav(page, "클라우드 자료")
+        box = panel(page, "모아서 올리기")
+        box.get_by_label("계정 이름").fill("shop 운영")
+        box.locator("input[type=file]").set_input_files({"name": "aws.json", "mimeType": "application/json", "buffer": text.encode()})
+        box.get_by_role("button", name="내용 확인하기").click()
+
+    upload(raw.replace('"found"', '"password": "real-secret-1", "found"'))
+    expect(panel(page, "모아서 올리기")).to_contain_text("받지 않았습니다")
+    assert "real-secret-1" not in page.locator("body").inner_text()
+    upload(later(raw, 0))
+    look = panel(page, "shop 운영: 저장하기 전에 확인")
+    expect(look).to_contain_text("DB 포트 3306: 공인 주소가 있는 RDS shop-db에 붙어 있음")
+    look.get_by_role("button", name="이 자료 저장").click()
+    mine = panel(page, "shop 운영: 문제 14건")
+    mine.get_by_role("button", name="IMDSv1을 허용하는 EC2").click()
+    expect(mine).to_contain_text("HttpTokens=required")
+    expect(mine).to_contain_text("확인하지 못한 것")
+    fits(page, "cloud")
+    upload(later(raw, 5, lambda f, d: f["groups"][0].update(open=[])))
+    panel(page, "shop 운영: 저장하기 전에 확인").get_by_role("button", name="이 자료 저장").click()
+    expect(panel(page, "shop 운영: 문제 13건")).to_contain_text("고쳐진 것을 새 자료로 확인함")
+    nav(page, "Trust Center")
+    expect(page.locator(".areas")).to_contain_text("실제 AWS에서 본 문제 13건")

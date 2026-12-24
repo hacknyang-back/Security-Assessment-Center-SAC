@@ -577,7 +577,7 @@ def test_knowledge_center_in_browser(site, page):
 
 
 SIZES = [(1440, 900), (1366, 768), (1920, 1080), (1024, 768), (390, 844)]
-VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts", "outside", "ai",
+VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts", "cloud", "outside", "ai",
          "knowledge", "knowledge?card=log4shell", "knowledge?card=shai-hulud", "knowledge?cve=CVE-2020-1938", "knowledge?kind=all&y=2026&m=11"]
 
 

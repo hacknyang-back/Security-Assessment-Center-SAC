@@ -277,6 +277,24 @@ class HostReport(Base):
     withdrawn_note: Mapped[str | None] = mapped_column(Text)
 
 
+class CloudReport(Base):
+    """소유자가 클라우드 수집기로 모아 올린 설정. 정해진 칸만 저장하고 원본 파일과 접속 정보는 남기지 않는다. 문제는 저장하지 않고 다시 계산한다."""
+    __tablename__ = "cloud_reports"
+    __table_args__ = (UniqueConstraint("project_id", "environment", "name", "sha256"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    environment: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(120))
+    at: Mapped[str] = mapped_column(String(40))
+    imported_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    by: Mapped[str] = mapped_column(String(64))
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict] = mapped_column(JSON)
+    withdrawn_at: Mapped[str | None] = mapped_column(String(32))
+    withdrawn_note: Mapped[str | None] = mapped_column(Text)
+
+
 class TierMap(Base):
     """사람이 정한 연결: 선언, 서버, 컨테이너가 어느 계층(web·app·db)인가. 저장할 때마다 새 행이다."""
     __tablename__ = "tier_maps"

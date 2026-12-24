@@ -13,7 +13,7 @@ from sqlalchemy.exc import StatementError
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, ai, auth, backup, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, outside, service as svc, tools, views
+from . import __version__, ai, auth, backup, cloud, collect_cloud, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, outside, service as svc, tools, views
 
 STATIC = Path(__file__).parent / "static"
 
@@ -415,7 +415,7 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     scope = {"rev": "임시", "commit": inp.get("commit"), "image": (inp.get("image") or {}).get("ids"), "instances": []}
     prov = J.judge(scope, [o for o in svc.judge_input(s, p) if o["id"].startswith(f"scan:{run.uuid[:8]}") or o["kind"] in ("rotation", "exposure", "dismiss", "dismiss_review")],
                    svc.now()) if p.kind == "real" else None
-    tasks, cards = F.tasks(data + outside.confirmed(s, p)), {f["key"]: learn.for_finding(f) for f in data}
+    tasks, cards = F.tasks(data + outside.confirmed(s, p) + cloud.tasks(s, p)), {f["key"]: learn.for_finding(f) for f in data}
     for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
         t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
     return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": tasks, "unchecked": F.unchecked(rep),
@@ -997,6 +997,45 @@ def add_host(pid: str, s=Db, user=User, file: UploadFile | None = File(None), se
 @app.post("/api/projects/{pid}/hosts/{oid}/withdraw")
 def withdraw_host(pid: str, oid: int, body: Reason, s=Db, user=User):
     deploy.withdraw_host(s, proj(s, user, pid, write=True), user, oid, body.reason)
+    s.commit()
+    return {"ok": True}
+
+
+# ---------------- 클라우드 자료
+@app.get("/api/collector/cloud")
+def cloud_collector(user=User):
+    """소유자가 자기 컴퓨터에서 직접 실행할 수집기. Prism은 클라우드에 접속하지 않고 접속 정보를 받지 않는다."""
+    return FileResponse(collect_cloud.__file__, media_type="text/x-python", filename="collect_cloud.py")
+
+
+@app.get("/api/collector/policy/{name}")
+def cloud_policy(name: str, user=User):
+    if name not in cloud.POLICIES:
+        raise HTTPException(404, "없는 정책 파일입니다")
+    return FileResponse(Path(cloud.__file__).with_name("policies") / name, media_type="text/plain; charset=utf-8", filename=name)
+
+
+@app.get("/api/projects/{pid}/cloud")
+def cloud_page(pid: str, s=Db, user=User):
+    return cloud.page(s, proj(s, user, pid))
+
+
+@app.post("/api/projects/{pid}/cloud")
+def add_cloud(pid: str, s=Db, user=User, file: UploadFile | None = File(None), name: str = Form(""), save: bool = Form(False)):
+    p = proj(s, user, pid, write=True)
+    if not file:
+        raise HTTPException(400, "수집기가 만든 JSON 파일을 고르세요")
+    raw = file.file.read(cloud.LIMIT + 1)
+    if len(raw) > cloud.LIMIT:
+        raise HTTPException(400, f"{cloud.LIMIT >> 20}MB 이하의 파일만 받습니다")
+    out = cloud.add(s, p, user, name, raw, save)
+    s.commit()
+    return out
+
+
+@app.post("/api/projects/{pid}/cloud/{oid}/withdraw")
+def withdraw_cloud(pid: str, oid: int, body: Reason, s=Db, user=User):
+    cloud.withdraw(s, proj(s, user, pid, write=True), user, oid, body.reason)
     s.commit()
     return {"ok": True}
 

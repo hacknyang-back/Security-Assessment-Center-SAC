@@ -11,14 +11,14 @@ import zlib
 
 from sqlalchemy import JSON, Boolean, Integer, select
 
-from . import __version__, ai, config, db, deploy, judge as J, outside, service as svc, views
+from . import __version__, ai, cloud, config, db, deploy, judge as J, outside, service as svc, views
 
 FORMAT = "prism.backup/1"
 MAX_DATA, MAX_TOTAL, MAX_FILES = 64 << 20, 200 << 20, 2000
 # 부모가 먼저 온다. 두 번째 값은 프로젝트 번호가 없는 표가 기대는 표
 TABLES = ((db.Scope, None), (db.Asset, None), (db.ScanRun, None), (db.Finding, None), (db.Sighting, db.Finding), (db.Source, None), (db.Import, None), (db.Observation, None),
           (db.Provenance, db.Observation), (db.Withdrawal, db.Observation), (db.Judgment, None), (db.Decision, None), (db.SiteApproval, None), (db.SiteRun, None), (db.HostReport, None),
-          (db.TierMap, None), (db.ExtRun, None), (db.ExtFinding, None), (db.ExtSighting, db.ExtFinding), (db.AiOpinion, None), (db.GraphLayout, None), (db.Audit, None))
+          (db.CloudReport, None), (db.TierMap, None), (db.ExtRun, None), (db.ExtFinding, None), (db.ExtSighting, db.ExtFinding), (db.AiOpinion, None), (db.GraphLayout, None), (db.Audit, None))
 NAMES = {m.__tablename__: m for m, _ in TABLES}
 PROJECT = ("name", "kind", "rule", "environment")
 KEPT = {db.SiteApproval: "token", db.Import: "raw_path"}  # 백업에 넣지 않고, 백업에 적혀 있어도 받지 않는 칸. 서버가 새로 정한다
@@ -167,7 +167,7 @@ def restore(s, user, path, name, save):
         s.flush()
         same = _states(s, p, made) == head.get("judgment")
         # 화면이 쓰는 계산을 모두 돌려 본다. 모양이 틀린 자료가 나중에 화면을 멈추지 않게 한다
-        views.trust(s, p), views.graph(s, p), views.report_html(s, p), deploy.tiers(s, p), outside.page(s, p), ai.opinions(s, p), views.secret_values(s, p)
+        views.trust(s, p), views.graph(s, p), views.report_html(s, p), deploy.tiers(s, p), cloud.page(s, p), outside.page(s, p), ai.opinions(s, p), views.secret_values(s, p)
         s.commit()
     except BaseException as e:
         s.rollback()
@@ -215,6 +215,8 @@ def _load(s, p, user, model, rows, ids, raws, written):
             out["report"] = out["report"] | {"restored": True}  # 비밀값 지문의 키가 달라졌다(findings.KEYED)
         if model is db.SiteApproval:  # 복원한 승인으로는 사이트를 점검하지 못한다. 소유 확인도 다시 해야 한다
             out |= {"token": secrets.token_hex(16)} | ({} if out.get("revoked_at") else {"revoked_at": svc.now(), "revoked_by": "복원"})
+        if model is db.CloudReport and cloud.wrong(out.get("provider"), out.get("data")):
+            raise Problem("백업의 클라우드 자료가 정해진 모양이 아닙니다")
         if model is db.Judgment and isinstance(out.get("result"), dict):
             out["result"] = out["result"] | {"scope_id": out["scope_id"]}
         if model is db.AiOpinion:

@@ -7,6 +7,7 @@ import './prism.css'
 import Ai from './pages/ai'
 import Evidence from './pages/evidence'
 import Findings from './pages/findings'
+import Cloud from './pages/cloud'
 import Hosts from './pages/hosts'
 import Judgment from './pages/judgment'
 import Outside from './pages/outside'
@@ -41,6 +42,7 @@ HN.registerIcons({
   tiers: ['M4 4h16v4H4z', 'M4 10h16v4H4z', 'M4 16h16v4H4z', 'M9.5 4v16', 'M15 4v16'],
   site: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M3 12h18', 'M12 3c3 3 3 15 0 18', 'M12 3c-3 3-3 15 0 18'],
   host: ['M4 5h16v6H4z', 'M4 13h16v6H4z', 'M7.5 8h.01', 'M7.5 16h.01'],
+  cloud: ['M7.5 18.5a4 4 0 0 1-.6-7.95 5.5 5.5 0 0 1 10.6 1.05A3.5 3.5 0 0 1 17 18.5z'],
   book: ['M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5z', 'M12 6.5v13'],
   doc: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   import: ['M12 4v10', 'M8 10.5 12 14.5 16 10.5', 'M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'],
@@ -49,7 +51,7 @@ HN.registerIcons({
 })
 
 const PAGES: Record<string, React.ComponentType> = {
-  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts, outside: Outside, ai: Ai,
+  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts, cloud: Cloud, outside: Outside, ai: Ai,
 }
 const FREE: Record<string, React.ComponentType> = { settings: Settings, knowledge: Knowledge } // 프로젝트를 고르지 않아도 여는 화면
 const nav = (p?: string) => {
@@ -57,7 +59,7 @@ const nav = (p?: string) => {
   const work = [
     { id: 'g-scan', label: '점검', icon: 'scan', items: [it('scan', '점검하기', 'scan'), it('results', '점검 결과', 'chart'), it('findings', '발견과 조치', 'list'), it('outside', '다른 도구의 결과', 'import')] },
     { id: 'g-check', label: '조치 확인', icon: 'shield', items: [it('trust', 'Trust Center', 'shield'), it('scope', '검토 범위', 'target'), it('evidence', '근거', 'box'), it('judgment', '판정과 결정', 'check'), it('graph', '관계 그래프', 'graph'), it('report', '보고서', 'doc'), it('ai', 'AI 의견', 'chat')] },
-    { id: 'g-live', label: '배포된 모습', icon: 'tiers', items: [it('tiers', '3티어 비교', 'tiers'), it('site', '사이트 외부 확인', 'site'), it('hosts', '서버 자료', 'host')] },
+    { id: 'g-live', label: '배포된 모습', icon: 'tiers', items: [it('tiers', '3티어 비교', 'tiers'), it('site', '사이트 외부 확인', 'site'), it('hosts', '서버 자료', 'host'), it('cloud', '클라우드 자료', 'cloud')] },
   ]
   return [...(p ? work : []), { id: 'g-learn', label: '배우기', icon: 'book', items: [it('knowledge', '취약점 지식센터', 'book')] }, { id: 'g-all', label: '관리', icon: 'settings', items: [it('projects', '프로젝트', 'folder'), it('settings', '설정', 'settings')] }]
 }

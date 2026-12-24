@@ -4,7 +4,7 @@ import { NoticeBox, Rail } from './judgment'
 
 type TrustData = { areas: { key: string; name: string; state: string; label: string; note: string; need?: string; auto: boolean }[]; judgment: Judgment; run: string | null; notice: Notice | null; dismissed: number; statement: string }
 const GO: Record<string, [string, Record<string, string>, string]> = {
-  credential: ['judgment', {}, '판정 보기'], code: ['findings', {}, '발견 보기'], deps: ['findings', {}, '발견 보기'], container: ['findings', {}, '발견 보기'], cloud: ['findings', {}, '발견 보기'],
+  credential: ['judgment', {}, '판정 보기'], code: ['findings', {}, '발견 보기'], deps: ['findings', {}, '발견 보기'], container: ['findings', {}, '발견 보기'], cloud: ['cloud', {}, '클라우드 자료 보기'],
   deploy: ['graph', {}, '그래프에서 보기'], recheck: ['evidence', {}, '근거 넣기'], outside: ['outside', {}, '결과 확인하기'],
 }
 export default function Trust() {

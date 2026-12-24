@@ -4,7 +4,7 @@ import html
 
 from sqlalchemy import select
 
-from . import db, deploy, findings as F, judge as J, outside, service as svc
+from . import cloud, db, deploy, findings as F, judge as J, outside, service as svc
 from .mask import mask
 
 TRUST = {"unchecked": "확인 안 함", "partial": "일부 확인", "action": "조치 필요", "progress": "조치 중", "ready": "검토 가능"}
@@ -68,8 +68,12 @@ def trust(s, project):
     areas["container"] = _area(rep, ["image", "image_vuln", "config", "rules"],
                                [f for f in fs if f["area"] == "image_vuln" or (f["area"] == "config" and (f["rule"] or "").startswith("DS"))
                                 or (f["rule"] or "").startswith("compose-")])
+    real = cloud.trust(s, project)
     areas["cloud"] = _area(rep, ["config", "rules"], [f for f in fs if (f["rule"] or "").startswith(("AWS-", "sg-"))],
-                           True, "실제 클라우드 계정은 확인하지 않음(선언만). 배포된 모습은 3티어 비교에서 봅니다")
+                           not real, "실제 클라우드 계정은 확인하지 않음(선언만). 배포된 모습은 3티어 비교에서 봅니다")
+    if real:  # 선언과 실제는 다른 사실이다. 더 나쁜 쪽의 상태를 쓰고 둘 다 적는다
+        worst = min((areas["cloud"], real), key=lambda a: ("action", "progress", "partial", "unchecked", "ready").index(a["state"]))["state"]
+        areas["cloud"] = {"state": "partial" if worst == "unchecked" else worst, "note": f"{real['note']}. 선언(Terraform): {areas['cloud']['note']}"}
     for key, c in (("deploy", "C5"), ("recheck", "C6")):
         if j.get("undefined"):
             areas[key] = {"state": "unchecked", "note": "범위 미정"}
@@ -313,6 +317,13 @@ def report_html(s, project):
             rows.append(f"<p>사람이 판정에서 제외한 기록 {len(gone)}건</p><ul>" + "".join(f"<li>{e(x['id'])}: {e(x['reason'])}</li>" for x in gone) + "</ul>")
     if project.kind == "real":
         rows.append(_tier_rows(s, project, e))
+    for a in cloud.accounts(s, project, True):
+        cl = "".join(f"<tr><td>{e(x['severity'])}</td><td>{e(x['title'])}</td><td>{e(x['resource'])}</td><td>{e(x['detail'])}</td><td>{e({'new': '처음 나옴', 'remains': '남아 있음'}.get(x['state'], '비교할 앞 자료 없음'))}</td></tr>" for x in a["problems"])
+        dl = "".join(f"<li>{e(d['declared'] or '선언 없음')} / {e(d['real'] or '이름 모름')}: {e(d['text'])}</li>" for d in a["drift"] or [] if d["level"] != "same")
+        lost = [f"{k}: {v}" for k, v in a["not_collected"].items()] + [f"{x['title']} ({x['resource']}): {x['detail'] or '값을 읽지 못함'}" for x in a["unknown"]] + [f"{k}: 개수가 많아 앞의 것만 봄" for k in a["cut"]]
+        rows.append(f"<h2>실제 클라우드: {e(a['provider_label'])} {e(a['name'])}</h2><p>계정 {e(a['account'])} · {e(a['region'])} · 소유자가 모은 시각 {e(a['at'])} · 문제 {len(a['problems'])}건, 앞 자료 뒤로 고쳐진 것 {len(a['fixed'])}건</p>"
+                    f"<table><tr><th>심각도</th><th>문제</th><th>자원</th><th>본 것</th><th>앞 자료와 비교</th></tr>{cl}</table>"
+                    + (f"<h3>선언과 다른 곳</h3><ul>{dl}</ul>" if dl else "") + (f"<h3>확인하지 못한 것</h3><ul>{''.join(f'<li>{e(x)}</li>' for x in lost)}</ul>" if lost else "") + f"<p class=muted>{e(a['unseen'])}</p>")
     tools_ = "".join(f"<li>{e(a)}: {e(v.get('tool'))} {e(v.get('version'))}" + (f" · DB {e((v.get('db') or {}).get('updated_at', '')[:10])}" if v.get("db") else "")
                      + "</li>" for a, v in (rep.get("areas") or {}).items() if v.get("tool"))
     rows.append(f"<h2>점검기 버전</h2><ul>{tools_ or '<li>점검 기록 없음</li>'}</ul>")

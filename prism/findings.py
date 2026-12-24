@@ -19,7 +19,7 @@ KIND = {"source_scan": "소스 점검", "history_scan": "이력 점검", "image_
         "exposure": "노출 범위", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
 CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "수정 버전이 있는 심각한 취약점", 4: "나머지"}
 OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-db-open-to-world",
-               "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104"}
+               "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open"}
 KEYED = ("source", "uncommitted", "history", "image")  # 발견의 이름에 프로젝트 키로 만든 비밀값 지문이 든 영역
 SEV = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
 CLOSED = {"false_positive", "accepted", "verified"}
@@ -71,6 +71,8 @@ EXPLAIN = {
 
 
 def explain(f):
+    if f.get("explain"):  # 클라우드 자료의 규칙은 설명을 함께 갖고 있다(cloud.RULES)
+        return f["explain"]
     why, fix, again = EXPLAIN.get(f["rule"]) or EXPLAIN.get(f["category"]) or EXPLAIN["config"]
     return {"why": why, "fix": fix, "recheck": again}
 
