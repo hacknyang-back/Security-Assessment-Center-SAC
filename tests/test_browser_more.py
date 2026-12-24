@@ -79,6 +79,7 @@ def test_ai_connection_and_opinion(shop, site):
     page = shop
     give(page, "a.sarif", doc(result()))
     panel(page, "저장하기 전에 확인").get_by_role("button", name="이 결과 저장").click()
+    expect(page.get_by_text("결과를 저장했습니다")).to_be_visible()
     nav(page, "AI 의견")
     expect(panel(page, "연결")).to_contain_text("꺼져 있음")
     page.get_by_role("button", name="새 연결 만들기").click()
@@ -177,6 +178,46 @@ def test_graph_move_and_save(shop):
     page.get_by_role("button", name="확대").click()
     assert page.locator(".cy-stage").evaluate("e => e.style.transform") != before
     assert page.problems == []
+
+
+def test_dragging_a_picked_node_keeps_the_view_still(shop):
+    """고른 대상을 끄는 동안 화면이 따라 움직이지 않고, 대상은 마우스를 그대로 따라온다."""
+    page = shop
+    nav(page, "관계 그래프")
+    page.get_by_label("대상 고르기", exact=True).select_option("server:app-a")
+    node, view = page.locator('.cy-node[data-id="server:app-a"]'), lambda: page.locator(".cy-stage").evaluate("e => e.style.transform")
+    page.wait_for_timeout(500)
+    was, b = view(), node.bounding_box()
+    page.mouse.move(b["x"] + 30, b["y"] + 15)
+    page.mouse.down()
+    for n in (20, 40, 60):
+        page.mouse.move(b["x"] + 30 + n, b["y"] + 15 + n)
+        page.wait_for_timeout(100)
+        now = node.bounding_box()
+        assert view() == was and abs(now["x"] - b["x"] - n) <= 2 and abs(now["y"] - b["y"] - n) <= 2, (n, now, b)
+    page.mouse.up()
+
+
+def test_one_broken_page_leaves_the_rest(shop):
+    """자료 하나가 이상해 화면을 그리지 못해도 메뉴와 다른 화면은 쓸 수 있다. 시각이 이상하면 적힌 그대로 보인다."""
+    page = shop
+    give(page, "a.sarif", doc(result()))
+    panel(page, "저장하기 전에 확인").get_by_role("button", name="이 결과 저장").click()
+    expect(panel(page, "가져온 결과").locator("tbody tr")).to_have_count(1)
+    change = lambda f: lambda r: (lambda d: (f(d), r.fulfill(json=d)))(r.fetch().json())  # noqa: E731
+    page.route("**/outside", change(lambda d: d["files"][0].update(imported_at="zz")))
+    page.reload()
+    expect(panel(page, "넣은 파일")).to_contain_text("zz")
+    page.route("**/outside/findings*", change(lambda d: d["rows"][0].update(title={"a": 1})))
+    page.reload()
+    expect(page.get_by_text("이 화면을 그리지 못했습니다.")).to_be_visible()
+    page.unroute_all()
+    nav(page, "Trust Center")
+    cloud = page.locator(".areas li", has_text="클라우드 구성")
+    expect(cloud.get_by_role("link", name="발견 보기")).to_be_visible()
+    cloud.get_by_role("link", name="클라우드 자료 보기").click()
+    expect(panel(page, "모아서 올리기")).to_be_visible()
+    page.problems.clear()  # 일부러 깨뜨린 화면의 오류
 
 
 def test_cloud_report_from_upload_to_fixed(shop, tmp_path):

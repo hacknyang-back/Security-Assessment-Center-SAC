@@ -707,6 +707,20 @@ def test_masking_keeps_ordinary_text():
     assert views.mask("Flask 앱의 debug 설정") == "Flask 앱의 debug 설정"
 
 
+@pytest.mark.parametrize("text,want", [("Possible hardcoded password: 'correct horse battery staple' in a.py", "Possible hardcoded [가림] in a.py"), ("passphrase = \"aa bb cc\"", "[가림]"),
+                                       ("postgres://app:Pa/ss12word@db/x", "postgres://[가림]@db/x"), ("http://127.0.0.1:18730/users/@me", "http://127.0.0.1:18730/users/@me")])
+def test_masking_of_quoted_and_url_passwords(text, want):
+    assert views.mask(text) == want
+
+
+@pytest.mark.parametrize("piece", ["eyJ", "eyJaaaaaaaa.", "password ", "password='", "//a:", "bearer ", "a", "A1", "/home", " "])
+def test_masking_time_grows_with_length_only(piece):
+    """점검한 코드의 글이 그대로 들어온다. 긴 글 하나가 서버 전체를 멈추면 안 된다. 제곱으로 늘면 이 길이에서 1분이 넘는다."""
+    t = time.process_time()
+    views.mask((piece * 200_000)[:200_000])
+    assert time.process_time() - t < 5
+
+
 def test_responses_carry_security_headers(web):
     r = web.c.get("/api/auth/me")
     assert "default-src 'self'" in r.headers["content-security-policy"] and r.headers["x-content-type-options"] == "nosniff"

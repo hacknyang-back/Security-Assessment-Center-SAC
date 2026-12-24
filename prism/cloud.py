@@ -14,7 +14,7 @@ Problem = svc.Problem
 LIMIT = 5 << 20
 NAME, SG = collect_cloud.NAME, r"sg-[0-9a-f]{8,20}"
 OPENED = [("tcp|udp|all", 65535, 65535)]
-WALL = {"open": (None, OPENED), "listed": OPENED, "others": 10000}  # 방화벽 규칙 묶음: 모든 주소에 연 포트, 내용을 읽지 않은 목록에 연 포트, 정한 곳에만 연 규칙의 수
+WALL = {"open": OPENED, "listed": OPENED, "others": 10000}  # 방화벽 규칙 묶음: 모든 주소에 연 포트, 내용을 읽지 않은 목록에 연 포트, 정한 곳에만 연 규칙의 수
 DATA = ("account", "region", "found", "cut", "not_collected")
 PROVIDERS, TOOL = {"aws": "AWS", "k8s": "Kubernetes", "ncp": "네이버 클라우드"}, collect_cloud.TOOL
 KUBE, ACG = collect_cloud.KUBE, r"\d{1,20}"
@@ -29,19 +29,19 @@ def BLOCK(v):
 SHAPES = {"aws": {
     "groups": (None, [{"id": SG, "name": (None, NAME), **WALL}]),
     "servers": (None, [{"id": r"i-[0-9a-f]{8,20}", "name": (None, NAME), "running": bool, "public": bool, "groups": [SG], "imds": (None, "v1|v2|off")}]),
-    "databases": (None, [{"id": r"[A-Za-z][\w-]{0,62}", "engine": (None, r"[\w-]{1,40}"), "port": (None, 65535), "public": (None, bool), "encrypted": (None, bool), "backup_days": (None, 100), "groups": [SG]}]),
+    "databases": (None, [{"id": r"[A-Za-z][\w-]{0,62}", "engine": (None, r"[\w-]{1,40}"), "port": (None, 65535), "public": (None, bool), "encrypted": (None, bool), "backup_days": (None, 100), "replica": bool, "groups": [SG]}]),
     "buckets": (None, [{"name": r"[a-zA-Z0-9][\w.-]{1,254}", "block": BLOCK, "policy_public": (None, bool), "acl_public": (None, bool)}]),
     "account": {"mfa": (None, bool), "root_keys": (None, bool), "root_password": (None, bool), "block": BLOCK},
     "trails": (None, [{"name": (None, r"[\w.-]{1,128}"), "logging": (None, bool)}]),
 }, "k8s": {
-    "workloads": (None, [{"ns": KUBE, "kind": r"[A-Za-z]{1,60}", "name": KUBE, "pods": 100000, "images": [r"[\w./:@-]{1,300}"], "root": "root|maybe|no", "escalate": bool, "privileged": bool,
-                          "caps": ["|".join(collect_cloud.RISKY)], "host": ["network|pid|ipc"], "host_paths": [r"/[\w./-]{0,200}"], "plain_secrets": [r"[A-Za-z_][\w.-]{0,127}"], "isolated": (None, bool)}]),
-    "services": (None, [{"ns": KUBE, "name": KUBE, "type": (None, r"[A-Za-z]{1,40}"), "ports": [65535], "reach": "public|private|unknown", "limited": bool}]),
+    "workloads": (None, [{"ns": KUBE, "kind": r"[A-Za-z]{1,60}", "name": KUBE, "pods": 100000, "root": "root|maybe|no", "escalate": bool, "privileged": bool,
+                          "caps": ["|".join(collect_cloud.RISKY)], "host": ["network|pid|ipc"], "host_paths": [r"[\w./-]{1,200}"], "host_ports": [65535], "plain_secrets": [r"[A-Za-z_][\w.-]{0,127}"], "isolated": (None, bool)}]),
+    "services": (None, [{"ns": KUBE, "name": KUBE, "type": (None, r"[A-Za-z]{1,40}"), "ports": [65535], "unsure": bool, "node_port": bool, "reach": "public|private|unknown", "limited": bool}]),
     "ingresses": (None, [{"ns": KUBE, "name": KUBE, "tls": bool}]),
     "namespaces": (None, [{"name": KUBE, "enforce": (None, "privileged|baseline|restricted")}]),
     "bindings": (None, [{"ns": (None, KUBE), "name": r"[\w.:-]{1,253}", "role": r"[\w.:-]{1,253}", "accounts": [f"{KUBE}/{KUBE}"], "wide": [r"system:[a-z0-9:-]{1,90}"], "others": 10000}]),
 }, "ncp": {
-    "groups": (None, [{"id": ACG, "name": (None, NAME), **WALL}]),
+    "groups": (None, [{"id": ACG, "name": (None, NAME), **WALL, "open": (None, OPENED)}]),  # 규칙은 묶음마다 따로 읽어, 일부만 읽지 못할 수 있다
     "servers": (None, [{"id": ACG, "name": (None, NAME), "running": bool, "public": (None, bool), "groups": (None, [ACG])}]),
     "databases": (None, [{"id": ACG, "name": (None, NAME), "port": (None, 65535), "backup": (None, bool), "public_subnet": (None, bool), "groups": [ACG]}]),
 }}
@@ -57,11 +57,11 @@ RULES = {
     "aws-rds-plain": ("MEDIUM", "databases", "저장소를 암호화하지 않은 RDS", "디스크나 스냅숏이 새면 내용이 그대로 읽힙니다.", "이미 만든 DB는 켤 수 없습니다. 스냅숏을 암호화해 복사하고 그것으로 새 DB를 만드세요."),
     "aws-rds-no-backup": ("MEDIUM", "databases", "자동 백업을 끈 RDS", "실수로 지우거나 랜섬웨어를 만나면 되돌릴 시점이 없습니다.", "백업 보존 기간을 1일 이상으로 정하고 복원도 한 번 해 보세요."),
     "aws-imdsv1": ("MEDIUM", "servers", "IMDSv1을 허용하는 EC2", "앱의 SSRF 취약점 하나로 서버에 붙은 IAM 역할의 임시 키를 가져갈 수 있습니다.", "메타데이터 옵션에서 IMDSv2를 필수(HttpTokens=required)로 바꾸세요. 옛 SDK를 쓰는 앱이 있는지 먼저 확인하세요."),
-    "aws-s3-public": ("HIGH", "buckets", "누구나 읽을 수 있게 공개된 S3 버킷", "버킷 정책이나 ACL이 모든 사람에게 열려 있습니다. 올려 둔 파일이 밖에서 읽힐 수 있습니다.", "공개할 까닭이 없으면 퍼블릭 액세스 차단을 모두 켜세요. 일부러 공개한 버킷이면 공개할 파일만 들어 있는지 확인하세요."),
+    "aws-s3-public": ("HIGH", "buckets", "누구나 읽을 수 있게 공개된 S3 버킷", "버킷 정책이나 ACL이 모든 사람에게 열려 있습니다. 올려 둔 파일이 밖에서 읽힐 수 있습니다.", "공개할 까닭이 없으면 퍼블릭 액세스 차단을 모두 켜세요. 버킷만 비공개로 바꾸면 파일마다 따로 준 공개 설정은 남을 수 있습니다. 일부러 공개한 버킷이면 공개할 파일만 들어 있는지 확인하세요."),
     "aws-s3-no-guard": ("LOW", "buckets", "실수로 공개하는 것을 막지 않는 S3 버킷", "지금은 공개되어 있지 않아도 정책이나 ACL을 한 번 잘못 적으면 바로 공개됩니다.", "버킷이나 계정의 퍼블릭 액세스 차단 네 가지를 모두 켜세요."),
     "aws-root-mfa": ("HIGH", "account", "루트 사용자에 MFA가 없음", "루트의 비밀번호가 새면 계정 전체를 빼앗깁니다.", "루트로 로그인해 MFA를 등록하고, 평소에는 루트를 쓰지 마세요."),
     "aws-root-key": ("HIGH", "account", "루트 사용자의 액세스 키가 있음", "루트 키는 권한을 줄일 수 없습니다. 새면 계정 전체를 빼앗깁니다.", "키를 쓰는 곳을 IAM 역할로 바꾸고 루트 키를 지우세요."),
-    "k8s-service-open": ("CRITICAL", "services", "DB나 관리 포트를 클러스터 밖에 연 Service", "LoadBalancer나 NodePort로 연 DB와 관리 포트는 클러스터 밖에서 연결을 시도할 수 있습니다.", "Service의 type을 ClusterIP로 바꾸세요. 꼭 밖에서 써야 하면 내부용 로드밸런서와 loadBalancerSourceRanges로 정한 주소만 허용하세요."),
+    "k8s-service-open": ("CRITICAL", "services", "DB나 관리 포트를 클러스터 밖에 연 Service", "LoadBalancer나 NodePort로 연 DB와 관리 포트는 클러스터 밖에서 연결을 시도할 수 있습니다.", "Service의 type을 ClusterIP로 바꾸세요. 꼭 밖에서 써야 하면 loadBalancerSourceRanges로 정한 주소만 허용하고, 노드에 함께 열리는 포트도 allocateLoadBalancerNodePorts: false로 막으세요. 이미 열린 nodePort는 따로 지워야 합니다."),
     "k8s-host-access": ("HIGH", "workloads", "노드를 빼앗길 수 있는 권한으로 도는 파드", "privileged, 노드의 폴더나 네트워크 연결, 위험한 리눅스 권한은 앱 하나가 뚫렸을 때 노드 전체로 번지게 합니다.", "꼭 필요한지 확인하고 지우세요. 로그나 볼륨은 hostPath 대신 PersistentVolume이나 표준 출력을 쓰세요."),
     "k8s-wide-binding": ("CRITICAL", "bindings", "너무 넓게 준 클러스터 권한(RBAC)", "로그인하지 않은 사람이나 모든 계정, 앱의 서비스 계정에 관리자 권한을 주면 하나만 새도 클러스터를 빼앗깁니다.", "이 바인딩을 지우고, 앱에 필요한 자원과 동작만 적은 Role을 만들어 주세요."),
     "k8s-plain-secret": ("MEDIUM", "workloads", "비밀값을 파드 설정에 그대로 적음", "파드 설정을 볼 수 있는 모든 사람과 매니페스트 저장소에 비밀값이 드러납니다. 이름만 확인했고 값은 가져오지 않았습니다.", "Secret을 만들어 secretKeyRef로 넣고, 드러난 값은 새 값으로 바꾸세요."),
@@ -74,10 +74,12 @@ RULES = {
     "aws-no-trail": ("MEDIUM", "trails", "기록 중인 CloudTrail 추적이 없음", "사고가 났을 때 누가 무엇을 했는지 90일보다 오래된 기록을 볼 수 없습니다.", "모든 리전을 기록하는 추적을 하나 만들고 기록이 켜져 있는지 확인하세요."),
 }
 UNSEEN = {
-    "aws": "로드밸런서, 네트워크 ACL과 라우팅, UDP로 연 포트의 위험, IAM 사용자와 정책의 내용, 다른 리전과 다른 서비스는 보지 않습니다. 보안 그룹이 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다.",
-    "k8s": "kube-system 등 클러스터가 스스로 쓰는 네임스페이스, 이미지 안의 취약점, 직접 만든 역할의 내용, Secret과 ConfigMap, 노드와 방화벽의 설정은 보지 않습니다. NetworkPolicy가 있어도 쓰는 CNI가 지원하지 않으면 막지 않습니다.",
+    "aws": "로드밸런서, S3에 올린 파일마다 따로 준 공개 설정(객체 ACL), 네트워크 ACL과 라우팅, UDP로 연 포트의 위험, IAM 사용자와 정책의 내용, 다른 리전과 다른 서비스는 보지 않습니다. 보안 그룹이 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다.",
+    "k8s": "kube-system 등 클러스터가 스스로 쓰는 네임스페이스, 이미지 안의 취약점, 직접 만든 역할의 내용, Secret과 ConfigMap, 노드와 방화벽의 설정, Calico나 Cilium이 따로 두는 정책은 보지 않습니다. 환경 변수의 비밀값은 이름과 주소 모양으로만 찾아서, 평범한 이름에 넣은 것은 놓칠 수 있습니다. NetworkPolicy가 있어도 쓰는 CNI가 지원하지 않으면 막지 않습니다.",
     "ncp": "로드밸런서, 네트워크 ACL, Object Storage, MySQL 말고 다른 DB, Kubernetes 서비스, 서브 계정과 권한, 다른 리전과 Classic 환경은 보지 않습니다. ACG가 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다.",
 }
+GLOBAL = ("buckets", "account")  # AWS에서 리전과 상관없이 계정에 하나인 것
+FIX = {("ncp", "cloud-firewall-open"): "DB 포트는 app 서버의 ACG에서만, 관리 포트는 사무실이나 VPN처럼 정한 주소에서만 열거나 SSL VPN을 거쳐 접속하세요."}
 LOWER = {"CRITICAL": "HIGH", "HIGH": "MEDIUM", "MEDIUM": "LOW", "LOW": "LOW"}
 
 
@@ -127,6 +129,8 @@ def parse(raw):
     data = {k: doc[k] for k in DATA}
     if why := wrong(kind, data):
         no(why)
+    for x in (x for k in ("groups", "servers", "databases") for x in data["found"].get(k) or [] if x.get("name")):  # 고친 파일이나 예전 수집기의 파일
+        x["name"] = collect_cloud.tidy(x["name"])
     return at.isoformat(), kind, data
 
 
@@ -226,10 +230,11 @@ def _aws(f, cut):
     yield from _walls(f["groups"], users, all(f[k] is not None and k not in cut for k in ("servers", "databases")))
     walls = {g["id"]: g for g in f["groups"] or []}
     for d in f["databases"] or []:
-        wide = d["port"] and any(_ports(walls[g]["open"] or [], {d["port"]}) for g in d["groups"] if g in walls)
+        wide = d["port"] and any(_ports(walls[g]["open"], {d["port"]}) for g in d["groups"] if g in walls)
         yield "aws-rds-public", d["id"], d["id"], d["public"], "보안 그룹도 이 DB의 포트를 모든 주소에 열어 둠" if wide else "", "CRITICAL" if wide else None
         yield "aws-rds-plain", d["id"], d["id"], None if d["encrypted"] is None else not d["encrypted"], "", None
-        yield "aws-rds-no-backup", d["id"], d["id"], None if d["backup_days"] is None else d["backup_days"] == 0, "", None
+        if not d["replica"]:  # 읽기 복제본은 원본에서 백업한다
+            yield "aws-rds-no-backup", d["id"], d["id"], None if d["backup_days"] is None else d["backup_days"] == 0, "", None
     for i in f["servers"] or []:
         yield "aws-imdsv1", i["id"], i["name"] or i["id"], None if i["imds"] is None else i["imds"] == "v1", "", None
     a = f["account"]
@@ -254,17 +259,18 @@ ADMINS = ("cluster-admin", "admin", "edit")
 def _k8s(f, cut):
     for x in f["services"] or []:
         name, dbs, admin = f"{x['ns']}/{x['name']}", sorted(set(x["ports"]) & rules.DB), sorted(set(x["ports"]) & rules.ADMIN)
-        out = x["type"] in ("LoadBalancer", "NodePort", "ExternalIP") and not x["limited"] and not (x["type"] == "LoadBalancer" and x["reach"] == "private")
+        guarded = x["type"] == "LoadBalancer" and (x["limited"] or x["reach"] == "private")  # 로드밸런서는 막았어도 노드의 포트가 남아 있을 수 있다
+        out = x["type"] in ("LoadBalancer", "NodePort", "ExternalIP") and (not guarded or x["node_port"])
         level = "CRITICAL" if dbs else "HIGH"
-        how = {"LoadBalancer": "로드밸런서로 열었고 " + ("공인 주소가 있음" if x["reach"] == "public" else "주소가 공인인지는 확인 못 함"), "NodePort": "모든 노드의 주소에 열림(노드의 방화벽은 보지 않음)", "ExternalIP": "externalIPs로 열림"}
-        yield ("k8s-service-open", name, name, bool(out and (dbs or admin)), f"{', '.join([f'DB 포트 {p}' for p in dbs[:8]] + [f'관리 포트 {p}' for p in admin[:8]])}: {how.get(x['type'])}" if out and (dbs or admin) else "",
-               level if x["reach"] == "public" else LOWER[level])
+        how = {"LoadBalancer": "로드밸런서는 제한했지만 모든 노드의 주소에도 열림(nodePort. 노드의 방화벽은 보지 않음)"} if guarded else {"LoadBalancer": "로드밸런서로 열었고 " + ("공인 주소가 있음" if x["reach"] == "public" else "주소가 공인인지는 확인 못 함"), "NodePort": "모든 노드의 주소에 열림(노드의 방화벽은 보지 않음)", "ExternalIP": "externalIPs로 열림"}
+        yield ("k8s-service-open", name, name, bool(dbs or admin) or (None if x["unsure"] else False) if out else False, f"{', '.join([f'DB 포트 {p}' for p in dbs[:8]] + [f'관리 포트 {p}' for p in admin[:8]])}: {how.get(x['type'])}" if out and (dbs or admin) else "이름으로 적은 포트의 번호를 파드에서 찾지 못함" if out and x["unsure"] else "",
+               level if x["reach"] == "public" and not guarded else LOWER[level])
     open_ns = {}
     for x in f["workloads"] or []:
         rid, name = f"{x['ns']}/{x['kind']}/{x['name']}", f"{x['ns']}/{x['name']} ({x['kind']})"
         paths = [p for p in x["host_paths"] if re.fullmatch(SENSITIVE, p.rstrip("/") or "/")]
-        heavy = ["privileged"] * x["privileged"] + [f"노드의 {p} 연결" for p in paths[:5]] + [f"리눅스 권한 {c}" for c in x["caps"] if c in ("ALL", "SYS_ADMIN")]
-        light = [{"network": "노드의 네트워크 공유", "pid": "노드의 PID 공유", "ipc": "노드의 IPC 공유"}[h] for h in x["host"]] + [f"노드의 {p} 연결" for p in x["host_paths"] if p not in paths][:5] + [f"리눅스 권한 {c}" for c in x["caps"] if c not in ("ALL", "SYS_ADMIN")]
+        heavy = ["privileged"] * x["privileged"] + [f"노드의 {p} 연결" for p in paths[:5]] + [f"리눅스 권한 {c}" for c in x["caps"] if c in collect_cloud.HEAVY]
+        light = [{"network": "노드의 네트워크 공유", "pid": "노드의 PID 공유", "ipc": "노드의 IPC 공유"}[h] for h in x["host"]] + [f"노드의 {p} 연결" for p in x["host_paths"] if p not in paths][:5] + [f"리눅스 권한 {c}" for c in x["caps"] if c not in collect_cloud.HEAVY] + [f"노드의 {p} 포트로 열림" for p in x["host_ports"][:5]]
         yield "k8s-host-access", rid, name, bool(heavy or light), ", ".join(heavy + light), "HIGH" if heavy else "MEDIUM"
         yield "k8s-plain-secret", rid, name, bool(x["plain_secrets"]), "환경 변수 " + ", ".join(x["plain_secrets"][:8]) if x["plain_secrets"] else "", None
         weak = {"root": ["root로 실행한다고 적음"], "maybe": ["root 실행을 막지 않음(이미지에 달림)"], "no": []}[x["root"]] + ["권한 상승을 막지 않음"] * x["escalate"]
@@ -272,7 +278,7 @@ def _k8s(f, cut):
         open_ns.setdefault(x["ns"], []).append((x["name"], x["isolated"]))
     for ns, xs in open_ns.items():
         bare = [n for n, isolated in xs if isolated is False]
-        yield "k8s-open-network", ns, ns, _any(*(_not(i) for _, i in xs)), f"정책이 고르지 않는 것 {len(bare)}개: {', '.join(bare[:6])}" if bare else "", None
+        yield "k8s-open-network", ns, ns, _any(*(_not(i) for _, i in xs), None if "workloads" in cut else False), f"막는 정책이 없는 것 {len(bare)}개: {', '.join(bare[:6])}" if bare else "", None
     for n in f["namespaces"] or []:
         yield "k8s-no-pod-security", n["name"], n["name"], n["enforce"] in (None, "privileged"), "클러스터 전체의 기본값으로 정했다면 이 자료에는 보이지 않음", None
     for i in f["ingresses"] or []:
@@ -306,34 +312,51 @@ def evaluate(r):
     return {(rule, rid): {"rule": rule, "id": rid, "resource": label, "bad": bad, "detail": detail, "severity": level or RULES[rule][0]} for rule, rid, label, bad, detail, level in CHECKS[r.provider](r.data["found"], r.data["cut"])}
 
 
-def _account(reports, inventory):
-    """같은 계정의 자료들에서 가장 늦은 것을 바로 앞 자료와 견준다."""
+def _ids(r):
+    return {x.get("id") or f"{x.get('ns')}/{x['name']}" for v in r.data["found"].values() if isinstance(v, list) for x in v}
+
+
+def _account(reports, inventory, wide=None):
+    """같은 계정의 자료들에서 가장 늦은 것을 바로 앞 자료와 견준다. wide는 리전과 상관없는 것(S3, 루트)을 대신 보이는 리전이다."""
     *older, r = sorted(reports, key=lambda x: (J.when(x.at), x.id or 1 << 60))
+    notes = [f"S3 버킷과 루트 계정은 모든 리전에 함께 쓰여, 더 늦게 모은 {wide} 자료에서 보입니다"] if wide else []
     before = next((x for x in reversed(older) if (x.provider, x.data["account"], x.data["region"]) == (r.provider, r.data["account"], r.data["region"])), None)
-    now, was = evaluate(r), evaluate(before) if before else {}
+    if before and r.data["account"] in ("-", "unknown") and _ids(before) and not _ids(before) & _ids(r):  # 계정을 구별할 값이 없다
+        before = None
+        notes.append("앞 자료와 같은 자원이 하나도 없어 비교하지 않았습니다. 다른 계정이나 클러스터의 자료가 아닌지 확인하세요")
+    now, was = ({k: x for k, x in evaluate(y).items() if not wide or RULES[k[0]][1] not in GLOBAL} if y else {} for y in (r, before))
 
     def row(x, **more):
         _, _, title, why, fix = RULES[x["rule"]]
-        return {**{k: x[k] for k in ("rule", "resource", "detail", "severity")}, "title": title, "why": why, "fix": fix, "recheck": AGAIN, **more}
+        return {**{k: x[k] for k in ("rule", "resource", "detail", "severity")}, "title": title, "why": why, "fix": FIX.get((r.provider, x["rule"]), fix), "recheck": AGAIN, **more}
 
-    bad = [row(x, state=None if not before else "remains" if (was.get(k) or {}).get("bad") else "new") for k, x in now.items() if x["bad"]]
+    def seen(k):
+        """앞 자료에서는 어땠나. 그때 읽지 못한 것을 '처음 나옴'이라고 하지 않는다."""
+        if not before:
+            return None
+        section, old = RULES[k[0]][1], was.get(k)
+        return "remains" if old and old["bad"] else "unseen" if old and old["bad"] is None or not old and (before.data["found"][section] is None or section in before.data["cut"]) else "new"
+
+    bad = [row(x, state=seen(k)) for k, x in now.items() if x["bad"]]
     fixed, unknown = [], [row(x) for x in now.values() if x["bad"] is None]
     for k, x in was.items():
         if not x["bad"] or (k in now and now[k]["bad"] is not False):
             continue
         section = RULES[x["rule"]][1]
-        if k in now:
-            fixed.append(row(x, how="고쳐진 것을 새 자료로 확인함"))
+        if k in now and k[0] == "aws-s3-public" and now["aws-s3-no-guard", k[1]]["bad"] is not False:
+            unknown.append(row(x, detail="버킷은 비공개로 바뀜. 퍼블릭 액세스 차단이 꺼져 있어, 파일마다 준 공개 설정이 남아 있는지는 알 수 없음"))
+        elif k in now:
+            fixed.append(row(x, gone=False, how="고쳐진 것을 새 자료로 확인함"))
         elif r.data["found"][section] is None or section in r.data["cut"]:  # 앞 자료의 문제를 이번에는 보지 못했다
             unknown.append(row(x, detail="앞 자료에서는 문제였지만 이번에는 읽지 못함"))
         else:
-            fixed.append(row(x, how="자원이 이번 자료에 없음(지웠거나 이름이 바뀜)"))
+            fixed.append(row(x, gone=True, how="자원이 이번 자료에 없음(지웠거나 이름이 바뀜)"))
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
     return {"id": r.id, "provider": r.provider, "provider_label": PROVIDERS[r.provider], "name": r.name, "account": r.data["account"], "region": r.data["region"], "at": r.at, "by": r.by,
             "provider": r.provider, "place": PLACE[r.provider].format(**r.data),
             "before": before and before.at, "problems": sorted(bad, key=lambda x: (order[x["severity"]], x["rule"], x["resource"])), "fixed": fixed, "unknown": unknown,
             "ok": sum(x["bad"] is False for x in now.values()), "counts": {k: len(v) if isinstance(v, list) else None for k, v in r.data["found"].items() if k != "account"},
-            "not_collected": r.data["not_collected"], "cut": r.data["cut"], "unseen": UNSEEN[r.provider], "drift": _drift(inventory, r) if inventory else None}
+            "not_collected": r.data["not_collected"], "cut": r.data["cut"], "unread": [k for k, v in r.data["found"].items() if v is None], "notes": notes, "unseen": UNSEEN[r.provider], "drift": _drift(inventory, r) if inventory else None}
 
 
 def accounts(s, project, full=False):
@@ -342,7 +365,11 @@ def accounts(s, project, full=False):
     for r in s.scalars(select(db.CloudReport).where(db.CloudReport.project_id == project.id, db.CloudReport.environment == env, db.CloudReport.withdrawn_at.is_(None)).order_by(db.CloudReport.id)):
         groups.setdefault((r.provider, r.name, r.data["account"], r.data["region"]), []).append(r)
     inv = deploy.inventory(s, project)[1] if full and groups else None
-    return [_account(rs, inv) for _, rs in sorted(groups.items())]
+    newest = {}  # 같은 계정의 여러 리전 가운데 가장 늦은 자료
+    for (kind, name, account, region), rs in groups.items():
+        if kind == "aws":
+            newest[name, account] = max(newest.get((name, account), ("", "")), (max(J.when(r.at) for r in rs).isoformat(), region))
+    return [_account(rs, inv, w if k[0] == "aws" and (w := newest[k[1], k[2]][1]) != k[3] else None) for k, rs in sorted(groups.items())]
 
 
 def page(s, project):
@@ -429,7 +456,7 @@ def trust(s, project):
     xs = accounts(s, project)
     if not xs:
         return None
-    bad, vague = sum(len(a["problems"]) for a in xs), sum(len(a["unknown"]) + len(a["not_collected"]) + len(a["cut"]) for a in xs)
+    bad, vague = sum(len(a["problems"]) for a in xs), sum(len(a["unknown"]) + max(len(a["not_collected"]), len(a["unread"])) + len(a["cut"]) for a in xs)
     who = ", ".join(sorted({a["provider_label"] for a in xs}))
     if bad:
         return {"state": "action", "note": f"실제 {who}에서 본 문제 {bad}건" + (f", 확인 못 한 것 {vague}건" if vague else "")}

@@ -1,6 +1,7 @@
 """AI 의견과 MCP 서버(A21, A11): 기한이 지난 토큰, 다른 프로젝트, 자료 속 지시문, 판정 변경 시도를 모두 거부하고 기록한다. AI는 부르지 않는다."""
 import json
 import re
+import time
 from datetime import timedelta
 
 import pytest
@@ -127,6 +128,21 @@ def test_a21_token_ends(web, P, monkeypatch):
     Agent(e["token"]).rpc("tools/list", 401)
     seen = {x["id"]: x for x in web("GET", f"{P}/ai")["links"]}
     assert all(seen[x["id"]]["closed"] and seen[x["id"]]["refused"] for x in (a, b, c, d, e))
+
+
+def test_old_token_stays_dead_when_the_owner_comes_back(web, P):
+    web("POST", f"{P}/members", json={"username": "second", "role": "owner"})
+    a, other = Agent(connect(web, P)["token"]), Web("second")
+    for role in ("viewer", "owner"):
+        other("POST", f"{P}/members", json={"username": "owner", "role": role})
+    a.rpc("tools/list", want=401)
+
+
+def test_long_refused_call_does_not_hold_the_server(web, P):
+    """AI가 보낸 인자도 가리고 기록한다. 그 글이 길고 이상해도 서버가 멈추지 않는다."""
+    a, t = Agent(connect(web, P)["token"]), time.process_time()
+    a.rpc("tools/call", name="nope", arguments={"x": "eyJ" * 20_000})
+    assert time.process_time() - t < 5
 
 
 def test_a21_other_project_and_state_changes_are_refused_and_logged(web, P, monkeypatch):

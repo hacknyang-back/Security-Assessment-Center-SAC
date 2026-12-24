@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import StatementError
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -281,6 +281,8 @@ def add_member(pid: str, body: NewMember, s=Db, user=User):
     if body.role != "owner" and not others:
         raise HTTPException(400, "소유자가 한 명도 남지 않습니다. 다른 사람을 먼저 소유자로 정하세요")
     s.merge(db.Member(project_id=p.id, user_id=u.id, role=body.role))
+    if body.role != "owner":  # 다시 소유자가 되어도 예전 토큰이 살아나지 않는다
+        s.execute(update(db.AiLink).where(db.AiLink.project_id == p.id, db.AiLink.user_id == u.id, db.AiLink.revoked_at.is_(None)).values(revoked_at=svc.now()))
     svc.audit(s, p, user, "member.set", name=u.username, role=body.role)
     s.commit()
     return {"ok": True}

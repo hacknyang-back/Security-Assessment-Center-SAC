@@ -121,6 +121,8 @@ def upgrade() -> None:
     op.create_table('ext_sightings',
     sa.Column('finding_id', sa.Integer(), nullable=False),
     sa.Column('run_id', sa.Integer(), nullable=False),
+    sa.Column('data', sa.JSON(), nullable=False),
+    sa.Column('was', sa.JSON(), nullable=True),
     sa.ForeignKeyConstraint(['finding_id'], ['ext_findings.id'], ondelete='CASCADE'),
     sa.ForeignKeyConstraint(['run_id'], ['ext_runs.id'], ondelete='CASCADE'),
     sa.PrimaryKeyConstraint('finding_id', 'run_id')

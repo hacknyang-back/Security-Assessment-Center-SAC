@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { api, ask, forget, setCsrf, type Me, type Project, type System } from './api'
@@ -85,6 +85,13 @@ function Login({ onIn }: { onIn: (me: Me) => void }) {
   )
 }
 
+/** 자료 하나가 이상해서 한 화면을 그리지 못해도 메뉴와 다른 화면은 남긴다. */
+class Safe extends Component<{ children: ReactNode }, { bad?: boolean }> {
+  state = { bad: false }
+  static getDerivedStateFromError = () => ({ bad: true })
+  render() { return this.state.bad ? <Fail>이 화면을 그리지 못했습니다. 자료에 예상하지 못한 값이 있습니다. 다른 화면은 계속 쓸 수 있습니다.</Fail> : this.props.children }
+}
+
 function App({ me, onOut }: { me: Me; onOut: () => void }) {
   const [route, setRoute] = useState(readRoute)
   const [projects, setProjects] = useState<Project[]>()
@@ -129,7 +136,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
   return (
     <>
       <div ref={mount} />
-      {createPortal(sys && projects ? <AppCtx value={ctx}><Suspense fallback={<Wait />}><Page key={`${route.view}:${project?.id}`} /></Suspense></AppCtx> : <Wait error={error} />, main)}
+      {createPortal(sys && projects ? <AppCtx value={ctx}><Safe key={`${route.view}:${project?.id}`}><Suspense fallback={<Wait />}><Page /></Suspense></Safe></AppCtx> : <Wait error={error} />, main)}
     </>
   )
 }

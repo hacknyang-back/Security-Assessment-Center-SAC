@@ -54,11 +54,11 @@ function Canvas({ g, spots, pick, far, height, onPick, onMove }: CanvasProps) {
     return [...all.entries()]
   }, [g])
   const near = useMemo(() => { // 고른 대상과 이어진 것만 진하게
-    if (!pick || !pos.has(pick)) return null
+    if (!pick || !g.nodes.some(n => n.id === pick)) return null
     const step = (from: Set<string>) => new Set(lines.flatMap(([, e]) => (from.has(e.source) || from.has(e.target) ? [e.source, e.target] : [])).concat([...from]))
     const one = step(new Set([pick]))
     return far ? step(one) : one
-  }, [pick, far, lines, pos])
+  }, [pick, far, lines, g]) // 자리(pos)에 매이면 끌어 옮길 때마다 화면이 다시 맞춰진다
   const move = (v: { x: number; y: number; k: number }) => { view.current = v; stage.current!.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})` }
   const zoom = (by: number, at?: [number, number]) => {
     const { x, y, k } = view.current, [cx, cy] = at ?? [box.current!.clientWidth / 2, box.current!.clientHeight / 2], n = Math.max(0.08, Math.min(2, k * by))
@@ -167,11 +167,12 @@ export default function GraphPage() {
       {!g ? <Wait error={error} /> : !g.nodes.length ? <Empty>{g.judgment.message} <a href={to('scope')}>범위 정하기</a></Empty> : (
         <div className={`graph ${pick ? 'open' : ''}`}>
           <Panel title={view === 'graph' ? '그래프' : '연결 표'} flush meta={g.grouped ? `${g.grouped}개는 묶어서 보입니다` : `대상 ${g.nodes.length}개, 연결 ${g.edges.length}개`}>
+            {view === 'graph' ? <Canvas g={g} spots={spots} pick={pick} far={far === '2'} onPick={setPick} onMove={(id, to) => setMoves(m => ({ g, at: { ...(m.g === g ? m.at : {}), [id]: to } }))} height={Math.min(640, 70 + ROW * (1 + Math.min(ROWS, Math.max(...ORDER.map(s => g.nodes.filter(n => n.stage === s).length)))))} />
+              : <div key="table" className="hn-table-wrap tall"><table className="hn-table stack"><thead><tr><th>에서</th><th>관계</th><th>으로</th><th>확인</th></tr></thead><tbody>{g.table.map((r, i) => <tr key={i}><td data-label="에서">{r.from}</td><td data-label="관계">{r.relation}</td><td data-label="으로">{r.to}</td><td data-label="확인">{r.confirmed ? '확인함' : '확인 안 함(점선)'}</td></tr>)}</tbody></table></div>}
+            {/* 그래프 위에 두면 끌기 시작할 때 나타나면서 그래프를 밀어낸다 */}
             {view === 'graph' && (moved || saved) && <div className="acts pad"><span>{moved ? '대상을 옮겼습니다.' : '저장한 배치로 보고 있습니다.'}</span>
               {moved && canWrite && <Btn className="sm" busy={act.busy} onClick={() => keep(spots)}>이 배치 저장</Btn>}
               {moved ? <Btn className="sm" onClick={() => setMoves({ at: {} })}>옮기기 전으로</Btn> : canWrite && <Btn className="sm" busy={act.busy} onClick={() => keep({})}>처음 배치로</Btn>}<Fail>{act.error}</Fail></div>}
-            {view === 'graph' ? <Canvas g={g} spots={spots} pick={pick} far={far === '2'} onPick={setPick} onMove={(id, to) => setMoves(m => ({ g, at: { ...(m.g === g ? m.at : {}), [id]: to } }))} height={Math.min(640, 70 + ROW * (1 + Math.min(ROWS, Math.max(...ORDER.map(s => g.nodes.filter(n => n.stage === s).length)))))} />
-              : <div key="table" className="hn-table-wrap tall"><table className="hn-table stack"><thead><tr><th>에서</th><th>관계</th><th>으로</th><th>확인</th></tr></thead><tbody>{g.table.map((r, i) => <tr key={i}><td data-label="에서">{r.from}</td><td data-label="관계">{r.relation}</td><td data-label="으로">{r.to}</td><td data-label="확인">{r.confirmed ? '확인함' : '확인 안 함(점선)'}</td></tr>)}</tbody></table></div>}
           </Panel>
           {pick && <Panel title={chosen?.label ?? '이 시점에는 없는 대상'} meta={<Btn className="sm" onClick={() => setPick('')}>닫기</Btn>}>{chosen && <Side node={pick} asOf={asOf} />}</Panel>}
         </div>)}

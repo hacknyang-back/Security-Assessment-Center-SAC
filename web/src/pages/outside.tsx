@@ -40,7 +40,7 @@ function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
   const { data, error, reload } = useData<{ total: number; page: number; rows: Row[] }>(`${base}/outside/findings?${new URLSearchParams({ ...f, page: `${f.page}` })}`, true)
   const [last, setLast] = useState(data)
   if (data && data !== last) setLast(data)
-  const shown = data ?? last, pages = Math.max(1, Math.ceil((shown?.total ?? 0) / 50))
+  const shown = data ?? last, pages = Math.max(1, Math.ceil((shown?.total ?? 0) / 50)), at = shown?.page ?? f.page
   const pick = (k: 'tool' | 'state' | 'review') => (e: { target: { value: string } }) => set({ ...f, [k]: e.target.value, page: 1 })
   return (
     <Panel title="가져온 결과" flush meta={shown && `${shown.total}건`}>
@@ -71,7 +71,7 @@ function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
                 {canWrite && <Check key={`${x.review}${x.review_at}`} x={x} onChange={() => { void reload(); onChange() }} />}
               </td></tr>}
             </Fragment>))}</tbody></table></div>)}
-      {pages > 1 && <p className="pad pager"><Btn className="sm" disabled={f.page <= 1} onClick={() => set({ ...f, page: f.page - 1 })}>이전</Btn> {f.page} / {pages} <Btn className="sm" disabled={f.page >= pages} onClick={() => set({ ...f, page: f.page + 1 })}>다음</Btn></p>}
+      {pages > 1 && <p className="pad pager"><Btn className="sm" disabled={at <= 1} onClick={() => set({ ...f, page: at - 1 })}>이전</Btn> {at} / {pages} <Btn className="sm" disabled={at >= pages} onClick={() => set({ ...f, page: at + 1 })}>다음</Btn></p>}
     </Panel>
   )
 }

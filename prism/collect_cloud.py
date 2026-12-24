@@ -37,6 +37,7 @@ COMMANDS = {
     "k8s": {
         "namespaces": "get namespaces -o json",
         "pods": "get pods --all-namespaces -o json",
+        "templates": "get deployments.apps,statefulsets.apps,daemonsets.apps,cronjobs.batch --all-namespaces -o json",
         "services": "get services --all-namespaces -o json",
         "ingresses": "get ingresses.networking.k8s.io --all-namespaces -o json",
         "policies": "get networkpolicies.networking.k8s.io --all-namespaces -o json",
@@ -56,8 +57,10 @@ COMMANDS = {
 TOOL = {"aws": "aws", "k8s": "kubectl", "ncp": "ncloud"}
 SYSTEM = ("kube-system", "kube-public", "kube-node-lease")  # 클러스터가 스스로 쓰는 네임스페이스. 높은 권한이 정상이라 적지 않는다
 KUBE = r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?"
-RISKY = ("SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE")
-SECRETISH = r".*(PASSWORD|PASSWD)|(.*_)?(SECRET|TOKEN|SECRET_?KEY|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)|.*_PWD"
+HEAVY = ("ALL", "SYS_ADMIN", "SYS_MODULE", "SYS_RAWIO", "SYS_PTRACE", "DAC_READ_SEARCH", "BPF")  # 노드를 빼앗는 데 바로 쓰이는 리눅스 권한
+RISKY = HEAVY + ("NET_ADMIN", "NET_RAW", "SYS_BOOT", "SYS_TIME")
+DOORS = (3306, 5432, 1433, 1521, 27017, 6379, 9200, 5984, 11211, 22, 3389, 2375, 2376, 5900, 6443, 10250)  # DB와 관리 포트. rules.py의 목록과 같다(시험이 확인한다)
+SECRETISH = r".*(PASSWORD|PASSWD|_PASS|_PWD)|(.*_)?(SECRET|TOKEN|SECRET_?KEY|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)"
 MAX = 500  # 종류마다 적는 개수. 넘으면 cut에 적는다
 NAME = r"[\w .:/()#,@\[\]+=&;{}!$*-]{1,255}"
 DENIED = ("AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "Forbidden", "AuthorizationError")
@@ -105,12 +108,31 @@ def keep(value, pattern=NAME):
     return value if isinstance(value, str) and re.match("(?:%s)\\Z" % pattern, value) else None
 
 
+def tidy(value):
+    """사람이 지은 이름에 적힌 IP, 계정 번호, 토큰을 가린다. 두 번 지나도 결과가 같다."""
+    value = re.sub(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d)|(?<=ip-)\d{1,3}(?:-\d{1,3}){3}(?!\d)", "x.x.x.x", value)
+    value = re.sub(r"(?<!\d)\d{8}(?=\d{4}(?!\d))", "x" * 8, value)
+    return re.sub(r"(?i)gh[pousr]_\w{16,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]{8,}\.[\w.-]+|(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[=:]\s*[^\s\[]\S*|[A-Za-z0-9+/=]{32,}", "[가림]", value)[:255]
+
+
+def named(value):
+    return tidy(value) if keep(value) else None
+
+
 def flag(value):
     return value if isinstance(value, bool) else None
 
 
 def number(value, most=65535):
     return value if type(value) is int and 0 <= value <= most else None
+
+
+def entries(what, out, key, kind="aws"):
+    """응답 안의 목록. 명령은 성공했는데 목록이 없으면 빈 것이 아니라 읽지 못한 것이다."""
+    if out is None or isinstance(out.get(key), list):
+        return out and out[key]
+    missing[TOOL[kind] + " " + COMMANDS[kind][what]] = "결과를 읽지 못함"
+    return None
 
 
 def rows(section, out, items, make):
@@ -128,6 +150,8 @@ def world(cidr):
     try:
         net = ipaddress.ip_network(cidr, strict=False)
     except ValueError:
+        return False
+    if net.version == 6 and any(net.subnet_of(ipaddress.ip_network(x)) for x in ("fc00::/7", "fe80::/10")):  # 사설망과 링크 로컬
         return False
     return net.prefixlen < (8 if net.version == 4 else 16)
 
@@ -154,7 +178,7 @@ def aws_group(g):
         if r.get("PrefixListIds"):  # 목록의 내용은 읽지 않는다. 모든 주소가 들어 있을 수도 있다
             listed.append(ports)
         others += sum(not world(c) for c in cidrs) + len(r.get("UserIdGroupPairs") or [])
-    return {"id": keep(g.get("GroupId"), r"sg-[0-9a-f]{8,20}"), "name": keep(g.get("GroupName")), "open": opened[:200], "listed": listed[:200], "others": min(others, 10000)}
+    return {"id": keep(g.get("GroupId"), r"sg-[0-9a-f]{8,20}"), "name": named(g.get("GroupName")), "open": opened[:200], "listed": listed[:200], "others": min(others, 10000)}
 
 
 def aws_server(i):
@@ -162,14 +186,14 @@ def aws_server(i):
     meta = i.get("MetadataOptions") or {}
     names = [t.get("Value") for t in i.get("Tags") or [] if t.get("Key") == "Name"]
     groups = [g.get("GroupId") for x in [i] + nets for g in x.get("SecurityGroups") or x.get("Groups") or []]
-    return {"id": keep(i.get("InstanceId"), r"i-[0-9a-f]{8,20}"), "name": keep(names[0]) if names else None, "running": (i.get("State") or {}).get("Name") == "running",
+    return {"id": keep(i.get("InstanceId"), r"i-[0-9a-f]{8,20}"), "name": named(names[0]) if names else None, "running": (i.get("State") or {}).get("Name") == "running",
             "public": bool(i.get("PublicIpAddress") or any(x.get("Ipv6Addresses") or (y.get("Association") or {}).get("PublicIp") for x in nets for y in [x] + (x.get("PrivateIpAddresses") or []))), "groups": sorted({g for g in groups if keep(g, r"sg-[0-9a-f]{8,20}")}),
             "imds": "off" if meta.get("HttpEndpoint") == "disabled" else {"required": "v2", "optional": "v1"}.get(meta.get("HttpTokens"))}
 
 
 def aws_database(d):
     return {"id": keep(d.get("DBInstanceIdentifier"), r"[A-Za-z][\w-]{0,62}"), "engine": keep(d.get("Engine"), r"[\w-]{1,40}"), "port": number((d.get("Endpoint") or {}).get("Port")),
-            "public": flag(d.get("PubliclyAccessible")), "encrypted": flag(d.get("StorageEncrypted")), "backup_days": number(d.get("BackupRetentionPeriod"), 100),
+            "public": flag(d.get("PubliclyAccessible")), "encrypted": flag(d.get("StorageEncrypted")), "backup_days": number(d.get("BackupRetentionPeriod"), 100), "replica": bool(d.get("ReadReplicaSourceDBInstanceIdentifier") or d.get("ReadReplicaSourceDBClusterIdentifier")),
             "groups": sorted({g.get("VpcSecurityGroupId") for g in d.get("VpcSecurityGroups") or [] if keep(g.get("VpcSecurityGroupId"), r"sg-[0-9a-f]{8,20}")})}
 
 
@@ -204,19 +228,20 @@ def aws(args):
     summary = ((call("aws", "account")[0] or {}).get("SummaryMap")) or {}
     root = {k: number(summary.get(n), 1000) for k, n in (("mfa", "AccountMFAEnabled"), ("root_keys", "AccountAccessKeysPresent"), ("root_password", "AccountPasswordPresent"))}
     found = {
-        "groups": rows("groups", groups, lambda o: o.get("SecurityGroups") or [], aws_group),
-        "servers": rows("servers", servers, lambda o: [i for r in o.get("Reservations") or [] for i in r.get("Instances") or [] if (i.get("State") or {}).get("Name") != "terminated"], aws_server),
-        "databases": rows("databases", databases, lambda o: o.get("DBInstances") or [], aws_database),
-        "buckets": rows("buckets", buckets, lambda o: [b["Name"] for b in o.get("Buckets") or [] if keep(b.get("Name"), r"[a-zA-Z0-9][\w.-]{1,254}")], aws_bucket),
+        "groups": rows("groups", entries("groups", groups, "SecurityGroups"), lambda o: o, aws_group),
+        "servers": rows("servers", entries("servers", servers, "Reservations"), lambda o: [i for r in o for i in r.get("Instances") or [] if (i.get("State") or {}).get("Name") != "terminated"], aws_server),
+        "databases": rows("databases", entries("databases", databases, "DBInstances"), lambda o: o, aws_database),
+        "buckets": rows("buckets", entries("buckets", buckets, "Buckets"), lambda o: [b["Name"] for b in o if keep(b.get("Name"), r"[a-zA-Z0-9][\w.-]{1,254}")], aws_bucket),
         "account": dict({k: None if v is None else v > 0 for k, v in root.items()}, block=aws_block(*call("aws", "account_block", ("--account-id", number_), ("NoSuchPublicAccessBlockConfiguration",)))),
-        "trails": rows("trails", trails, lambda o: [t for t in o.get("trailList") or [] if keep(t.get("TrailARN"), r"arn:[\w:./-]{10,300}")], aws_trail),
+        "trails": rows("trails", entries("trails", trails, "trailList"), lambda o: [t for t in o if keep(t.get("TrailARN"), r"arn:[\w:./-]{10,300}")], aws_trail),
     }
     return number_, args.region, found
 
 
 # ---------------- Kubernetes
-def items(out):
-    return None if out is None else [x for x in out.get("items") or [] if isinstance(x, dict)]
+def items(what):
+    found = entries(what, call("k8s", what)[0], "items", "k8s")
+    return None if found is None else [x for x in found if isinstance(x, dict)]
 
 
 def meta(x):
@@ -234,6 +259,18 @@ def picks(selector, labels):
     return True
 
 
+def anyone(rule, names):
+    """네트워크 정책의 들어오는 규칙이 모두에게 모든 포트나 DB·관리 포트를 여는가. 웹 포트만 모두에게 여는 것은 정상이다. names는 파드가 이름을 붙인 포트의 번호."""
+    peers = rule.get("from") or []
+    if peers and not any(world((x.get("ipBlock") or {}).get("cidr") or "") and not x["ipBlock"].get("except") or x.get("namespaceSelector") == {} and not x.get("podSelector") for x in peers):
+        return False
+    for x in rule.get("ports") or [{}]:
+        lo = names.get(x.get("port"), 0) if isinstance(x.get("port"), str) else x.get("port")
+        if x.get("protocol", "TCP") == "TCP" and (lo is None or (x.get("endPort") or lo) - lo >= 1000 or any(lo <= d <= (x.get("endPort") or lo) for d in DOORS)):
+            return True
+    return False
+
+
 def owner(p):
     """파드를 만든 것의 종류와 이름. 다시 만들 때마다 바뀌는 꼬리를 떼어 다음 자료와 견줄 수 있게 한다."""
     m = meta(p)
@@ -241,7 +278,26 @@ def owner(p):
     kind, name, tail = o.get("kind") or "Pod", str(o.get("name") or m.get("name")), (m.get("labels") or {}).get("pod-template-hash")
     if kind == "ReplicaSet" and tail and name.endswith("-" + tail):
         return "Deployment", name[:-len(tail) - 1]
-    return kind, re.sub(r"-\d{6,}$", "", name) if kind == "Job" else name
+    cron = re.sub(r"-\d{6,}$", "", name)
+    return ("CronJob", cron) if kind == "Job" and cron != name else (kind, name)
+
+
+def template(x):
+    """Deployment 같은 것에 적힌 파드의 모양. 지금 도는 파드가 없어도(0개로 줄였거나 가끔 도는 CronJob) 설정은 남아 있다."""
+    spec = x.get("spec") or {}
+    if x.get("kind") == "CronJob":
+        spec = (spec.get("jobTemplate") or {}).get("spec") or {}
+    t = spec.get("template") or {}
+    return {"metadata": {"namespace": meta(x).get("namespace"), "name": meta(x).get("name"), "labels": meta(t).get("labels") or {}, "ownerReferences": [{"kind": x.get("kind"), "name": meta(x).get("name")}]},
+            "spec": t.get("spec") or {}, "status": {"phase": "Template"}}
+
+
+def secretish(name, value):
+    """이름이나 모양이 비밀값인 환경 변수인가. 값은 여기서만 보고 버린다."""
+    path = re.match(r"(/[\w.-]{1,40}){1,12}/?\Z", value) and not (len(value) > 19 and re.search(r"[A-Z]", value) and re.search(r"\d", value))  # base64도 /로 시작할 수 있다
+    if not value or path or value.startswith("$(") or value.lower() in ("yes", "no", "true", "false", "0", "1"):  # 파일 위치, 다른 변수, 켜고 끄는 값
+        return False
+    return bool(re.match(r"(?:%s)(?:_?\d+)?\Z" % SECRETISH, name) or re.search(r"://[^/@\s:]*:[^/@\s$]+@", value))
 
 
 def pod(p, policies):
@@ -252,18 +308,19 @@ def pod(p, policies):
     pick = lambda c, k: c[k] if c.get(k) is not None else shared.get(k)  # noqa: E731
     users = ["root" if pick(c, "runAsUser") == 0 else "no" if pick(c, "runAsNonRoot") is True or (pick(c, "runAsUser") or 0) > 0 else "maybe" for c in own]
     mine = None if policies is None else [x.get("spec") or {} for x in policies if meta(x).get("namespace") == ns]
+    names = {z.get("name"): z.get("containerPort") for c in boxes for z in c.get("ports") or [] if z.get("name")}
     mine = mine and [x for x in mine if "Ingress" in (x.get("policyTypes") or ["Ingress"]) and picks(x.get("podSelector") or {}, meta(p).get("labels") or {})]
     kind, name = owner(p)
-    return {"ns": ns, "kind": keep(kind, r"[A-Za-z]{1,60}") or "Pod", "name": keep(name, KUBE), "pods": 1,
-            "images": {c.get("image") for c in boxes if keep(c.get("image"), r"[\w./:@-]{1,300}")},
+    return {"ns": ns, "kind": keep(kind, r"[A-Za-z]{1,60}") or "Pod", "name": keep(name, KUBE), "pods": int((p.get("status") or {}).get("phase") != "Template"),
             "root": "root" if "root" in users else "maybe" if "maybe" in users else "no",
             "escalate": any(c.get("allowPrivilegeEscalation") is not False for c in own),
             "privileged": any(c.get("privileged") is True for c in own),
             "caps": {str(x).upper().replace("CAP_", "", 1) for c in own for x in (c.get("capabilities") or {}).get("add") or []} & set(RISKY),
             "host": {k for k, f in (("network", "hostNetwork"), ("pid", "hostPID"), ("ipc", "hostIPC")) if spec.get(f) is True},
-            "host_paths": {v["hostPath"].get("path") for v in spec.get("volumes") or [] if v.get("hostPath") and keep(v["hostPath"].get("path"), r"/[\w./-]{0,200}")},
-            "plain_secrets": {e["name"] for c in boxes for e in c.get("env") or [] if e.get("value") and not str(e["value"]).startswith(("/", "$(")) and keep(e.get("name"), r"[A-Za-z_][\w.-]{0,127}") and re.match("(?:%s)\\Z" % SECRETISH, e["name"].upper())},
-            "isolated": None if mine is None else bool(mine) and not any(not r.get("from") and not r.get("ports") for x in mine for r in x.get("ingress") or [])}  # 빈 규칙은 모두 허용한다는 뜻이다
+            "host_paths": {re.sub(r"[^\w./-]", "_", str(v["hostPath"].get("path")))[:200] for v in spec.get("volumes") or [] if v.get("hostPath")},
+            "host_ports": {z["hostPort"] for c in boxes for z in c.get("ports") or [] if z.get("hostPort") in DOORS and z.get("protocol", "TCP") == "TCP"},
+            "plain_secrets": {e["name"] for c in boxes for e in c.get("env") or [] if keep(e.get("name"), r"[A-Za-z_][\w.-]{0,127}") and secretish(e["name"].upper(), str(e.get("value") or ""))},
+            "isolated": None if mine is None else bool(mine) and spec.get("hostNetwork") is not True and not any(anyone(r, names) for x in mine for r in x.get("ingress") or [])}  # 노드의 네트워크를 쓰는 파드는 정책이 막지 못한다
 
 
 def workloads(pods, policies):
@@ -278,13 +335,23 @@ def workloads(pods, policies):
         old = out.setdefault((x["ns"], x["kind"], x["name"]), x)
         if old is not x:
             order = ("no", "maybe", "root")
-            old.update({k: old[k] | x[k] for k in ("images", "caps", "host", "host_paths", "plain_secrets")}, pods=min(old["pods"] + 1, 100000), root=max(old["root"], x["root"], key=order.index),
+            old.update({k: old[k] | x[k] for k in ("caps", "host", "host_paths", "host_ports", "plain_secrets")}, pods=min(old["pods"] + x["pods"], 100000), root=max(old["root"], x["root"], key=order.index),
                        escalate=old["escalate"] or x["escalate"], privileged=old["privileged"] or x["privileged"], isolated=old["isolated"] and x["isolated"])
     return [{k: sorted(v)[:100] if isinstance(v, set) else v for k, v in x.items()} for _, x in sorted(out.items())]
 
 
-def service(x):
+def service(x, pods):
     spec, m = x.get("spec") or {}, meta(x)
+    ports, unsure = set(), False
+    for y in spec.get("ports") or []:
+        if y.get("protocol", "TCP") != "TCP":
+            continue
+        ports |= {y.get("port"), y.get("targetPort")}
+        if isinstance(y.get("targetPort"), str):  # 이름으로 적은 포트는 이 Service가 고르는 파드에서 번호를 찾는다
+            mine = [p for p in pods or [] if spec.get("selector") and meta(p).get("namespace") == m.get("namespace") and picks({"matchLabels": spec["selector"]}, meta(p).get("labels") or {})]
+            real = {z.get("containerPort") for p in mine for k in ("containers", "initContainers") for c in (p.get("spec") or {}).get(k) or [] for z in c.get("ports") or [] if z.get("name") == y["targetPort"]}
+            ports |= real
+            unsure = unsure or not real
     kind = "ExternalIP" if spec.get("externalIPs") and spec.get("type") not in ("LoadBalancer", "NodePort") else spec.get("type") or "ClusterIP"
     seen = set()
     for i in ((x.get("status") or {}).get("loadBalancer") or {}).get("ingress") or []:
@@ -293,8 +360,9 @@ def service(x):
         except (KeyError, ValueError):
             seen.add("private" if str(i.get("hostname")).startswith("internal-") else "unknown")
     ranges = spec.get("loadBalancerSourceRanges") or []
+    nodes = any(y.get("nodePort") for y in spec.get("ports") or [] if y.get("protocol", "TCP") == "TCP")  # 로드밸런서를 제한해도 노드의 포트는 따로 열려 있다
     return {"ns": keep(m.get("namespace"), KUBE), "name": keep(m.get("name"), KUBE), "type": keep(kind, r"[A-Za-z]{1,40}"),
-            "ports": sorted({p for y in spec.get("ports") or [] if y.get("protocol", "TCP") == "TCP" for p in (y.get("port"), y.get("targetPort")) if number(p)})[:100],
+            "ports": sorted(p for p in ports if number(p))[:MAX], "unsure": unsure, "node_port": nodes,
             "reach": next((k for k in ("public", "unknown", "private") if k in seen), "unknown"), "limited": kind == "LoadBalancer" and bool(ranges) and not any(world(c) for c in ranges)}
 
 
@@ -302,23 +370,27 @@ def binding(x):
     """역할을 받은 것 가운데 서비스 계정과 모두를 뜻하는 묶음만 적는다. 사람의 이름은 적지 않고 수만 센다."""
     subjects = x.get("subjects") or []
     accounts = {"%s/%s" % (s.get("namespace"), s.get("name")) for s in subjects if s.get("kind") == "ServiceAccount"}
+    accounts |= {"/".join(str(s["name"]).split(":")[2:4]) for s in subjects if s.get("kind") == "User" and re.match(r"system:serviceaccount:[^:]+:[^:]+\Z", str(s.get("name")))}
     wide = {s.get("name") for s in subjects if s.get("kind") in ("Group", "User") and re.match(r"system:(anonymous|unauthenticated|authenticated|serviceaccounts(:[a-z0-9-]{1,63})?)\Z", str(s.get("name")))}
     return {"ns": keep(meta(x).get("namespace"), KUBE), "name": keep(meta(x).get("name"), r"[\w.:-]{1,253}"), "role": keep((x.get("roleRef") or {}).get("name"), r"[\w.:-]{1,253}"),
             "accounts": sorted(a for a in accounts if keep(a, KUBE + "/" + KUBE))[:100], "wide": sorted(wide)[:100], "others": min(len(subjects) - len(accounts) - len(wide), 10000)}
 
 
 def k8s(args):
-    names, pods, policies, services, ingresses, roles, cluster_roles = (items(call("k8s", k)[0]) for k in ("namespaces", "pods", "policies", "services", "ingresses", "roles", "cluster_roles"))
+    names, pods, made, policies, services, ingresses, roles, cluster_roles = map(items, ("namespaces", "pods", "templates", "policies", "services", "ingresses", "roles", "cluster_roles"))
     if names is None and pods is None:
         sys.exit("클러스터에 접속하지 못했습니다(%s). 터미널에서 kubectl get namespaces 가 되는지 먼저 확인하세요." % next(iter(missing.values())))
+    if made is None and pods is not None:  # 돌고 있지 않은 것을 보지 못했다
+        cut.append("workloads")
+    everyone = None if pods is None else [template(x) for x in made or []] + pods
     uid = next((str(meta(n).get("uid"))[:8] for n in names or [] if meta(n).get("name") == "kube-system"), None)  # 다른 클러스터와 섞어 견주지 않으려고 적는다
-    ours = lambda xs: [x for x in xs if keep(meta(x).get("name"), KUBE) and keep(meta(x).get("namespace"), KUBE) and meta(x)["namespace"] not in SYSTEM]  # noqa: E731
+    ours = lambda xs, shape=KUBE: [x for x in xs if keep(meta(x).get("name"), shape) and keep(meta(x).get("namespace"), KUBE) and meta(x)["namespace"] not in SYSTEM]  # noqa: E731
     label = "pod-security.kubernetes.io/enforce"
-    bound = None if roles is None or cluster_roles is None else {"items": [b for b in map(binding, cluster_roles + roles) if b["name"] and b["role"] and (b["accounts"] or b["wide"])]}
+    bound = None if roles is None or cluster_roles is None else {"items": [b for b in map(binding, cluster_roles + ours(roles, r"[\w.:-]{1,253}")) if b["name"] and b["role"] and (b["accounts"] or b["wide"])]}
     same = lambda x: x  # noqa: E731
     return keep(uid, r"[0-9a-f]{8}") or "unknown", "cluster", {
-        "workloads": rows("workloads", pods, lambda o: workloads(o, policies), same),
-        "services": rows("services", services, ours, service),
+        "workloads": rows("workloads", everyone, lambda o: workloads(o, policies), same),
+        "services": rows("services", services, ours, lambda x: service(x, everyone)),
         "ingresses": rows("ingresses", ingresses, ours, lambda x: {"ns": meta(x)["namespace"], "name": meta(x)["name"], "tls": bool((x.get("spec") or {}).get("tls"))}),
         "namespaces": rows("namespaces", names, lambda o: [n for n in o if keep(meta(n).get("name"), KUBE) and meta(n)["name"] not in SYSTEM],
                            lambda n: {"name": meta(n)["name"], "enforce": keep((meta(n).get("labels") or {}).get(label), "privileged|baseline|restricted")}),
@@ -354,14 +426,14 @@ def ncp_group(g):
             opened.append([kind, min(int(ports.group(1)), 65535), min(int(ports.group(2) or ports.group(1)), 65535)])
         else:
             others += 1
-    return {"id": no, "name": keep(g.get("accessControlGroupName")), "open": None if rules is None else opened[:200], "listed": [], "others": min(others, 10000)}
+    return {"id": no, "name": named(g.get("accessControlGroupName")), "open": None if rules is None else opened[:200], "listed": [], "others": min(others, 10000)}
 
 
 def ncp_database(d):
     no = keep(str(d.get("cloudMysqlInstanceNo")), r"\d{1,20}")
     more = ((no and ncp_list("database", "cloudMysqlInstanceList", "--cloudMysqlInstanceNo", no)) or [{}])[0]
     seats = [flag(x.get("isPublicSubnet")) for x in more.get("cloudMysqlServerInstanceList") or []]
-    return {"id": no, "name": keep(d.get("cloudMysqlServiceName")), "port": number(more.get("cloudMysqlPort")), "backup": flag(more.get("isBackup")),
+    return {"id": no, "name": named(d.get("cloudMysqlServiceName")), "port": number(more.get("cloudMysqlPort")), "backup": flag(more.get("isBackup")),
             "public_subnet": True if True in seats else None if None in seats or not seats else False,
             "groups": sorted({str(x) for x in more.get("accessControlGroupNoList") or [] if keep(str(x), r"\d{1,20}")})}
 
@@ -381,7 +453,7 @@ def ncp(args):
     def server(x):
         no = str(x.get("serverInstanceNo"))
         seen = no in public or bool(x.get("publicIp"))
-        return {"id": keep(no, r"\d{1,20}"), "name": keep(x.get("serverName")), "running": (x.get("serverInstanceStatus") or {}).get("code") == "RUN",
+        return {"id": keep(no, r"\d{1,20}"), "name": named(x.get("serverName")), "running": (x.get("serverInstanceStatus") or {}).get("code") == "RUN",
                 "public": True if seen else None if spots is None or "addresses" in cut else False, "groups": sorted(used.get(no, ())) if whole else None}
 
     same = lambda o: [x for x in o if x]  # noqa: E731
@@ -414,7 +486,7 @@ def main():
     account, region, seen = {"aws": aws, "k8s": k8s, "ncp": ncp}[kind](args)
     text = json.dumps({"schema": "prism.cloud/1", "provider": kind, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "account": account, "region": region,
                        "found": seen, "cut": sorted({"group_rules": "groups", "database": "databases"}.get(c, c) for c in set(cut) - {"networks", "addresses"}), "commands": ran, "not_collected": missing}, ensure_ascii=False, indent=1)
-    print(text.replace(account, "x" * (len(account) - 4) + account[-4:]) if kind == "aws" else text)  # 버킷과 추적의 이름에 들어 있는 계정 번호까지 가린다
+    print(re.sub(r"(?<!\d)\d{8}(?=\d{4}(?!\d))", "x" * 8, text) if kind == "aws" else text)  # 버킷과 추적의 이름에 들어 있는 계정 번호까지 가린다. 다른 계정의 것도 가린다
 
 
 if __name__ == "__main__":

@@ -70,7 +70,7 @@ def trust(s, project):
                                 or (f["rule"] or "").startswith("compose-")])
     real = cloud.trust(s, project)
     areas["cloud"] = _area(rep, ["config", "rules"], [f for f in fs if (f["rule"] or "").startswith(("AWS-", "sg-"))],
-                           not real, "실제 클라우드 계정은 확인하지 않음(선언만). 배포된 모습은 3티어 비교에서 봅니다")
+                           not real, "" if real else "실제 클라우드 계정은 확인하지 않음(선언만). 배포된 모습은 3티어 비교에서 봅니다")
     if real:  # 선언과 실제는 다른 사실이다. 더 나쁜 쪽의 상태를 쓰고 둘 다 적는다
         worst = min((areas["cloud"], real), key=lambda a: ("action", "progress", "partial", "unchecked", "ready").index(a["state"]))["state"]
         areas["cloud"] = {"state": "partial" if worst == "unchecked" else worst, "note": f"{real['note']}. 선언(Terraform): {areas['cloud']['note']}"}
@@ -318,10 +318,10 @@ def report_html(s, project):
     if project.kind == "real":
         rows.append(_tier_rows(s, project, e))
     for a in cloud.accounts(s, project, True):
-        cl = "".join(f"<tr><td>{e(x['severity'])}</td><td>{e(x['title'])}</td><td>{e(x['resource'])}</td><td>{e(x['detail'])}</td><td>{e({'new': '처음 나옴', 'remains': '남아 있음'}.get(x['state'], '비교할 앞 자료 없음'))}</td></tr>" for x in a["problems"])
+        cl = "".join(f"<tr><td>{e(x['severity'])}</td><td>{e(x['title'])}</td><td>{e(x['resource'])}</td><td>{e(x['detail'])}</td><td>{e({'new': '처음 나옴', 'remains': '남아 있음', 'unseen': '앞 자료에서 확인 못 함'}.get(x['state'], '비교할 앞 자료 없음'))}</td></tr>" for x in a["problems"])
         dl = "".join(f"<li>{e(d['declared'] or '선언 없음')} / {e(d['real'] or '이름 모름')}: {e(d['text'])}</li>" for d in a["drift"] or [] if d["level"] != "same")
-        lost = [f"{k}: {v}" for k, v in a["not_collected"].items()] + [f"{x['title']} ({x['resource']}): {x['detail'] or '값을 읽지 못함'}" for x in a["unknown"]] + [f"{k}: 개수가 많아 앞의 것만 봄" for k in a["cut"]]
-        rows.append(f"<h2>실제 클라우드: {e(a['provider_label'])} {e(a['name'])}</h2><p>{e(a['place'])} · 소유자가 모은 시각 {e(a['at'])} · 문제 {len(a['problems'])}건, 앞 자료 뒤로 고쳐진 것 {len(a['fixed'])}건</p>"
+        lost = [f"{k}: {v}" for k, v in a["not_collected"].items()] + [f"{x['title']} ({x['resource']}): {x['detail'] or '값을 읽지 못함'}" for x in a["unknown"]] + [f"{k}: 다 보지 못함" for k in a["cut"]] + [f"{k}: 자료에 없음" for k in a["unread"] if not a["not_collected"]]
+        rows.append(f"<h2>실제 클라우드: {e(a['provider_label'])} {e(a['name'])}</h2><p>{e(a['place'])} · 소유자가 모은 시각 {e(a['at'])} · 문제 {len(a['problems'])}건, 앞 자료 뒤로 고쳐진 것을 확인함 {sum(not x['gone'] for x in a['fixed'])}건, 자원이 없어짐 {sum(x['gone'] for x in a['fixed'])}건</p>{''.join(f'<p>{e(n)}</p>' for n in a['notes'])}"
                     f"<table><tr><th>심각도</th><th>문제</th><th>자원</th><th>본 것</th><th>앞 자료와 비교</th></tr>{cl}</table>"
                     + (f"<h3>선언과 다른 곳</h3><ul>{dl}</ul>" if dl else "") + (f"<h3>확인하지 못한 것</h3><ul>{''.join(f'<li>{e(x)}</li>' for x in lost)}</ul>" if lost else "") + f"<p class=muted>{e(a['unseen'])}</p>")
     tools_ = "".join(f"<li>{e(a)}: {e(v.get('tool'))} {e(v.get('version'))}" + (f" · DB {e((v.get('db') or {}).get('updated_at', '')[:10])}" if v.get("db") else "")

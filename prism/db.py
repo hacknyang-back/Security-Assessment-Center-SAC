@@ -344,6 +344,8 @@ class ExtSighting(Base):
     __tablename__ = "ext_sightings"
     finding_id: Mapped[int] = mapped_column(ForeignKey("ext_findings.id", ondelete="CASCADE"), primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("ext_runs.id", ondelete="CASCADE"), primary_key=True, index=True)
+    data: Mapped[dict] = mapped_column(JSON)  # 그 파일이 적은 내용. 잘못 넣은 파일을 제외하면 앞 파일의 내용으로 돌아간다
+    was: Mapped[dict | None] = mapped_column(JSON)  # 이 파일 때문에 Prism이 사람의 확인을 되돌렸다면, 그 앞의 확인
 
 
 class AiLink(Base):

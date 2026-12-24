@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import sqlite3
 import zipfile
 
 import pytest
@@ -156,6 +157,18 @@ BREAK = {
     "배치의 모양": lambda h, d: d["tables"]["graph_layouts"][0].update(positions={"a": [1]}),
     "감사 기록의 모양": lambda h, d: d["tables"]["audit"][0].update(detail="x"),
     "원본 파일의 위치": lambda h, d: d["tables"]["imports"][0].update(raw_path="../outside.txt"),
+    "판정 결과의 모양": lambda h, d: d["tables"]["judgments"][0].update(result={}),
+    "판정 항목의 모양": lambda h, d: d["tables"]["judgments"][0]["result"]["checks"]["C3"].update(evidence="x"),
+    "판정 시각": lambda h, d: d["tables"]["judgments"][0].update(as_of="zz"),
+    "넣은 시각": lambda h, d: d["tables"]["ext_runs"][0].update(imported_at="zz"),
+    "의견의 시각": lambda h, d: d["tables"]["ai_opinions"][0].update(at="2026-12-24"),
+    "발견의 제목": lambda h, d: d["tables"]["findings"][0]["data"].update(title={"a": 1}),
+    "발견의 줄": lambda h, d: d["tables"]["findings"][0]["data"].update(line="12"),
+    "다른 도구 결과의 제목": lambda h, d: d["tables"]["ext_findings"][0]["data"].update(title={"a": 1}),
+    "다른 도구 결과의 빠진 칸": lambda h, d: d["tables"]["ext_sightings"][0]["data"].pop("count"),
+    "다른 도구의 파일에 이음": lambda h, d: d["tables"]["ext_runs"][0].update(tool="other"),
+    "점검 요청의 모양": lambda h, d: d["tables"]["scan_runs"][0].update(request={"name": {"a": 1}}),
+    "자료 안의 아주 긴 글": lambda h, d: d["tables"]["findings"][0]["data"].update(note="a" * 100_001),
     "사이트 확인 값": lambda h, d: d["tables"].update(site_approvals=[{"id": 1, "token": "a" * 32}]),
 }
 
@@ -165,6 +178,42 @@ def test_changed_backup_is_refused_and_leaves_nothing(web, P, why):
     raw, files = web("GET", f"{P}/backup").content, sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()])
     bring(web, edit(raw, BREAK[why]), 400)
     assert len(web("GET", "/api/projects")) == 1 and sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()]) == files
+
+
+def test_preview_tries_everything_and_writes_nothing(web, P):
+    """미리보기에서 된다고 한 백업은 복원된다. 미리보기도 끝까지 복원해 보되 메모리에만 한다."""
+    raw = web("GET", f"{P}/backup").content
+    long = edit(raw, lambda h, d: (d["tables"]["observations"][0].update(author="가" * 90), d["tables"]["findings"][0].update(key="k" * 700)))  # 표에 적은 길이보다 길어도 DB는 막지 않는다
+    seen = bring(web, long, save=False)
+    assert seen["same_judgment"] and "id" not in seen and len(web("GET", "/api/projects")) == 1
+    bring(web, edit(raw, BREAK["판정 결과의 모양"]), 400, save=False)
+    assert bring(web, long)["same_judgment"]
+
+
+def test_huge_and_parallel_restores_are_refused(web, P, monkeypatch):
+    raw = web("GET", f"{P}/backup").content
+    assert "한도" in bring(web, edit(raw, lambda h, d: d.update(pad=[[]] * backup.MAX_NODES)), 400, save=False)["detail"]
+    with backup.ONE:
+        assert "복원하는 중" in bring(web, raw, 400)["detail"]
+    monkeypatch.setattr(backup, "MAX_ROWS", 10)
+    assert "한도" in bring(web, raw, 400)["detail"] and "너무 커서" in web("GET", f"{P}/backup", 400)["detail"]
+
+
+def test_other_people_can_save_while_a_backup_is_checked(web, P, monkeypatch):
+    """검사하는 동안에는 실제 DB의 쓰기 잠금을 잡지 않는다."""
+    raw, real, saved = web("GET", f"{P}/backup").content, backup.views.report_html, []
+
+    def slow(s, p):
+        c = sqlite3.connect(config.path("prism.db"), timeout=0.2)
+        with c:
+            c.execute("UPDATE projects SET name = 'saved meanwhile' WHERE id = 1")
+        c.close()
+        saved.append(1)
+        return real(s, p)
+
+    monkeypatch.setattr(backup.views, "report_html", slow)
+    bring(web, raw)
+    assert saved == [1] and "saved meanwhile" in {p["name"] for p in web("GET", "/api/projects")}
 
 
 def test_export_reads_only_its_own_files(web, P, home):
@@ -192,6 +241,18 @@ def test_compressed_bomb_is_refused(web, P, monkeypatch):
     monkeypatch.setattr(backup, "MAX_TOTAL", 2 << 20)
     assert "한도" in bring(web, edit(raw, files={"imports/1.raw": b"0" * (4 << 20)}), 400)["detail"]
     assert "한도" in bring(web, edit(raw, lambda h, d: d.update(pad="0" * (2 << 20))), 400)["detail"]
+
+
+def test_zip_with_an_endless_list_is_not_opened(tmp_path, monkeypatch):
+    """내용 없이 목록만 긴 zip은 여는 것만으로 메모리를 다 쓴다. 적힌 개수를 속여도 목록의 크기로 막는다."""
+    one = b"PK\x01\x02" + b"\x14\0\x14\0" + b"\0" * 20 + (4).to_bytes(2, "little") + b"\0" * 16
+    body = b"".join(one + b"%04x" % (i & 0xffff) for i in range(200_000))
+    monkeypatch.setattr(zipfile, "ZipFile", lambda *a, **k: pytest.fail("목록을 읽음"))
+    for told in (200_000 & 0xffff, 3):
+        f = tmp_path / "x.zip"
+        f.write_bytes(body + b"PK\x05\x06" + b"\0" * 4 + told.to_bytes(2, "little") * 2 + len(body).to_bytes(4, "little") + b"\0" * 6)
+        with pytest.raises(backup.Problem):
+            backup.read(f)
 
 
 def test_restored_site_approval_is_revoked(web, P):

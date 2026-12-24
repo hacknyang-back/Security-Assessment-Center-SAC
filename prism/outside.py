@@ -5,28 +5,39 @@ import json
 import re
 import subprocess
 import sys
+import threading
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from . import db, findings as F, sarif, scan as S, service as svc
-from .mask import mask, mask_path
+from . import cloud, db, findings as F, sarif, scan as S, service as svc
+from .mask import mask_path
 
 LIMIT, SECONDS = 50 << 20, 60
 REVIEW = {"confirmed": "실제 문제로 확인함", "dismissed": "문제 아님", "resolved": "고쳤다고 적음"}
 STATE = {"new": "처음 나옴", "remains": "남아 있음", "back": "없어졌다가 다시 나옴", "gone": "이번 결과에 없음", "unknown": "이번에 확인 못 함"}
 HIDDEN = re.compile(r"\*{3}|REDACTED|\[가림\]", re.I)
+# 저장하는 내용의 모양. 백업에서 복원할 때 이 모양이 아니면 받지 않는다
+DATA = {"rule": r"(?s).{1,200}", "severity": (None, "CRITICAL|HIGH|MEDIUM|LOW"), "severity_raw": r"(?s).{0,40}", "title": r"(?s).{0,400}", "message": r"(?s).{0,4000}", "file": r"(?s).{0,600}",
+        "confidence": r"(?s).{0,40}", "unsure": bool, "lines": [10 ** 8], "count": sarif.MAX_RESULTS}
+WAS = {"review": "|".join(REVIEW), "review_reason": (None, r"(?s).{0,1000}"), "review_by": (None, r"(?s).{0,64}"), "review_at": (None, r"(?s).{0,40}")}
 NEAR = 3  # 줄 번호가 이만큼 가까우면 '같은 문제일 수 있음'으로 잇는다. 합치지는 않는다
+ONE = threading.Lock()  # 파일 하나가 1GB까지 쓸 수 있어 한 번에 하나만 읽는다
 Problem = svc.Problem
 
 
 def read(raw):
     if len(raw) > LIMIT:
         raise Problem(f"{LIMIT >> 20}MB 이하의 파일만 받습니다")
+    if not ONE.acquire(timeout=SECONDS):
+        raise Problem("다른 결과 파일을 읽는 중입니다. 잠시 뒤에 다시 넣으세요")
     try:
         r = subprocess.run([sys.executable, "-I", sarif.__file__], input=raw, capture_output=True, timeout=SECONDS)
         out = json.loads(r.stdout)
     except (subprocess.TimeoutExpired, ValueError) as e:
         raise Problem("파일이 너무 크거나 복잡해서 읽지 못했습니다") from e
+    finally:
+        ONE.release()
     if "error" in out:
         raise Problem(out["error"])
     return out["runs"]
@@ -37,11 +48,11 @@ def group(results):
     설명에서 비밀값이 가려졌으면 서로 다른 값이 같은 글로 보인다. 이때는 줄 번호까지 같아야 묶고 '같은 문제인지 알 수 없음'으로 적는다."""
     out = {}
     for r in results:
-        msg = mask(r["message"])
-        unsure = not r["fp"] and bool(msg != r["message"] or HIDDEN.search(msg))
-        key = hashlib.sha256(json.dumps([r["rule"], r["file"], r["fp"] or [msg, r["line"] if unsure else None]]).encode()).hexdigest()
-        x = out.setdefault(key, {"rule": mask(r["rule"]), "severity": r["severity"], "severity_raw": r["severity_raw"], "title": mask(r["title"]), "message": msg,
-                                 "file": mask_path(r["file"]), "confidence": r["confidence"], "unsure": unsure, "lines": []})
+        unsure = not r["fp"] and bool(HIDDEN.search(r["message"]))
+        key = hashlib.sha256(json.dumps([r["same"], None if r["fp"] else [r["message"], r["line"] if unsure else None]]).encode()).hexdigest()
+        x = out.setdefault(key, {"rule": r["rule"], "severity": r["severity"], "severity_raw": r["severity_raw"], "title": r["title"], "message": r["message"],
+                                 "file": r["file"], "confidence": r["confidence"], "unsure": unsure, "lines": [], "count": 0})
+        x["count"] += 1
         if r["line"] and r["line"] not in x["lines"]:
             x["lines"] = sorted([*x["lines"], r["line"]])[:50]
     return out
@@ -63,11 +74,12 @@ def sightings(s, project):
 
 
 def state(ids, runs):
-    """마지막 결과를 바로 앞 결과와 견준다. 도구가 끝까지 실행되지 않았으면 없어진 것인지 알 수 없다."""
-    last, before = runs[-1], runs[-2] if len(runs) > 1 else None
+    """마지막 결과를 앞 결과와 견준다. 도구가 끝까지 실행되지 않은 결과에 없다고 없어진 것으로 보지 않는다."""
+    *older, last = runs
     if last.id in ids:
+        before = next((r for r in reversed(older) if r.complete or r.id in ids), None)
         return "new" if ids == {last.id} else "remains" if before.id in ids else "back"
-    return "gone" if last.complete else "unknown"
+    return "gone" if any(r.complete for r in runs[1 + max(i for i, r in enumerate(runs) if r.id in ids):]) else "unknown"
 
 
 def add(s, project, user, raw, filename, ai, commit, save):
@@ -94,11 +106,9 @@ def add(s, project, user, raw, filename, ai, commit, save):
             raise Problem("바로 앞에 넣은 것과 같은 파일입니다. 같은 결과를 두 번 세지 않도록 넣지 않았습니다")
         found = group(t["results"])
         rows = {f.key: f for f in s.scalars(select(db.ExtFinding).where(db.ExtFinding.project_id == project.id, db.ExtFinding.tool == name))}
-        had = {k: seen[f.id] for k, f in rows.items() if f.id in seen}
-        prev = {k for k, ids in had.items() if last and last.id in ids}
-        lost = prev - set(found)
-        counts = {"new": len(set(found) - set(had)), "remains": len(set(found) & prev), "back": len(set(found) & set(had) - prev),
-                  "gone": len(lost) if t["complete"] else 0, "unknown": 0 if t["complete"] else len(lost)}
+        had, this = {k: seen[f.id] for k, f in rows.items() if f.id in seen}, SimpleNamespace(id=0, complete=t["complete"])
+        now = [state(had.get(k, set()) | {0}, [*old, this]) for k in found] + [state(ids, [*old, this]) for k, ids in had.items() if k not in found and state(ids, old) != "gone"]  # 전에 이미 없어진 것은 세지 않는다
+        counts = {k: now.count(k) for k in STATE}
         view = {"tool": name, "version": t["version"], "ai": bool(t["ai"] or ai), "commit": t["commit"] or commit or None, "complete": t["complete"], "skipped": t["skipped"],
                 "results": len(t["results"]), "found": len(found), "first": not old, "counts": counts}
         if save:
@@ -106,16 +116,21 @@ def add(s, project, user, raw, filename, ai, commit, save):
                             sha256=sha, skipped=view["skipped"], by=user.username)
             s.add(run)
             s.flush()
+            marks = []
             for k, x in found.items():
                 f = rows.get(k)
                 if not f:
                     f = rows[k] = db.ExtFinding(project_id=project.id, tool=name, key=k, data=x)
                     s.add(f)
+                more = f.review == "dismissed" and x["count"] > f.data["count"]  # 줄 번호로는 어느 것이 늘었는지 알 수 없어 다시 보게 한다
+                was = {c: getattr(f, c) for c in WAS} if f.review == "resolved" or more else None
+                marks.append((f, x, was))
+                if was:
+                    f.review, f.review_reason = (None, f"문제 아님으로 적은 뒤 같은 것이 {f.data['count']}곳에서 {x['count']}곳으로 늘어 다시 확인해야 함") if more else ("confirmed", "고쳤다고 적은 뒤에 넣은 결과에 또 나옴")
+                    f.review_by, f.review_at = "Prism", svc.now()
                 f.data = x
-                if f.review == "resolved":
-                    f.review, f.review_reason, f.review_by, f.review_at = "confirmed", "고쳤다고 적은 뒤에 넣은 결과에 또 나옴", "Prism", svc.now()
             s.flush()
-            s.add_all(db.ExtSighting(finding_id=rows[k].id, run_id=run.id) for k in found)
+            s.add_all(db.ExtSighting(finding_id=f.id, run_id=run.id, data=x, was=was) for f, x, was in marks)
             svc.audit(s, project, user, "outside.add", tool=name, file=filename, found=len(found))
         out.append(view | {"rows": [_place(x) for x in list(found.values())[:100]]})
     return {"saved": bool(save), "tools": out}
@@ -130,6 +145,15 @@ def withdraw(s, project, user, run_id, reason):
         raise Problem("제외 이유를 적어야 합니다")
     if not r.withdrawn_at:
         r.withdrawn_at, r.withdrawn_note = svc.now(), f"{reason.strip()[:500]} ({user.username})"
+        s.flush()
+        left = {}  # 제외하지 않은 파일이 마지막으로 적은 내용
+        for x in s.scalars(select(db.ExtSighting).join(db.ExtRun).where(db.ExtRun.project_id == project.id, db.ExtRun.tool == r.tool, db.ExtRun.withdrawn_at.is_(None)).order_by(db.ExtSighting.run_id)):
+            left[x.finding_id] = x.data
+        for x, f in s.execute(select(db.ExtSighting, db.ExtFinding).join(db.ExtFinding, db.ExtFinding.id == db.ExtSighting.finding_id).where(db.ExtSighting.run_id == r.id)):
+            f.data = left.get(f.id, f.data)
+            if x.was and f.review_by == "Prism":  # 그 뒤에 사람이 다시 확인했으면 그대로 둔다
+                for c in WAS:
+                    setattr(f, c, x.was[c])
         svc.audit(s, project, user, "outside.withdraw", tool=r.tool, file=r.filename, reason=reason[:500])
 
 
@@ -185,11 +209,16 @@ def trust(s, project):
     xs = list(rows(s, project))
     if not live(s, project):
         return None
-    sure, wait = sum(x["review"] == "confirmed" for x in xs), sum(x["review"] is None for x in xs)
+    sure, wait, said = sum(x["review"] == "confirmed" for x in xs), sum(x["review"] is None for x in xs), sum(x["review"] == "resolved" and x["state"] != "gone" for x in xs)
+    half = [t for t, rs in live(s, project).items() if not rs[-1].complete]
     if sure:
         return {"state": "action", "note": f"사람이 실제 문제로 확인한 것 {sure}건" + (f", 확인을 기다리는 것 {wait}건" if wait else "")}
+    if said:
+        return {"state": "progress", "note": f"고쳤다고 적은 것 {said}건: 고친 뒤의 결과를 넣어 없어졌는지 확인하세요" + (f". 확인을 기다리는 것 {wait}건" if wait else "")}
     if wait:
         return {"state": "partial", "note": f"사람의 확인을 기다리는 것 {wait}건. 확인하기 전에는 판정과 할 일에 쓰지 않음"}
+    if half:
+        return {"state": "partial", "note": f"도구가 끝까지 실행되지 않은 결과가 있음: {', '.join(half)[:200]}. 다시 실행해 넣으세요"}
     return {"state": "ready", "note": "넣은 결과를 사람이 모두 확인함(그 도구가 본 범위 안에서)" if xs else "그 도구가 적은 문제 없음(그 도구가 본 범위 안에서)"}
 
 
@@ -208,5 +237,5 @@ def page(s, project, tool="", state_="", review_="", n=1, size=50):
     everything = list(rows(s, project))
     xs = [x for x in everything if (not tool or x["tool"] == tool) and (not state_ or x["state"] == state_) and (not review_ or (x["review"] or "wait") == review_)]
     xs.sort(key=lambda x: (x["review"] in ("dismissed", "resolved"), x["state"] in ("gone", "unknown"), -F.SEV.get(x["severity"], 0), x["file"], x["id"]))
-    n = max(n, 1)
+    n = min(max(n, 1), max(1, -(-len(xs) // size)))  # 마지막 쪽을 다 확인해 비면 앞 쪽을 보인다
     return {"total": len(xs), "page": n, "rows": related(s, project, xs[(n - 1) * size: n * size], everything)}

@@ -44,6 +44,16 @@ ATTRIBUTES = "* -export-ignore -export-subst diff !text !eol !ident !filter !wor
 UPLOAD_PACK = "git -c transfer.hideRefs=!refs -c uploadpack.hideRefs=!refs upload-pack"
 
 
+def long_list(path, most):
+    """파일 목록이 most개보다 많거나, 그 수에 비해 너무 긴 zip인가. 이런 zip은 여는 것만으로 메모리를 다 쓴다. 목록을 읽기 전에 끝에 적힌 크기만 본다."""
+    with open(path, "rb") as f:
+        try:
+            end = zipfile._EndRecData(f)  # 표준 라이브러리가 zip을 열 때 쓰는 함수
+        except (OSError, zipfile.BadZipFile):
+            return False  # 여는 쪽에서 손상으로 알린다
+    return bool(end) and (end[zipfile._ECD_ENTRIES_TOTAL] > most or end[zipfile._ECD_SIZE] > most * 400)
+
+
 class Stop(Exception):
     """한도를 넘었거나 입력이 잘못됨. 그 영역은 '확인 못 함'이 된다."""
 
@@ -202,6 +212,8 @@ class Tree:
 
     def add_zip(self, zpath):
         """업로드한 zip을 푼다. 절대 경로, '..', 링크, 압축 폭탄을 막는다."""
+        if long_list(zpath, MAX_FILES):
+            raise Stop("zip 안의 파일 수가 한도를 넘음")
         try:
             z = zipfile.ZipFile(zpath)
         except zipfile.BadZipFile as e:

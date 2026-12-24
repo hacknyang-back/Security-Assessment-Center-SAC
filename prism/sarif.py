@@ -1,11 +1,16 @@
 """SARIF 2.1.0 읽기: 다른 점검 도구의 결과 파일에서 정해진 칸만 뽑는다. 파일은 신뢰하지 않는다.
 서버 밖의 프로세스로 실행한다(outside.py). 아주 크거나 이상한 파일이 서버의 메모리와 시간을 쓰지 못하게 한다.
 코드 조각(snippet), 마크다운, 링크, 실행한 명령과 환경(invocations의 나머지 칸)은 비밀값이 들어 있을 수 있어 뽑지 않는다."""
+import hashlib
 import json
 import re
 import resource
+import runpy
 import sys
+from pathlib import Path
 from urllib.parse import unquote
+
+mask, mask_path = (runpy.run_path(str(Path(__file__).with_name("mask.py")))[k] for k in ("mask", "mask_path"))  # -I로 따로 실행하므로 패키지로는 불러올 수 없다
 
 MAX_RUNS, MAX_RESULTS = 20, 10_000
 LEVEL = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": None}
@@ -22,8 +27,9 @@ def visible(v):
     return BLANK.sub("", "".join(c if c.isprintable() or c in "\n\t" else " " if c.isspace() and c > "\x7f" else "" for c in v))
 
 
-def text(v, limit):
-    return visible(v[:limit * 4])[:limit].strip() if isinstance(v, str) else ""
+def text(v, limit, name=True):
+    """가린 뒤에 자른다. 먼저 자르면 잘린 비밀값이 비밀값의 모양을 잃어 가려지지 않는다."""
+    return mask(visible(v), name)[:limit].strip() if isinstance(v, str) else ""
 
 
 def d(v):
@@ -55,27 +61,39 @@ def message(result, rule):
     if not isinstance(out, str):  # 규칙에 적어 둔 문장을 이름으로 가리키는 형식
         out = d(d(rule.get("messageStrings")).get(m.get("id") if isinstance(m.get("id"), str) else "")).get("text")
     args = ls(m.get("arguments"))
-    out = re.sub(r"\{(\d{1,2})\}", lambda x: str(args[int(x[1])])[:200] if int(x[1]) < len(args) else x[0], out[:4000]) if isinstance(out, str) else ""
-    return text(out, 2000)
+    out = re.sub(r"\{(\d{1,2})\}", lambda x: text(str(args[int(x[1])]), 200, False) if int(x[1]) < len(args) else x[0], text(out, 4000, False)) if isinstance(out, str) else ""
+    return text(out, 2000, False)
 
 
-def one(result, rules):
+def find(result, sets):
+    """이 결과의 규칙. CodeQL처럼 규칙을 tool.extensions에 두는 도구가 있다. 번호가 가리킨 규칙의 이름이 결과의 것과 다르면 이름으로 찾는다."""
+    ref = d(result.get("rule"))
+    index, rid, comp = result.get("ruleIndex", ref.get("index")), result.get("ruleId") or ref.get("id"), d(ref.get("toolComponent")).get("index")
+    rules = sets[comp + 1] if type(comp) is int and 0 <= comp < len(sets) - 1 else sets[0]
+    same = lambda r: not rid or not r.get("id") or r["id"] == rid or isinstance(rid, str) and rid.startswith(f"{r['id']}/")  # noqa: E731
+    if type(index) is int and 0 <= index < len(rules) and same(rules[index]):
+        return rules[index]
+    return next((r for x in (rules, *sets) for r in x if rid and r.get("id") == rid), {})
+
+
+def one(result, sets):
     if not isinstance(result, dict):
         raise Bad("결과의 형식이 SARIF 2.1.0과 다릅니다")
     ref = d(result.get("rule"))
-    index = result.get("ruleIndex", ref.get("index"))
-    rid = result.get("ruleId") or ref.get("id")
-    rule = rules[index] if type(index) is int and 0 <= index < len(rules) else next((r for r in rules if r.get("id") == rid), {})
-    rid = text(rid or rule.get("id"), 120) or "규칙 이름 없음"
+    rule = find(result, sets)
+    rid = text(result.get("ruleId") or ref.get("id") or rule.get("id"), 120) or "규칙 이름 없음"
     where = d(d(next(iter(ls(result.get("locations"))), None)).get("physicalLocation"))
     uri, line = d(where.get("artifactLocation")).get("uri"), d(where.get("region")).get("startLine")
     sev, raw = severity(result, rule)
     msg = message(result, rule)
     fps = {**d(result.get("fingerprints")), **d(result.get("partialFingerprints"))}
-    title = text(d(rule.get("shortDescription")).get("text"), 200)
+    fp = sorted(f"{k}={v}" for k, v in fps.items() if isinstance(v, str) and v != "requires login")  # Semgrep은 로그인하지 않으면 지문 자리에 이 글을 적는다
+    title = text(d(rule.get("shortDescription")).get("text"), 200, False)
+    # 가리거나 자른 뒤에는 다른 규칙과 파일이 같아 보일 수 있어, 묶는 데 쓸 값은 원문으로 만든다
+    same = hashlib.sha256(json.dumps([result.get("ruleId") or ref.get("id") or rid, uri, fp]).encode()).hexdigest()
     return {"rule": rid, "severity": sev, "severity_raw": raw, "message": msg, "title": title if title and title != rid else re.split(r"(?<=[.!?。])\s", msg)[0][:200] or rid,
-            "file": text(unquote(uri), 300).removeprefix("file://") if isinstance(uri, str) else "", "line": line if type(line) is int and 0 < line < 10**8 else None,
-            "confidence": text(d(result.get("properties")).get("confidence"), 20), "fp": sorted(f"{k}={v}"[:300] for k, v in fps.items() if isinstance(v, str))[:10]}
+            "file": mask_path(visible(unquote(uri)).strip().removeprefix("file://"))[:300] if isinstance(uri, str) else "", "line": line if type(line) is int and 0 < line < 10**8 else None,
+            "confidence": text(d(result.get("properties")).get("confidence"), 20), "same": same, "fp": bool(fp)}
 
 
 def run(r):
@@ -88,7 +106,9 @@ def run(r):
         raise Bad("도구 이름(tool.driver.name)이 없습니다. SARIF 2.1.0 결과 파일인지 확인하세요")
     if r.get("results") is not None and not isinstance(r["results"], list):
         raise Bad("results가 목록이 아닙니다")
-    rules = [x for x in ls(driver.get("rules")) if isinstance(x, dict)] if all(isinstance(x, dict) for x in ls(driver.get("rules"))) else []
+    sets = [[d(x) for x in ls(d(part).get("rules"))] for part in (driver, *ls(tool.get("extensions")))]
+    # 같은 도구가 언어나 폴더마다 따로 만든 결과를 구분하는 이름. 마지막 / 뒤는 실행마다 바뀐다(SARIF 3.17.3)
+    kind = text(d(r.get("automationDetails")).get("id"), 120).rpartition("/")[0].strip("/")
     skipped, out = {"suppressed": 0, "absent": 0, "not_a_problem": 0}, []
     for x in ls(r.get("results")):
         x_ = d(x)
@@ -100,9 +120,9 @@ def run(r):
         elif x_.get("kind", "fail") not in ("fail", "open", "review"):
             skipped["not_a_problem"] += 1
         else:
-            out.append(one(x, rules))
+            out.append(one(x, sets))
     commit = next((c for v in ls(r.get("versionControlProvenance")) if isinstance(c := d(v).get("revisionId"), str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", c)), None)
-    return {"tool": name, "version": text(driver.get("semanticVersion") or driver.get("version"), 60), "ai": name.startswith(AI_TOOLS), "commit": commit,
+    return {"tool": f"{name} ({kind})"[:120] if kind else name, "version": text(driver.get("semanticVersion") or driver.get("version"), 60), "ai": name.startswith(AI_TOOLS), "commit": commit,
             "complete": r.get("results") is not None and not any(d(i).get("executionSuccessful") is False for i in ls(r.get("invocations"))), "skipped": skipped, "results": out}
 
 

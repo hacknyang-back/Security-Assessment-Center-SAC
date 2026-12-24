@@ -2,11 +2,11 @@ import { Fragment, useState } from 'react'
 import { api, formOf } from '../api'
 import { Btn, Empty, Fail, Field, Head, Note, Panel, ReadOnly, Seg, submit, Time, useAct, useData, useProject, Wait } from '../ui'
 
-type Problem = { rule: string; title: string; resource: string; detail: string; severity: string; why: string; fix: string; recheck: string; state?: 'new' | 'remains' | null; how?: string }
+type Problem = { rule: string; title: string; resource: string; detail: string; severity: string; why: string; fix: string; recheck: string; state?: 'new' | 'remains' | 'unseen' | null; how?: string; gone?: boolean }
 type Drift = { declared: string | null; file: string | null; real: string | null; level: 'risk' | 'check' | 'unknown' | 'same'; text: string }
 type Account = {
   id: number | null; provider: string; provider_label: string; name: string; account: string; region: string; place: string; at: string; by: string; before: string | null
-  problems: Problem[]; fixed: Problem[]; unknown: Problem[]; ok: number; counts: Record<string, number | null>; not_collected: Record<string, string>; cut: string[]; unseen: string; drift: Drift[] | null
+  problems: Problem[]; fixed: Problem[]; unknown: Problem[]; ok: number; counts: Record<string, number | null>; not_collected: Record<string, string>; cut: string[]; unread: string[]; notes: string[]; unseen: string; drift: Drift[] | null
 }
 type Page = {
   environment: string; accounts: Account[]; declared: { known: boolean; note: string }
@@ -29,7 +29,7 @@ const GUIDE = {
     policies: [['k8s-read.yaml', '읽기 권한(ClusterRole)']],
     ready: <>kubectl이 설치되어 있고 <code>kubectl get namespaces</code>가 되는 컴퓨터에서 합니다. 다른 클러스터를 보려면 <code>--context 이름</code>을 붙입니다.</>,
     run: 'python3 collect_cloud.py k8s > k8s.json',
-    reads: ['클러스터 밖으로 연 Service의 포트, Ingress의 HTTPS 설정', '파드의 권한(root, privileged, 노드 폴더 연결)과 NetworkPolicy가 있는지', '로그인하지 않은 사람이나 앱에 준 관리자 권한'],
+    reads: ['클러스터 밖으로 연 Service의 포트, Ingress의 HTTPS 설정', '파드와 Deployment 등의 권한(root, privileged, 노드 폴더 연결)과 NetworkPolicy가 있는지', '로그인하지 않은 사람이나 앱에 준 관리자 권한'],
   },
   ncp: {
     label: '네이버 클라우드', name: '계정 이름', example: '예: shop 운영 계정', file: 'ncp.json',
@@ -54,7 +54,7 @@ function Problems({ a }: { a: Account }) {
             <tr>
               <td data-label="문제"><button type="button" className="linky" aria-expanded={open === key} onClick={() => setOpen(open === key ? '' : key)}>{x.title}</button>{x.detail && <small>{x.detail}</small>}</td>
               <td data-label="자원"><code>{x.resource}</code></td><td data-label="심각도"><span className={`hn-badge ${tone}`}>{label}</span></td>
-              <td data-label="앞 자료와 비교">{x.state === 'new' ? <span className="hn-badge warn">처음 나옴</span> : x.state === 'remains' ? <span className="hn-badge warn">남아 있음</span> : '앞 자료 없음'}</td>
+              <td data-label="앞 자료와 비교">{x.state === 'new' ? <span className="hn-badge warn">처음 나옴</span> : x.state === 'remains' ? <span className="hn-badge warn">남아 있음</span> : x.state === 'unseen' ? '앞 자료에서 확인 못 함' : '앞 자료 없음'}</td>
             </tr>
             {open === key && <tr className="more"><td colSpan={4}><p><b>왜 문제인가</b> {x.why}</p><p><b>어떻게 고치나</b> {x.fix}</p><p><b>확인하기</b> {x.recheck}</p></td></tr>}
           </Fragment>)
@@ -64,13 +64,14 @@ function Problems({ a }: { a: Account }) {
 
 function Result({ a, declared }: { a: Account; declared?: Page['declared'] }) {
   const { to } = useProject()
-  const lost = [...Object.entries(a.not_collected).map(([k, v]) => `${k}: ${v}`), ...a.cut.map(k => `${kindOf(a, k)}: 500개가 넘어 앞의 것만 봄`)]
+  const lost = [...Object.entries(a.not_collected).map(([k, v]) => `${k}: ${v}`), ...a.cut.map(k => `${kindOf(a, k)}: 다 보지 못함(개수가 많거나 일부를 읽지 못함)`), ...(Object.keys(a.not_collected).length ? [] : a.unread.map(k => `${kindOf(a, k)}: 자료에 없음`))]
   const moved = a.drift?.filter(d => d.level !== 'same') ?? [], same = (a.drift?.length ?? 0) - moved.length
   return (
     <>
       <p className="pad">{a.provider_label} {a.place}, 모은 시각 <Time at={a.at} />{a.before && <>, 앞 자료 <Time at={a.before} /></>}. 읽은 것: {Object.entries(a.counts).map(([k, n]) => `${kindOf(a, k)} ${n ?? '확인 못 함'}`).join(', ')}</p>
+      {a.notes.length > 0 && <div className="pad">{a.notes.map(n => <Note key={n}>{n}</Note>)}</div>}
       <Problems a={a} />
-      {a.fixed.length > 0 && <div className="pad"><h4>앞 자료의 문제 가운데 이번에 없어진 것</h4><ul className="plain">{a.fixed.map(x => <li key={`${x.rule} ${x.resource}`}><span className="hn-badge ok">{x.how?.includes('확인함') ? '고쳐짐' : '자원 없음'}</span> {x.title}: <code>{x.resource}</code> <small>{x.how}</small></li>)}</ul></div>}
+      {a.fixed.length > 0 && <div className="pad"><h4>앞 자료의 문제 가운데 이번에 없어진 것</h4><ul className="plain">{a.fixed.map(x => <li key={`${x.rule} ${x.resource}`}><span className="hn-badge ok">{x.gone ? '자원 없음' : '고쳐짐'}</span> {x.title}: <code>{x.resource}</code> <small>{x.how}</small></li>)}</ul></div>}
       {declared && a.provider === 'aws' && <div className="pad">
         <h4>Terraform 선언과 실제</h4>
         {!a.drift ? <p>{declared.note} {!declared.known && <a href={to('scan')}>점검하기</a>}</p> : !a.drift.length ? <p>견줄 보안 그룹이나 RDS의 선언이 없습니다.</p> : (

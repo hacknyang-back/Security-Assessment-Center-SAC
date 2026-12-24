@@ -175,6 +175,113 @@ def test_only_confirmed_results_reach_the_todo_list(web, monkeypatch):
     assert (y["review"], y["review_by"]) == ("confirmed", "Prism")
 
 
+def trust(web, P):
+    return next(a for a in web("GET", f"{P}/trust")["areas"] if a["key"] == "outside")
+
+
+def test_fixed_or_failed_is_not_called_ready(web):
+    """고쳤다고 적은 것은 다음 결과에서 없어진 것을 본 뒤에야 끝난다. 도구가 실패한 결과의 0건도 문제없음이 아니다."""
+    P = project(web)
+    put(web, P, doc(invocations=[{"executionSuccessful": False}]))
+    assert trust(web, P)["state"] == "partial"
+    put(web, P, doc(result()))
+    web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": "resolved", "reason": "고침"})
+    assert trust(web, P)["state"] == "progress"
+    put(web, P, doc())
+    assert trust(web, P)["state"] == "ready"
+
+
+def test_incomplete_run_does_not_reset_the_comparison(web):
+    """끝까지 실행되지 않은 결과에 없던 것을 '없어졌다가 다시 나옴'이라고 하지 않고, 이미 없어진 것을 '확인 못 함'으로 되돌리지 않는다."""
+    P, half = project(web), {"invocations": [{"executionSuccessful": False}]}
+    a, b = result(), result("xss", "Raw HTML", "page.py")
+    put(web, P, doc(a, b))
+    put(web, P, doc(a, tool=TOOL, version=2) | {"n": 1})
+    counts = put(web, P, doc(**half))["tools"][0]["counts"]
+    assert counts == {"new": 0, "remains": 0, "back": 0, "gone": 0, "unknown": 1}
+    assert {x["rule"]: x["state"] for x in rows(web, P)} == {"access-control": "unknown", "xss": "gone"}
+    assert put(web, P, doc(a, x=1))["tools"][0]["counts"]["remains"] == 1
+    assert {x["rule"]: x["state"] for x in rows(web, P)} == {"access-control": "remains", "xss": "gone"}
+
+
+def bare(line, file="a.py", rule="python.lang.security.audit.dangerous-subprocess-use-audit", **k):
+    return {"ruleId": rule, "message": {"text": "Detected subprocess function."}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": file}, "region": {"startLine": line}}}], **k}
+
+
+def test_dismissed_group_that_grows_is_asked_again(web):
+    """지문이 없으면 같은 규칙과 파일을 묶는다. 문제 아님으로 적은 뒤 하나 더 생기면 숨기지 않고 다시 묻는다."""
+    P, fp = project(web), {"fingerprints": {"matchBasedId/v1": "requires login"}}  # 로그인하지 않은 Semgrep
+    put(web, P, doc(bare(3, **fp), bare(3, "b.py", **fp), tool="Semgrep OSS"))
+    assert [x["file"] for x in rows(web, P)] == ["a.py", "b.py"]
+    x = rows(web, P)[0]
+    say = lambda: web("POST", f"{P}/outside/findings/{x['id']}/review", json={"decision": "dismissed", "reason": "입력이 고정값"})  # noqa: E731
+    say()
+    put(web, P, doc(bare(9, **fp), bare(3, "b.py", **fp), tool="Semgrep OSS"))
+    now = lambda: next(y for y in rows(web, P) if y["id"] == x["id"])  # noqa: E731
+    assert now()["review"] == "dismissed"
+    put(web, P, doc(bare(9, **fp), bare(40, **fp), tool="Semgrep OSS"))
+    assert now()["review"] is None and "1곳에서 2곳" in now()["review_reason"]
+    web("POST", f"{P}/outside/{web('GET', f'{P}/outside')['files'][0]['id']}/withdraw", json={"reason": "잘못 넣음"})
+    assert (now()["review"], now()["review_reason"], now()["lines"]) == ("dismissed", "입력이 고정값", [9])
+
+
+def test_withdrawing_a_wrong_file_restores_what_it_changed(web):
+    P = project(web)
+    put(web, P, doc(result(line=10, sev="low")))
+    x = rows(web, P)[0]
+    web("POST", f"{P}/outside/findings/{x['id']}/review", json={"decision": "resolved", "reason": "고침"})
+    put(web, P, doc(result(line=77, sev="critical")))
+    y = rows(web, P)[0]
+    assert (y["lines"], y["severity"], y["review"], y["review_by"]) == ([77], "CRITICAL", "confirmed", "Prism")
+    web("POST", f"{P}/outside/{web('GET', f'{P}/outside')['files'][0]['id']}/withdraw", json={"reason": "다른 저장소의 파일"})
+    z = rows(web, P)[0]
+    assert (z["lines"], z["severity"], z["review"], z["review_by"], z["review_reason"]) == ([10], "LOW", "resolved", "owner", "고침")
+
+
+def test_rules_kept_in_extensions(web):
+    """CodeQL은 규칙을 tool.extensions에 두고 결과에서 번호로 가리킨다. 언어마다 만든 파일은 서로 비교하지 않는다."""
+    P = project(web)
+    ext = [{"name": "codeql/py", "rules": [{"id": "py/a", "shortDescription": {"text": "Wrong"}}, {"id": "py/sql", "shortDescription": {"text": "SQL query built from user input"}, "properties": {"security-severity": "8.8"}}]}]
+    r = bare(4, rule="py/sql") | {"ruleIndex": 0, "rule": {"id": "py/sql", "index": 1, "toolComponent": {"index": 0}}}
+    d = doc(r, tool="CodeQL", automationDetails={"id": "/language:python/2026-12-24"})
+    d["runs"][0]["tool"] = {"driver": {"name": "CodeQL", "rules": [{"id": "x", "shortDescription": {"text": "Driver rule"}}]}, "extensions": ext}
+    put(web, P, d)
+    x = rows(web, P)[0]
+    assert (x["title"], x["severity"], x["tool"]) == ("SQL query built from user input", "HIGH", "CodeQL (language:python)")
+    put(web, P, doc(bare(1, "a.js", "js/xss"), tool="CodeQL", automationDetails={"id": "/language:javascript/1"}))
+    assert {y["rule"]: y["state"] for y in rows(web, P)} == {"py/sql": "new", "js/xss": "new"}
+
+
+def test_long_names_stay_apart(web):
+    """길기만 한 규칙과 파일의 이름은 비밀값이 아니다. 가려서 하나로 묶지 않는다."""
+    P = project(web)
+    put(web, P, doc(bare(1, "src/CustomerOrderPaymentServiceImplTest.java"), bare(1, "src/CustomerOrderRefundServiceImplementation.java", "python.lang.security.audit.insecure-transport-ftplib-again"), tool="t"))
+    got = rows(web, P)
+    assert {x["file"] for x in got} == {"src/CustomerOrderPaymentServiceImplTest.java", "src/CustomerOrderRefundServiceImplementation.java"} and all("[가림]" not in x["rule"] for x in got)
+
+
+@pytest.mark.parametrize("pad", [150, 180, 190, 1960, 1990, 3985])
+def test_a_secret_is_masked_before_the_text_is_cut(web, home, pad):
+    """자른 자리에 걸친 비밀값은 앞부분만 남아 비밀값의 모양을 잃는다. 자르기 전에 가린다."""
+    P, key, tok = project(web), "AKIAQWERTYUPASDFGHJK", "ghp_" + "Ab1" * 12
+    for n, v in enumerate((key, tok)):
+        text = "x " * (pad // 2) + v
+        put(web, P, doc({"ruleId": f"r{n}", "message": {"text": text}}, {"ruleId": f"arg{n}", "message": {"id": "m", "arguments": [text]}}, tool=f"t{n}"))
+    seen = json.dumps(rows(web, P))
+    assert key[:12] not in seen and tok[:12] not in seen
+
+
+def test_last_page_is_never_empty(web):
+    P = project(web)
+    put(web, P, doc(*(bare(1, f"f{n}.py") for n in range(51)), tool="t"))
+    q = f"{P}/outside/findings?page=2&review=wait"
+    last = web("GET", q)
+    assert last["page"] == 2 and len(last["rows"]) == 1
+    web("POST", f"{P}/outside/findings/{last['rows'][0]['id']}/review", json={"decision": "dismissed", "reason": "아님"})
+    again = web("GET", q)
+    assert again["page"] == 1 and len(again["rows"]) == 50
+
+
 def test_near_lines_are_linked_not_merged(web):
     P = project(web)
     put(web, P, doc(result(line=10)))
