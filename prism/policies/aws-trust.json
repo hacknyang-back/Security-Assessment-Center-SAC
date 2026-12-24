@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OnlyThisUserWithExternalId",
+      "Effect": "Allow",
+      "Principal": { "AWS": "arn:aws:iam::<수집할 사람의 계정 번호>:user/<사용자 이름>" },
+      "Action": "sts:AssumeRole",
+      "Condition": { "StringEquals": { "sts:ExternalId": "<둘이 정한 긴 임의 글자>" } }
+    }
+  ]
+}

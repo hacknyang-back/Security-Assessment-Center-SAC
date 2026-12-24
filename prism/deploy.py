@@ -129,6 +129,7 @@ LISTEN = r"([\[\]0-9a-fA-F.:*%\w-]{1,80}):(\d{1,5})"
 TEXT = {"name": _NAME, "image_ref": r"[\w./:@-]{1,300}", "image_id": _D, "manifest": _D, "revision": r"[0-9a-f]{40}|[0-9a-f]{64}", "started_at": r"[0-9T:.Z+-]{10,40}", "user": r"[\w.:-]{1,64}"}
 LISTS = {"networks": _NAME, "published": PUB, "env_names": r"[A-Za-z_][\w.-]{0,127}", "cap_add": r"[A-Z_]{2,40}"}
 FLAGS = ("privileged", "host_network", "docker_socket")
+LABEL = r"[^/\x00-\x1f]{1,120}"  # 사람이 적은 서버나 계정의 이름
 TOP = {"schema", "at", "listening", "containers", "commands", "not_collected"}
 
 
@@ -188,7 +189,7 @@ def add_host(s, project, user, server, raw, save):
     if project.kind != "real":
         raise Problem("수업용 예제 프로젝트에는 실제 서버의 자료를 넣지 않습니다")
     server = (server or "").strip()
-    if not re.fullmatch(r"[^/\x00-\x1f]{1,120}", server):
+    if not re.fullmatch(LABEL, server):
         raise Problem("어느 서버의 자료인지 이름을 적으세요(/ 는 쓸 수 없습니다)")
     at, data = parse_host(raw)
     env, sha = svc.current_env(s, project), hashlib.sha256(raw).hexdigest()

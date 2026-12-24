@@ -1,0 +1,35 @@
+# SAC Prism 수집기(collect_cloud.py k8s)에 필요한 가장 작은 읽기 권한이다. Secret과 ConfigMap은 들어 있지 않고, 바꾸는 권한도 없다.
+# 파드와 Deployment 등에는 환경 변수의 값이 들어 있으므로, 이 권한을 받은 사람은 그 값을 볼 수 있다. 수집기는 이름만 적는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prism-read
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "pods", "services"]
+    verbs: ["list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["list"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings", "rolebindings"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prism-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prism-read
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: "<수집할 사람의 사용자 이름>"

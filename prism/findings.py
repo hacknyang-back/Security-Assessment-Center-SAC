@@ -19,7 +19,8 @@ KIND = {"source_scan": "소스 점검", "history_scan": "이력 점검", "image_
         "exposure": "노출 범위", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
 CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "수정 버전이 있는 심각한 취약점", 4: "나머지"}
 OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-db-open-to-world",
-               "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104"}
+               "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open", "k8s-service-open"}
+KEYED = ("source", "uncommitted", "history", "image")  # 발견의 이름에 프로젝트 키로 만든 비밀값 지문이 든 영역
 SEV = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
 CLOSED = {"false_positive", "accepted", "verified"}
 STATE = {"open": "열림", "fp_review": "오탐 검토 대기", "false_positive": "오탐", "accepted": "위험 수용", "fixed": "조치함",
@@ -28,7 +29,7 @@ STATE = {"open": "열림", "fp_review": "오탐 검토 대기", "false_positive"
 # 고정 언어별 지원 범위(4.1). 결과 화면에 항상 보인다.
 SUPPORT = [
     ("Python", "확인", "확인", "확인(Bandit)"),
-    ("JavaScript·TypeScript", "확인", "잠금 파일이 있으면 확인", "확인하지 않음(2B)"),
+    ("JavaScript·TypeScript", "확인", "잠금 파일이 있으면 확인", "확인하지 않음"),
     ("그 밖의 언어", "확인", "Trivy가 지원하는 파일만", "확인하지 않음"),
     ("Dockerfile, Terraform, Kubernetes YAML", "확인", "해당 없음", "설정 확인(Trivy)"),
     ("Compose", "확인", "해당 없음", "Prism 규칙"),
@@ -64,11 +65,14 @@ EXPLAIN = {
     "config": ("설정이 권장 기준과 다릅니다.", "점검기 설명의 권장 값으로 바꾸세요.", "다시 점검하세요."),
     "code": ("위험할 수 있는 코드 작성법입니다.", "점검기 설명을 보고 안전한 방법으로 바꾸세요.", "다시 점검하세요."),
     "exposure": ("외부에 필요 이상으로 열려 있습니다.", "필요한 대상만 허용하세요.", "다시 점검하세요."),
+    "outside": ("다른 도구가 적었고 사람이 실제 문제라고 확인했습니다.", "'다른 도구의 결과' 화면에서 그 도구의 설명을 읽고 고치세요.", "그 도구로 다시 점검해 결과를 넣고, 고친 것을 사람이 확인하세요."),
     "secret-like": ("짐작하기 쉬운 값입니다.", "긴 임의 값으로 바꾸세요.", "다시 점검하세요."),
 }
 
 
 def explain(f):
+    if f.get("explain"):  # 클라우드 자료의 규칙은 설명을 함께 갖고 있다(cloud.RULES)
+        return f["explain"]
     why, fix, again = EXPLAIN.get(f["rule"]) or EXPLAIN.get(f["category"]) or EXPLAIN["config"]
     return {"why": why, "fix": fix, "recheck": again}
 
@@ -106,7 +110,7 @@ def tasks(findings, limit=5):
             title = f"{f0['package']} {f0['installed']} → {fixed[-1]} 이상으로 올리기 (취약점 {len(fs)}건)"
             where = sorted({f["file"] for f in fs if f.get("file")})
         else:
-            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)"
+            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과를 사람이 확인함" if f0["category"] == "outside" else "")
             where = sorted({f"{f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in fs if f.get("file")})
         out.append({"class": k, "reason": f"고정 순서 {k}: {CLASS[k]}", "title": title, "count": len(fs), "where": where[:6],
                     "severity": sev, "explain": explain(f0), "keys": [f["key"] for f in fs]})
@@ -125,7 +129,7 @@ def unchecked(report):
                       "where": r["where"]})
     langs = (report["input"].get("languages") or {}).get("files", {})
     if langs.get("JavaScript·TypeScript"):
-        items.append({"area": "JavaScript·TypeScript 코드", "status": "확인하지 않음", "reason": "위험한 작성법 점검은 2B 범위입니다."
+        items.append({"area": "JavaScript·TypeScript 코드", "status": "확인하지 않음", "reason": "위험한 작성법은 Prism이 점검하지 않습니다. 다른 도구의 결과(SARIF)를 넣어 함께 볼 수 있습니다."
                       + ("" if report["input"]["languages"].get("js_lockfile") else " 잠금 파일이 없어 의존성도 확인하지 못했습니다.")})
     if langs.get("그 밖의 언어"):
         items.append({"area": "그 밖의 언어 코드", "status": "확인하지 않음", "reason": "비밀값만 확인합니다. 의존성은 Trivy가 지원하는 파일만 봅니다."})
@@ -146,7 +150,7 @@ def compare(before, after):
     """같은 점검기·규칙 버전으로 같은 영역을 다시 점검했을 때만 '재점검으로 확인됨'을 붙인다."""
     def sig(rep, area):
         a = rep["areas"].get(area, {})
-        return (a.get("tool"), a.get("version"), rep.get("rules_version")) if a.get("status") == "ok" else None
+        return (a.get("tool"), a.get("version"), rep.get("rules_version"), rep.get("restored") if area in KEYED else None) if a.get("status") == "ok" else None
 
     old = {f["key"]: f for f in before["findings"]}
     new = {f["key"]: f for f in after["findings"]}

@@ -52,7 +52,7 @@ export function useAct() {
 export const submit = (fn: (f: FormData, form: HTMLFormElement) => void) => (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); fn(new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter), e.currentTarget) }
 
 const FMT = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
-export const clock = (at: string) => FMT.format(new Date(at))
+export const clock = (at: string) => { const t = new Date(at); return isNaN(+t) ? at : FMT.format(t) }
 export const Time = ({ at }: { at?: string | null }) => (at ? <time dateTime={at} title={at}>{clock(at)}</time> : <>-</>)
 
 // ---------------- 상태: 색, 글자, 모양을 함께 쓴다

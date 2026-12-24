@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import auth, config, db
+from . import config
 
 
 def _pidfile():
@@ -42,6 +42,7 @@ def _port_free(port):
 
 def cmd_setup(a):
     """데이터 폴더, 허용 폴더, DB, 최초 관리자. 공통 비밀번호는 두지 않는다."""
+    from . import auth, db  # 무거워서 여기서만 부른다. 멈추기와 상태 명령이 바쁜 컴퓨터에서도 바로 켜진다
     cfg = config.load()
     for r in a.allow or []:
         if problem := config.root_problem(r):

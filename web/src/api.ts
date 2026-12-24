@@ -12,7 +12,9 @@ export type Scope = {
   rev: string; commit: string | null; image: Record<string, string | string[]> | string | null; image_label: string | null; instances: string[]
   environment: string; not_applicable: Record<string, { reason: string; by: string }>; created_at: string; note?: string | null
 }
-export type Project = { id: string; name: string; kind: 'real' | 'lesson'; rule: string; environment: string; role: 'owner' | 'viewer'; archived: boolean; created_at: string; scope: Scope | null }
+export type Project = { id: string; name: string; kind: 'real' | 'lesson'; rule: string; environment: string; role: 'owner' | 'viewer'; archived: boolean; created_at: string; scope: Scope | null
+  restored: { name: string; made_at: string; made_by: string; app: string } | null
+}
 export type Area = { status: string; label: string; status_label: string; tool?: string; version?: string; reason?: string; db?: { updated_at?: string } }
 export type Run = {
   id: string; status: string; created_at: string; finished_at: string | null; error: string | null; progress: Record<string, string>
@@ -39,9 +41,18 @@ export type Me = { name: string; admin: boolean }
 let csrf = ''
 export const setCsrf = (v: string) => { csrf = v }
 
+/** 화면이 곧 물어볼 것을 미리 묻는다. 로그인 확인, 목록, 화면 자료를 차례로 기다리지 않게 한다. 한 번만 쓰고, 성공하지 않은 답은 버리고 다시 묻는다. */
+const early = new Map<string, Promise<Response | null>>()
+export const ask = (paths: string[]) => { for (const p of paths) early.set(p, fetch(`/api${p}`, { credentials: 'same-origin' }).catch(() => null)); setTimeout(forget, 10_000) }
+export const forget = () => early.clear()
+
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData
   let res: Response
+  const ready = method === 'GET' ? early.get(path) : undefined
+  early.delete(path)
+  const first = await ready
+  if (first?.ok) return first.json() as Promise<T>
   try {
     res = await fetch(`/api${path}`, {
       method, credentials: 'same-origin', body: form ? body : body === undefined ? undefined : JSON.stringify(body),
@@ -55,6 +66,14 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   if (res.status === 401 && path !== '/auth/login') dispatchEvent(new Event('prism:signedout'))
   const d = data?.detail
   throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map((x: any) => `${x.loc?.at(-1)}: ${x.msg}`).join(', ') : `요청 실패(${res.status})`)
+}
+/** 파일 받기. 실패하면 이유를 화면에 보일 수 있게 링크 대신 직접 받는다. */
+export async function download(path: string) {
+  const res = await fetch(`/api${path}`, { credentials: 'same-origin' })
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.detail ?? `요청 실패(${res.status})`)
+  const a = document.createElement('a'), url = URL.createObjectURL(await res.blob())
+  a.href = url; a.download = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'prism-backup.zip'
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 export const formOf = (o: Record<string, string | Blob | null | undefined>) => {
   const f = new FormData()

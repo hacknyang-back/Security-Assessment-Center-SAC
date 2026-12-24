@@ -14,10 +14,10 @@
 | Python | dnspython | ISC |
 | Python | regex | Apache-2.0 AND CNRI-Python |
 | Python | typing_extensions | PSF-2.0 |
-| 화면 | react, react-dom, scheduler, cytoscape | MIT |
+| 화면 | react, react-dom, scheduler | MIT |
 | 화면 | HackNyang Shared Foundation(HSF) 1.0.0, 고치지 않고 복사(`web/public/hn`, LICENSE와 NOTICE 포함) | Apache-2.0 |
 
-빌드한 화면에 묶이는 react, react-dom, scheduler, cytoscape의 라이선스 원문은 `web/public/THIRD_PARTY_LICENSES.txt`에 있고 빌드 결과에 함께 들어갑니다.
+빌드한 화면에 묶이는 react, react-dom, scheduler의 라이선스 원문은 `web/public/THIRD_PARTY_LICENSES.txt`에 있고 빌드 결과에 함께 들어갑니다.
 
 ## 함께 넣은 자료(취약점 지식센터)
 

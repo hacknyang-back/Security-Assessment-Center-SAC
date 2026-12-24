@@ -23,18 +23,18 @@ def stat(ms):
 
 
 def seed(home):
-    """프로젝트 4개: 서버 100·1,000·5,000대의 목록, 그리고 그래프가 100개를 채우는 프로젝트."""
+    """프로젝트 5개: 서버 100·1,000·5,000대의 목록, 그리고 서버 60대(대상 128개)와 150대(한도 300개를 채움)의 그래프."""
     os.environ["PRISM_HOME"] = str(home)
     from prism import db, service as svc
     db.engine()
     s = db.SessionLocal()
     user = s.query(db.User).one()
     out = {}
-    for n in (100, 1000, 5000, 60):
+    for n in (100, 1000, 5000, 60, 150):
         p = svc.create_project(s, user, f"자산 {n}")
         s.flush()
         names = [f"srv-{i:05d}" for i in range(n)]
-        if n == 60:
+        if n in (60, 150):
             src = svc.source_id(s, p, "perf")
             svc.create_scope(s, p, user, "a" * 40, IMG, names)
             for i, name in enumerate(names):
@@ -131,10 +131,11 @@ def main():
                 print(f"\n자산 {n}개 (한 쪽 50개, 프로세스를 띄운 뒤 첫 요청 {first:.1f}ms)")
                 for label, q in (("첫 페이지", ""), ("전체 검색(일부 맞음)", "&q=srv-000"), ("전체 검색(맞는 것 없음)", "&q=없는이름")):
                     print(f"  {label}: {stat([timed(f'{A}?page=1&size=50{q}')[0] for _ in range(N)])}")
-            G = f"/api/projects/{pid[60]}"
-            g = timed(f"{G}/graph")[1].json()
-            print(f"\n그래프: 노드 {len(g['nodes'])}개, 연결 {len(g['edges'])}개, 묶은 대상 {g['grouped']}개")
-            print(f"  API: {stat([timed(f'{G}/graph')[0] for _ in range(50)])}")
+            for n in (60, 150):
+                G = f"/api/projects/{pid[n]}"
+                g = timed(f"{G}/graph")[1].json()
+                print(f"\n그래프(서버 {n}대): 대상 {len(g['nodes'])}개, 연결 {len(g['edges'])}개, 묶은 대상 {g['grouped']}개")
+                print(f"  API: {stat([timed(f'{G}/graph')[0] for _ in range(50)])}")
             first, r = timed("/api/knowledge")
             print(f"\n지식센터 자료: {len(r.content) / 1e6:.2f}MB, 압축해서 {int(r.headers['content-length']) / 1e6:.2f}MB, 프로세스를 띄운 뒤 첫 요청 {first:.1f}ms")
             print(f"  목록 전체: {stat([timed('/api/knowledge')[0] for _ in range(50)])}")
@@ -143,7 +144,6 @@ def main():
             with sync_playwright() as p:
                 b = p.chromium.launch()
                 state = {"cookies": [{"name": k.name, "value": k.value, "domain": "127.0.0.1", "path": "/"} for k in c.cookies.jar], "origins": []}
-                cold, warm = [], []
                 drawn = "performance.getEntriesByName('prism:graph').map(m => m.startTime)[0]"
 
                 def wait(page):
@@ -151,18 +151,20 @@ def main():
                         page.wait_for_timeout(50)
                     return t
 
-                for _ in range(SHOTS):
-                    page = b.new_context(viewport={"width": 1440, "height": 900}, storage_state=state).new_page()
-                    page.goto(f"{url}/#/graph?p={pid[60]}")
-                    cold.append(wait(page))
-                    page.goto(f"{url}/#/scope?p={pid[60]}")
-                    page.locator(".hn-main .hn-h1", has_text="검토 범위").wait_for()
-                    page.wait_for_timeout(400)
-                    t = page.evaluate("p => { performance.clearMarks(); location.hash = `#/graph?p=${p}`; return performance.now() }", pid[60])
-                    warm.append(wait(page) - t)
-                    page.context.close()
-                print(f"  첫 표시, 새 창에서 주소로 바로 열기(HTTP 캐시 없음, 앱과 글꼴까지 받음): {stat(cold)}")
-                print(f"  첫 표시, 다른 화면에서 그래프로 이동(라이브러리를 이미 받음): {stat(warm)}")
+                for n in (60, 150):
+                    cold, warm = [], []
+                    for _ in range(SHOTS):
+                        page = b.new_context(viewport={"width": 1440, "height": 900}, storage_state=state).new_page()
+                        page.goto(f"{url}/#/graph?p={pid[n]}")
+                        cold.append(wait(page))
+                        page.goto(f"{url}/#/scope?p={pid[n]}")
+                        page.locator(".hn-main .hn-h1", has_text="검토 범위").wait_for()
+                        page.wait_for_timeout(400)
+                        t = page.evaluate("p => { performance.clearMarks(); location.hash = `#/graph?p=${p}`; return performance.now() }", pid[n])
+                        warm.append(wait(page) - t)
+                        page.context.close()
+                    print(f"  서버 {n}대, 첫 표시, 새 창에서 주소로 바로 열기(HTTP 캐시 없음, 앱과 글꼴까지 받음): {stat(cold)}")
+                    print(f"  서버 {n}대, 첫 표시, 다른 화면에서 그래프로 이동: {stat(warm)}")
                 knowledge(b, url, state, stat)
                 b.close()
             rss = re.search(r"VmRSS:\s+(\d+)", Path(f"/proc/{(home / 'prism.pid').read_text().strip()}/status").read_text())

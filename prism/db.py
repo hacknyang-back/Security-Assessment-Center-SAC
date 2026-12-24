@@ -1,4 +1,5 @@
 """DB 모델. SQLite, 외래 키 강제, WAL. 원본 관측·사람의 해석·계산 결과를 다른 테이블에 두어 서로 덮어쓰지 않는다."""
+import json
 from datetime import datetime, timezone
 
 from sqlalchemy import (JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, event)
@@ -55,6 +56,7 @@ class Project(Base):
     created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     archived_at: Mapped[str | None] = mapped_column(String(32))
+    restored: Mapped[dict | None] = mapped_column(JSON)  # 백업에서 복원한 프로젝트면 원본의 이름, 백업한 시각과 사람
 
 
 class Member(Base):
@@ -275,6 +277,24 @@ class HostReport(Base):
     withdrawn_note: Mapped[str | None] = mapped_column(Text)
 
 
+class CloudReport(Base):
+    """소유자가 클라우드 수집기로 모아 올린 설정. 정해진 칸만 저장하고 원본 파일과 접속 정보는 남기지 않는다. 문제는 저장하지 않고 다시 계산한다."""
+    __tablename__ = "cloud_reports"
+    __table_args__ = (UniqueConstraint("project_id", "environment", "name", "sha256"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    environment: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(10))
+    name: Mapped[str] = mapped_column(String(120))
+    at: Mapped[str] = mapped_column(String(40))
+    imported_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    by: Mapped[str] = mapped_column(String(64))
+    sha256: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict] = mapped_column(JSON)
+    withdrawn_at: Mapped[str | None] = mapped_column(String(32))
+    withdrawn_note: Mapped[str | None] = mapped_column(Text)
+
+
 class TierMap(Base):
     """사람이 정한 연결: 선언, 서버, 컨테이너가 어느 계층(web·app·db)인가. 저장할 때마다 새 행이다."""
     __tablename__ = "tier_maps"
@@ -284,6 +304,99 @@ class TierMap(Base):
     links: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
     created_by: Mapped[str] = mapped_column(String(64))
+
+
+class ExtRun(Base):
+    """다른 도구의 결과 파일(SARIF)을 한 번 넣은 것. Prism이 측정한 발견(findings)과 섞지 않는다. 원본 파일은 남기지 않는다."""
+    __tablename__ = "ext_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str] = mapped_column(String(120))
+    version: Mapped[str] = mapped_column(String(60))
+    ai: Mapped[bool] = mapped_column(Boolean)  # AI가 만든 결과
+    commit: Mapped[str | None] = mapped_column(String(64))
+    complete: Mapped[bool] = mapped_column(Boolean)  # 도구가 끝까지 실행했다고 적었는가
+    filename: Mapped[str] = mapped_column(String(200))
+    sha256: Mapped[str] = mapped_column(String(64))
+    skipped: Mapped[dict] = mapped_column(JSON)
+    imported_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    by: Mapped[str] = mapped_column(String(64))
+    withdrawn_at: Mapped[str | None] = mapped_column(String(32))
+    withdrawn_note: Mapped[str | None] = mapped_column(Text)
+
+
+class ExtFinding(Base):
+    """다른 도구가 적은 문제 하나. 도구·규칙·파일·지문으로 묶는다. 사람이 확인하기 전에는 판정과 할 일에 쓰지 않는다."""
+    __tablename__ = "ext_findings"
+    __table_args__ = (UniqueConstraint("project_id", "tool", "key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str] = mapped_column(String(120))
+    key: Mapped[str] = mapped_column(String(64))
+    data: Mapped[dict] = mapped_column(JSON)
+    review: Mapped[str | None] = mapped_column(String(16))  # confirmed | dismissed | resolved. 사람이 정한다
+    review_reason: Mapped[str | None] = mapped_column(Text)
+    review_by: Mapped[str | None] = mapped_column(String(64))
+    review_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class ExtSighting(Base):
+    __tablename__ = "ext_sightings"
+    finding_id: Mapped[int] = mapped_column(ForeignKey("ext_findings.id", ondelete="CASCADE"), primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("ext_runs.id", ondelete="CASCADE"), primary_key=True, index=True)
+    data: Mapped[dict] = mapped_column(JSON)  # 그 파일이 적은 내용. 잘못 넣은 파일을 제외하면 앞 파일의 내용으로 돌아간다
+    was: Mapped[dict | None] = mapped_column(JSON)  # 이 파일 때문에 Prism이 사람의 확인을 되돌렸다면, 그 앞의 확인
+
+
+class AiLink(Base):
+    """AI 프로그램 하나를 프로젝트 하나에 잠시 잇는 토큰(해시만 저장). 만든 사람의 로그인이 끝나면 함께 끝난다."""
+    __tablename__ = "ai_links"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("sessions.id", ondelete="SET NULL"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    client: Mapped[str] = mapped_column(String(80))  # 사람이 적은 AI 프로그램의 이름
+    can_write: Mapped[bool] = mapped_column(Boolean, default=False)  # 의견 저장
+    created_at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    expires_at: Mapped[str] = mapped_column(String(32))
+    revoked_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class AiCall(Base):
+    """AI가 무엇을 읽고 무엇을 하려 했는지. 거부한 것도 남긴다."""
+    __tablename__ = "ai_calls"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    link_id: Mapped[int] = mapped_column(ForeignKey("ai_links.id", ondelete="CASCADE"), index=True)
+    at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    what: Mapped[str] = mapped_column(String(80))
+    target: Mapped[str] = mapped_column(String(200))
+    refused: Mapped[str | None] = mapped_column(String(200))
+
+
+class AiOpinion(Base):
+    """AI의 의견. 근거 ID를 서버가 확인한 것만 남긴다. 사람이 읽어도 판정과 발견의 상태는 저절로 바뀌지 않는다."""
+    __tablename__ = "ai_opinions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    client: Mapped[str] = mapped_column(String(80))
+    asked_by: Mapped[str] = mapped_column(String(64))  # 연결을 만든 사람
+    at: Mapped[str] = mapped_column(String(32), default=utcnow)
+    text: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[dict] = mapped_column(JSON)  # {근거 ID: 그때 내용의 해시}
+    review: Mapped[str | None] = mapped_column(String(16))  # useful | wrong
+    review_note: Mapped[str | None] = mapped_column(Text)
+    review_by: Mapped[str | None] = mapped_column(String(64))
+    review_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class GraphLayout(Base):
+    """사람이 옮긴 그래프 배치. 프로젝트마다 하나다."""
+    __tablename__ = "graph_layouts"
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    positions: Mapped[dict] = mapped_column(JSON)
+    by: Mapped[str] = mapped_column(String(64))
+    at: Mapped[str] = mapped_column(String(32))
 
 
 class Audit(Base):
@@ -306,12 +419,19 @@ def lock(session, *_):
     session.connection().exec_driver_sql("UPDATE projects SET id = id WHERE 0")
 
 
+def dump(v):
+    """응답으로 다시 내보낼 수 있는 것만 저장한다. NaN이나 짝 없는 유니코드 조각이 한 번 들어오면 그 화면은 계속 열리지 않는다."""
+    out = json.dumps(v, ensure_ascii=False, allow_nan=False)
+    out.encode()
+    return out
+
+
 def engine():
     global _engine
     if _engine is None:
         config.HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
         _engine = create_engine(f"sqlite:///{config.path('prism.db')}", connect_args={"check_same_thread": False, "timeout": 30},
-                                hide_parameters=True)  # 오류 로그에 저장하던 값을 남기지 않는다
+                                json_serializer=dump, hide_parameters=True)  # 오류 로그에 저장하던 값을 남기지 않는다
 
         @event.listens_for(_engine, "connect")
         def _pragmas(conn, _):
