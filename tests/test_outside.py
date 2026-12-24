@@ -238,6 +238,36 @@ def test_withdrawing_a_wrong_file_restores_what_it_changed(web):
     assert (z["lines"], z["severity"], z["review"], z["review_by"], z["review_reason"]) == ([10], "LOW", "resolved", "owner", "고침")
 
 
+def test_withdrawing_one_file_does_not_hide_what_a_later_file_shows(web):
+    """제외한 파일이 다시 연 문제가 그 뒤의 다른 파일에도 있으면 다시 연 채로 둔다."""
+    P, twice = project(web), lambda *n: doc(*(bare(x, "a.py", "r") for x in n), tool="t")
+    drop = lambda i: web("POST", f"{P}/outside/{web('GET', f'{P}/outside')['files'][i]['id']}/withdraw", json={"reason": "잘못 넣음"})  # noqa: E731  0이 가장 늦은 파일
+    see = lambda: (lambda x: (x["review"], x["review_by"]))(rows(web, P)[0])  # noqa: E731
+    say = lambda d: web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": d, "reason": "봄"})  # noqa: E731
+    put(web, P, twice(1)), say("resolved"), put(web, P, twice(2)), put(web, P, twice(3))
+    drop(1)
+    assert see() == ("confirmed", "Prism")
+    drop(0)
+    assert see() == ("resolved", "owner")
+    say("dismissed"), put(web, P, twice(1, 2, 3)), put(web, P, twice(4, 5)), put(web, P, twice(6))
+    drop(2)
+    assert see() == (None, "Prism") and "1곳에서 2곳" in rows(web, P)[0]["review_reason"]
+    drop(1)
+    assert see() == ("dismissed", "owner")
+    # 사람이 다시 본 뒤에 또 열린 문제는, 그 전 파일을 제외해도 옛 확인으로 돌아가지 않는다
+    put(web, P, twice(1, 2)), say("dismissed"), put(web, P, twice(1, 2, 3))
+    drop(1)
+    assert see() == (None, "Prism")
+
+
+def test_secrets_in_file_places_are_masked(web, home):
+    """비밀번호에 /가 들어 있으면 폴더로 나누기 전에 가려야 한다."""
+    P, places = project(web), ("https://bob:Hunter2/Winter9@git.example.com/a.py", "/srv/app/ghp_" + "Ab1" * 12 + "/b.py", "src/password=Hunter2/Winter9")
+    put(web, P, doc(*(bare(1, p, f"r{n}") for n, p in enumerate(places)), tool="t"))
+    seen = json.dumps(rows(web, P))
+    assert "Hunter2" not in seen and "Winter9" not in seen and "ghp_" not in seen
+
+
 def test_rules_kept_in_extensions(web):
     """CodeQL은 규칙을 tool.extensions에 두고 결과에서 번호로 가리킨다. 언어마다 만든 파일은 서로 비교하지 않는다."""
     P = project(web)

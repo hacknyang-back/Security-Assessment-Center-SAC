@@ -273,6 +273,8 @@ def _empty(user):
 def _load(s, p, user, model, rows, ids, raws, written):
     table, made = model.__table__, []
     known = {c.name for c in table.columns if _target(c) != "projects"} - {KEPT.get(model)}
+    if "id" in table.columns and len({r["id"] for r in rows if type(r.get("id")) is int}) != len(rows):  # 번호가 겹치면 원본 파일 하나를 여러 번 쓰게 할 수 있다
+        raise Problem("백업에 든 기록의 번호가 없거나 겹칩니다")
     for r in rows:
         if odd := set(r) - known:
             raise Problem(f"이 Prism이 모르는 칸이 들어 있습니다({table.name}.{sorted(odd)[0][:40]}). 더 새로운 Prism에서 만든 백업일 수 있습니다")

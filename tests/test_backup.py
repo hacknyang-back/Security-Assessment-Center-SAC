@@ -199,6 +199,15 @@ def test_huge_and_parallel_restores_are_refused(web, P, monkeypatch):
     assert "한도" in bring(web, raw, 400)["detail"] and "너무 커서" in web("GET", f"{P}/backup", 400)["detail"]
 
 
+def test_one_original_file_is_written_once(web, P):
+    """같은 번호의 반입 기록을 늘려, 작은 백업으로 원본 파일을 수없이 쓰게 하지 못한다."""
+    raw = web("GET", f"{P}/backup").content
+    twin = edit(raw, lambda h, d: d["tables"]["imports"].append(d["tables"]["imports"][0] | {"uuid": "0" * 8 + d["tables"]["imports"][0]["uuid"][8:]}))
+    before = sorted(config.path("imports").iterdir())
+    assert "번호" in bring(web, twin, 400, save=False)["detail"] and "번호" in bring(web, twin, 400)["detail"]
+    assert sorted(config.path("imports").iterdir()) == before
+
+
 def test_other_people_can_save_while_a_backup_is_checked(web, P, monkeypatch):
     """검사하는 동안에는 실제 DB의 쓰기 잠금을 잡지 않는다."""
     raw, real, saved = web("GET", f"{P}/backup").content, backup.views.report_html, []

@@ -20,7 +20,8 @@ HIDDEN = re.compile(r"\*{3}|REDACTED|\[가림\]", re.I)
 # 저장하는 내용의 모양. 백업에서 복원할 때 이 모양이 아니면 받지 않는다
 DATA = {"rule": r"(?s).{1,200}", "severity": (None, "CRITICAL|HIGH|MEDIUM|LOW"), "severity_raw": r"(?s).{0,40}", "title": r"(?s).{0,400}", "message": r"(?s).{0,4000}", "file": r"(?s).{0,600}",
         "confidence": r"(?s).{0,40}", "unsure": bool, "lines": [10 ** 8], "count": sarif.MAX_RESULTS}
-WAS = {"review": "|".join(REVIEW), "review_reason": (None, r"(?s).{0,1000}"), "review_by": (None, r"(?s).{0,64}"), "review_at": (None, r"(?s).{0,40}")}
+REVIEWED = {"review": "|".join(REVIEW), "review_reason": (None, r"(?s).{0,1000}"), "review_by": (None, r"(?s).{0,64}"), "review_at": (None, r"(?s).{0,40}")}
+WAS = REVIEWED | {"count": sarif.MAX_RESULTS}  # 다시 열기 전에 사람이 확인한 내용과 그때의 개수
 NEAR = 3  # 줄 번호가 이만큼 가까우면 '같은 문제일 수 있음'으로 잇는다. 합치지는 않는다
 ONE = threading.Lock()  # 파일 하나가 1GB까지 쓸 수 있어 한 번에 하나만 읽는다
 Problem = svc.Problem
@@ -122,18 +123,26 @@ def add(s, project, user, raw, filename, ai, commit, save):
                 if not f:
                     f = rows[k] = db.ExtFinding(project_id=project.id, tool=name, key=k, data=x)
                     s.add(f)
-                more = f.review == "dismissed" and x["count"] > f.data["count"]  # 줄 번호로는 어느 것이 늘었는지 알 수 없어 다시 보게 한다
-                was = {c: getattr(f, c) for c in WAS} if f.review == "resolved" or more else None
-                marks.append((f, x, was))
-                if was:
-                    f.review, f.review_reason = (None, f"문제 아님으로 적은 뒤 같은 것이 {f.data['count']}곳에서 {x['count']}곳으로 늘어 다시 확인해야 함") if more else ("confirmed", "고쳤다고 적은 뒤에 넣은 결과에 또 나옴")
-                    f.review_by, f.review_at = "Prism", svc.now()
+                was = {c: getattr(f, c) for c in REVIEWED} | {"count": f.data["count"]}
+                again = _again(was, x)
+                marks.append((f, x, was if again else None))
+                if again:
+                    f.review, f.review_reason, f.review_by, f.review_at = *again, "Prism", svc.now()
                 f.data = x
             s.flush()
             s.add_all(db.ExtSighting(finding_id=f.id, run_id=run.id, data=x, was=was) for f, x, was in marks)
             svc.audit(s, project, user, "outside.add", tool=name, file=filename, found=len(found))
         out.append(view | {"rows": [_place(x) for x in list(found.values())[:100]]})
     return {"saved": bool(save), "tools": out}
+
+
+def _again(was, x):
+    """사람이 확인한 뒤에 나온 결과 x 때문에 다시 열어야 하면 (새 확인, 까닭)."""
+    if was["review"] == "resolved":
+        return "confirmed", "고쳤다고 적은 뒤에 넣은 결과에 또 나옴"
+    if was["review"] == "dismissed" and x["count"] > was["count"]:  # 줄 번호로는 어느 것이 늘었는지 알 수 없어 다시 보게 한다
+        return None, f"문제 아님으로 적은 뒤 같은 것이 {was['count']}곳에서 {x['count']}곳으로 늘어 다시 확인해야 함"
+    return None
 
 
 def withdraw(s, project, user, run_id, reason):
@@ -146,14 +155,23 @@ def withdraw(s, project, user, run_id, reason):
     if not r.withdrawn_at:
         r.withdrawn_at, r.withdrawn_note = svc.now(), f"{reason.strip()[:500]} ({user.username})"
         s.flush()
-        left = {}  # 제외하지 않은 파일이 마지막으로 적은 내용
-        for x in s.scalars(select(db.ExtSighting).join(db.ExtRun).where(db.ExtRun.project_id == project.id, db.ExtRun.tool == r.tool, db.ExtRun.withdrawn_at.is_(None)).order_by(db.ExtSighting.run_id)):
-            left[x.finding_id] = x.data
+        left, later = {}, {}  # 제외하지 않은 파일이 마지막으로 적은 내용, 이 파일보다 뒤에 넣은 것
+        for x, gone in s.execute(select(db.ExtSighting, db.ExtRun.withdrawn_at).join(db.ExtRun).where(db.ExtRun.project_id == project.id, db.ExtRun.tool == r.tool).order_by(db.ExtSighting.run_id)):
+            if not gone:
+                left[x.finding_id] = x.data
+            if x.run_id > r.id:
+                later.setdefault(x.finding_id, []).append((x, gone))
         for x, f in s.execute(select(db.ExtSighting, db.ExtFinding).join(db.ExtFinding, db.ExtFinding.id == db.ExtSighting.finding_id).where(db.ExtSighting.run_id == r.id)):
-            f.data = left.get(f.id, f.data)
-            if x.was and f.review_by == "Prism":  # 그 뒤에 사람이 다시 확인했으면 그대로 둔다
-                for c in WAS:
+            f.data, after = left.get(f.id, f.data), later.get(f.id, [])
+            if not x.was or f.review_by != "Prism" or any(y.was for y, _ in after):
+                continue  # 그 뒤에 사람이 다시 확인했으면 그대로 둔다
+            y = next((y for y, gone in after if not gone and _again(x.was, y.data)), None)
+            if y:  # 뒤에 넣은 파일에도 있다. 다시 연 채로 두고, 그 파일도 제외하면 그때 되돌린다
+                y.was, (f.review, f.review_reason) = x.was, _again(x.was, y.data)
+            else:
+                for c in REVIEWED:
                     setattr(f, c, x.was[c])
+            x.was = None
         svc.audit(s, project, user, "outside.withdraw", tool=r.tool, file=r.filename, reason=reason[:500])
 
 

@@ -25,4 +25,8 @@ def _words(text):
 
 def mask_path(p):
     """저장소 안의 파일 위치. 폴더마다 따로 가려서, 긴 경로가 통째로 비밀값으로 보여 지워지지 않게 한다."""
-    return PATHISH.sub("[내부 경로]", p) if re.match(r"/|[A-Za-z]:\\", p) else "/".join(mask(x, True) for x in p.split("/"))
+    for q in SECRETISH[:-1]:  # /가 든 비밀번호는 나누면 모양을 잃는다
+        p = q.sub("[가림]", p)
+    if re.match(r"/|[A-Za-z]:\\", p):
+        p = PATHISH.sub("[내부 경로]", p)
+    return "/".join(mask(x, True) for x in p.split("/"))
