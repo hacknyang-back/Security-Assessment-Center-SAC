@@ -147,6 +147,16 @@ BREAK = {
     "판정 규칙": lambda h, d: d["project"].update(rule="my-rule/1"),
     "실행 번호": lambda h, d: d["tables"]["scan_runs"][0].update(uuid="../../etc/passwd"),
     "표가 목록이 아님": lambda h, d: d["tables"].update(findings={"a": 1}),
+    "숫자가 아닌 값": lambda h, d: d["tables"]["graph_layouts"][0].update(positions={"a": [float("nan"), 1]}),
+    "무한대": lambda h, d: d["tables"]["scan_runs"][0].update(progress={"n": float("inf")}),
+    "짝 없는 유니코드": lambda h, d: h.update(made_by="\ud800"),
+    "자료 안의 짝 없는 유니코드": lambda h, d: d["tables"]["scopes"][0].update(not_applicable={"C6": {"reason": "\ud800", "by": "owner"}}),
+    "서버 이름의 모양": lambda h, d: d["tables"]["scopes"][0].update(instances={"a": 1}),
+    "해당 없음의 모양": lambda h, d: d["tables"]["scopes"][0].update(not_applicable={"C6": "x"}),
+    "배치의 모양": lambda h, d: d["tables"]["graph_layouts"][0].update(positions={"a": [1]}),
+    "감사 기록의 모양": lambda h, d: d["tables"]["audit"][0].update(detail="x"),
+    "원본 파일의 위치": lambda h, d: d["tables"]["imports"][0].update(raw_path="../outside.txt"),
+    "사이트 확인 값": lambda h, d: d["tables"].update(site_approvals=[{"id": 1, "token": "a" * 32}]),
 }
 
 
@@ -155,6 +165,18 @@ def test_changed_backup_is_refused_and_leaves_nothing(web, P, why):
     raw, files = web("GET", f"{P}/backup").content, sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()])
     bring(web, edit(raw, BREAK[why]), 400)
     assert len(web("GET", "/api/projects")) == 1 and sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()]) == files
+
+
+def test_export_reads_only_its_own_files(web, P, home):
+    """DB에 엉뚱한 위치가 적혀 있어도 imports 폴더 밖의 파일은 백업에 들어가지 않는다."""
+    (home / "outside.txt").write_text("TOP-SECRET")
+    s = db.SessionLocal()
+    for i, bad in zip(s.query(db.Import), ("../outside.txt", str(home / "outside.txt"))):
+        i.raw_path = bad
+    s.commit()
+    s.close()
+    with zipfile.ZipFile(io.BytesIO(web("GET", f"{P}/backup").content)) as z:
+        assert b"TOP-SECRET" not in b"".join(z.read(n) for n in z.namelist()) and not {"imports/1.raw", "imports/2.raw"} & set(z.namelist())
 
 
 def test_damaged_files_are_refused(web, P):

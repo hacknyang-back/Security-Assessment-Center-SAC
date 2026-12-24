@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 
 from . import __version__, auth, db, findings as F, outside, service as svc, views
 from .mask import mask, mask_path
-from .sarif import BAD
+from .sarif import visible
 
 MODERN, LEGACY = "2026-07-28", ("2025-11-25", "2025-06-18", "2025-03-26")
 META = "io.modelcontextprotocol/"
@@ -40,7 +40,7 @@ class Refused(ValueError):
 def clean(v, key=""):
     """AI에게 보내는 모든 글이 지나는 곳: 비밀값과 내부 경로를 가리고, 보이지 않는 문자를 지우고, 길이를 줄인다."""
     if isinstance(v, str):
-        return (mask_path if key == "file" else mask)(BAD.sub("", v))[:2000]
+        return (mask_path if key == "file" else mask)(visible(v))[:2000]
     if isinstance(v, dict):
         return {k: clean(x, k) for k, x in v.items() if x is not None}
     return [clean(x, key) for x in v] if isinstance(v, (list, tuple, set)) else v
@@ -189,7 +189,7 @@ def trouble(s, link):
 
 
 def connect(s, project, user, session, client, write, minutes, consent):
-    client = BAD.sub("", client or "").strip()
+    client = visible(client or "").strip()
     if consent is not True:
         raise svc.Problem("무엇이 어디로 가는지 확인했다는 표시가 있어야 연결을 만듭니다")
     if not 1 <= len(client) <= 80:
@@ -259,7 +259,7 @@ def _tools(link):
 def _call(s, project, link, name, args):
     """도구 하나를 부르고 기록한다. 거부한 것도 이유와 함께 남긴다. 반환: (결과 글, 오류인가)."""
     def log(refused=None):
-        s.add(db.AiCall(link_id=link.id, what=mask(BAD.sub("", name))[:80], target=mask(BAD.sub("", json.dumps(args, ensure_ascii=False, default=str)))[:200], refused=refused and mask(refused)[:200]))
+        s.add(db.AiCall(link_id=link.id, what=mask(visible(name))[:80], target=mask(visible(json.dumps(args, ensure_ascii=False, default=str)))[:200], refused=refused and mask(refused)[:200]))
         s.commit()
 
     if s.scalar(select(func.count()).select_from(db.AiCall).where(db.AiCall.link_id == link.id)) >= MAX_CALLS:

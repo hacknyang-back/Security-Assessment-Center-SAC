@@ -930,3 +930,12 @@ def test_offline_install_says_why_and_changes_nothing(web, home, monkeypatch, ca
     assert r.status_code == 502 and "내려받지 못" in r.json()["detail"]
     assert tools.check("gitleaks")["status"] == "missing"
     assert cli.main(["tools", "install"]) == 2 and "내려받지 못" in capsys.readouterr().err
+
+
+def test_text_that_cannot_be_read_back_is_not_stored(web):
+    """짝이 없는 유니코드 조각이 JSON 칸에 들어가면 그 뒤로 목록이 계속 열리지 않았다."""
+    P = project(web)
+    before = web("GET", f"{P}/scopes")
+    for part in ('"instances":["z"],"not_applicable":{"C6":{"reason":"\\ud800x"}}', '"instances":["\\ud800"]', '"instances":["z"],"note":"\\ud800"'):
+        web("POST", f"{P}/scopes", 400, content=('{"commit":"%s",%s}' % ("3" * 40, part)).encode(), headers={"content-type": "application/json"})
+        assert web("GET", f"{P}/scopes") == before

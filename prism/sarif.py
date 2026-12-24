@@ -10,15 +10,20 @@ from urllib.parse import unquote
 MAX_RUNS, MAX_RESULTS = 20, 10_000
 LEVEL = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": None}
 AI_TOOLS = ("security-audit-",)  # Cloudflare security-audit 스킬: security-audit-unit-review, security-audit-diff-review
-BAD = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ud800-\udfff]")  # 보이지 않거나 글자 방향을 바꾸는 문자
+BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")  # 글자로 분류되지만 화면에 아무것도 보이지 않는 것
 
 
 class Bad(ValueError):
     """사용자에게 그대로 보여 줄 이유."""
 
 
+def visible(v):
+    """사람 눈에 보이는 글자만 남긴다. 목록에 적은 문자만 지우면 새로 나온 숨은 문자가 빠져나가므로, 유니코드 분류로 거른다."""
+    return BLANK.sub("", "".join(c if c.isprintable() or c in "\n\t" else " " if c.isspace() and c > "\x7f" else "" for c in v))
+
+
 def text(v, limit):
-    return BAD.sub("", v)[:limit].strip() if isinstance(v, str) else ""
+    return visible(v[:limit * 4])[:limit].strip() if isinstance(v, str) else ""
 
 
 def d(v):

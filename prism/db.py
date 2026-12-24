@@ -1,4 +1,5 @@
 """DB 모델. SQLite, 외래 키 강제, WAL. 원본 관측·사람의 해석·계산 결과를 다른 테이블에 두어 서로 덮어쓰지 않는다."""
+import json
 from datetime import datetime, timezone
 
 from sqlalchemy import (JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, event)
@@ -398,12 +399,19 @@ def lock(session, *_):
     session.connection().exec_driver_sql("UPDATE projects SET id = id WHERE 0")
 
 
+def dump(v):
+    """응답으로 다시 내보낼 수 있는 것만 저장한다. NaN이나 짝 없는 유니코드 조각이 한 번 들어오면 그 화면은 계속 열리지 않는다."""
+    out = json.dumps(v, ensure_ascii=False, allow_nan=False)
+    out.encode()
+    return out
+
+
 def engine():
     global _engine
     if _engine is None:
         config.HOME.mkdir(parents=True, exist_ok=True, mode=0o700)
         _engine = create_engine(f"sqlite:///{config.path('prism.db')}", connect_args={"check_same_thread": False, "timeout": 30},
-                                hide_parameters=True)  # 오류 로그에 저장하던 값을 남기지 않는다
+                                json_serializer=dump, hide_parameters=True)  # 오류 로그에 저장하던 값을 남기지 않는다
 
         @event.listens_for(_engine, "connect")
         def _pragmas(conn, _):

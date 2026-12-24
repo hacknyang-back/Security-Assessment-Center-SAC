@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import StatementError
 from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -50,6 +51,14 @@ async def headers(request: Request, call_next):
 @app.exception_handler(svc.Problem)
 async def problem(request, exc):
     return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@app.exception_handler(UnicodeEncodeError)
+@app.exception_handler(StatementError)
+async def unwritable(request, exc):
+    if not isinstance(getattr(exc, "orig", exc), UnicodeEncodeError):
+        raise exc
+    return JSONResponse({"detail": "저장할 수 없는 문자(짝이 없는 유니코드 조각)가 들어 있습니다"}, status_code=400)
 
 
 Db = Depends(auth.get_db)

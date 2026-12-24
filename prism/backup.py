@@ -21,12 +21,21 @@ TABLES = ((db.Scope, None), (db.Asset, None), (db.ScanRun, None), (db.Finding, N
           (db.TierMap, None), (db.ExtRun, None), (db.ExtFinding, None), (db.ExtSighting, db.ExtFinding), (db.AiOpinion, None), (db.GraphLayout, None), (db.Audit, None))
 NAMES = {m.__tablename__: m for m, _ in TABLES}
 PROJECT = ("name", "kind", "rule", "environment")
+KEPT = {db.SiteApproval: "token", db.Import: "raw_path"}  # 백업에 넣지 않고, 백업에 적혀 있어도 받지 않는 칸. 서버가 새로 정한다
+SHAPE = {"instances": list, "image": (dict, str)}  # JSON 칸의 모양. 적지 않은 것은 dict
+CHECK = {"instances": lambda v: all(isinstance(x, str) and len(x) <= 120 for x in v), "not_applicable": lambda v: all(isinstance(x, dict) and isinstance(x.get("reason"), str) for x in v.values()),
+         "positions": lambda v: all(isinstance(xy, list) and len(xy) == 2 and all(type(n) in (int, float) and abs(n) <= 100_000 for n in xy) for xy in v.values())}
 Problem = svc.Problem
 
 
 def _target(col):
     """이 칸이 가리키는 표의 이름."""
     return next((f.column.table.name for f in col.foreign_keys), None)
+
+
+def _raw(name):
+    """원본 사본의 위치. 서버가 지은 이름만 받는다. 다른 이름이면 imports 폴더 밖의 파일일 수 있다."""
+    return p if re.fullmatch(r"[0-9a-f-]{36}\.raw", name or "") and (p := config.path("imports", name)).is_file() and not p.is_symlink() else None
 
 
 def _states(s, project, at):
@@ -39,7 +48,7 @@ def export(s, project, user, dest):
     db.lock(s)
     made, names = svc.now(), dict(s.execute(select(db.User.id, db.User.username)).all())
     data, raws, big = {}, {}, Problem("프로젝트가 너무 커서 한 파일로 백업하지 못합니다. 서버의 데이터 폴더를 통째로 백업하세요(README의 백업)")
-    kept = [p for i in s.scalars(select(db.Import.raw_path).where(db.Import.project_id == project.id)) if i and (p := config.path("imports", i)).exists()]
+    kept = [p for i in s.scalars(select(db.Import.raw_path).where(db.Import.project_id == project.id)) if (p := _raw(i))]
     if sum(p.stat().st_size for p in kept) > MAX_TOTAL:
         raise big
     for model, parent in TABLES:
@@ -50,11 +59,9 @@ def export(s, project, user, dest):
             for c in model.__table__.columns:
                 if _target(c) == "users":
                     out[c.name] = names.get(out[c.name])
-            if model is db.SiteApproval:
-                out.pop("token")
-            if model is db.Import and (name := out.pop("raw_path")):
-                if (p := config.path("imports", name)).exists():
-                    raws[f"imports/{row.id}.raw"] = p.read_bytes()
+            own = out.pop(KEPT[model]) if model in KEPT else None
+            if model is db.Import and (p := _raw(own)):
+                raws[f"imports/{row.id}.raw"] = p.read_bytes()
             rows.append(out)
         data[model.__tablename__] = rows
     body = json.dumps({"project": {k: getattr(project, k) for k in PROJECT}, "tables": data}, ensure_ascii=False).encode()
@@ -74,7 +81,9 @@ def export(s, project, user, dest):
 
 def _json(raw):
     try:
-        return json.loads(raw)
+        out = json.loads(raw)
+        db.dump(out)  # NaN, 무한대, 짝 없는 유니코드 조각은 저장해도 다시 읽을 수 없다
+        return out
     except (ValueError, RecursionError) as e:
         raise Problem("백업 파일이 손상되었습니다: JSON을 읽지 못함") from e
 
@@ -121,7 +130,7 @@ def _value(col, v):
     if v is None:
         ok = col.nullable
     elif isinstance(col.type, JSON):
-        ok = True
+        ok = isinstance(v, SHAPE.get(col.name, dict)) and CHECK.get(col.name, lambda x: True)(v)
     elif isinstance(col.type, Boolean):
         ok = isinstance(v, bool)
     elif isinstance(col.type, Integer):
@@ -172,7 +181,7 @@ def restore(s, user, path, name, save):
 
 def _load(s, p, user, model, rows, ids, raws, written):
     table, made = model.__table__, []
-    known = {c.name for c in table.columns if _target(c) != "projects"} - ({"token"} if model is db.SiteApproval else set())
+    known = {c.name for c in table.columns if _target(c) != "projects"} - {KEPT.get(model)}
     for r in rows:
         if odd := set(r) - known:
             raise Problem(f"이 Prism이 모르는 칸이 들어 있습니다({table.name}.{sorted(odd)[0][:40]}). 더 새로운 Prism에서 만든 백업일 수 있습니다")
