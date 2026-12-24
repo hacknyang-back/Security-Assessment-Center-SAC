@@ -284,7 +284,7 @@ def test_shop_in_browser(site, page):
 
     # 그래프에서 app-b를 눌러 재검토 이유와 부족한 근거를 본다
     nav(page, "관계 그래프")
-    expect(page.locator(".cy canvas").first).to_be_visible()
+    expect(page.locator(".cy-node").first).to_be_visible()
     page.wait_for_timeout(400)
     shot(page, "graph")
     page.get_by_label("대상 고르기", exact=True).select_option("server:app-b")
@@ -320,9 +320,9 @@ def test_shop_in_browser(site, page):
 
 
 def click_node(page, node):
-    """Cytoscape가 그린 위치를 실제 마우스로 누른다."""
-    at = page.evaluate("""id => { const el = document.querySelector('.cy'), p = el._cyreg.cy.getElementById(id).renderedPosition(), r = el.getBoundingClientRect(); return [r.x + p.x, r.y + p.y] }""", node)
-    page.mouse.click(*at)
+    """화면에 그려진 자리를 실제 마우스로 누른다."""
+    box = page.locator(f'.cy-node[data-id="{node}"]').bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
 
 def test_lesson_in_browser(site, page):
@@ -577,7 +577,7 @@ def test_knowledge_center_in_browser(site, page):
 
 
 SIZES = [(1440, 900), (1366, 768), (1920, 1080), (1024, 768), (390, 844)]
-VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts",
+VIEWS = ["projects", "scan", "results", "findings", "trust", "scope", "evidence", "judgment", "graph", "report", "settings", "tiers", "site", "hosts", "outside", "ai",
          "knowledge", "knowledge?card=log4shell", "knowledge?card=shai-hulud", "knowledge?cve=CVE-2020-1938", "knowledge?kind=all&y=2026&m=11"]
 
 

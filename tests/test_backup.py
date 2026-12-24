@@ -1,0 +1,183 @@
+"""백업과 복원(A10): 원본과 분리된 새 프로젝트, 참조 id와 근거의 연결과 판정이 원본과 같음. 손상되거나 고친 백업은 거부하고 아무것도 남기지 않는다."""
+import hashlib
+import io
+import json
+import zipfile
+
+import pytest
+
+from prism import backup, config, db
+
+from .test_ai import Agent, connect
+from .test_api import C2, Web, full_evidence, home, project, report, run_scan, states, web  # noqa: F401
+from .test_deploy import approve, check
+from .test_outside import doc, put, result, rows
+
+T1, T2 = "s1" * 8, "s2" * 8
+
+
+@pytest.fixture
+def P(web, monkeypatch):
+    """점검, 판정, 승인, 가져온 결과, AI 의견, 그래프 배치까지 있는 프로젝트."""
+    P = project(web, members=[("viewer", "viewer")])
+    full_evidence(web, P, monkeypatch)
+    f = web("GET", f"{P}/findings")["rows"][0]
+    web("POST", f"{P}/findings/{f['id']}/status", json={"status": "false_positive", "reason": "시험용"})
+    put(web, P, doc(result()))
+    web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": "confirmed", "reason": "읽음"})
+    e = web("GET", f"{P}/observations")["rows"][0]["oid"]
+    assert not Agent(connect(web, P)["token"]).tool("save_opinion", text="근거 셋을 읽고 남긴 의견입니다.", evidence=[f"f{f['id']}", f"e{e}", f"x{rows(web, P)[0]['id']}"])[0]
+    node = web("GET", f"{P}/graph")["nodes"][0]["id"]
+    web("POST", f"{P}/graph/layout", json={"positions": {node: [10.5, -3]}})
+    j = web("GET", f"{P}/judgments")[0]
+    web("POST", f"{P}/judgments/{j['id']}/decisions", json={"kind": "comment", "comment": "확인함"})
+    return P
+
+
+def bring(web, raw, want=200, save=True, name=""):
+    return web("POST", "/api/restore", want, files={"file": ("b.zip", raw)}, data={"save": "true" if save else "false", "name": name})
+
+
+def edit(raw, change=None, files=None, fix=True):
+    """백업의 내용을 고쳐 다시 묶는다. fix면 해시 목록도 맞게 고친다."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    head, data = json.loads(parts["manifest.json"]), json.loads(parts["data.json"])
+    if change:
+        change(head, data)
+    parts |= {"data.json": json.dumps(data).encode(), **(files or {})}
+    if fix:
+        head["files"] = {n: {"sha256": hashlib.sha256(b).hexdigest(), "size": len(b)} for n, b in parts.items() if n != "manifest.json"}
+    parts["manifest.json"] = json.dumps(head).encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, b in parts.items():
+            z.writestr(n, b)
+    return out.getvalue()
+
+
+def shape(web, P):
+    """id를 뺀 프로젝트의 모습."""
+    j, g, t = web("GET", f"{P}/judgment"), web("GET", f"{P}/graph"), web("GET", f"{P}/trust")
+    fs = web("GET", f"{P}/findings")["rows"]
+    return {"states": states(j), "eligible": j["eligible"], "reasons": [c["reason"] for c in j["checks"].values()], "evidence": {c: x["evidence"] for c, x in j["checks"].items()},
+            "nodes": [(n["id"], n["label"]) for n in g["nodes"]], "edges": len(g["edges"]), "layout": g["layout"], "areas": [(a["key"], a["state"], a["note"]) for a in t["areas"]],
+            "findings": sorted((f["rule"], f["file"], f["status"], f["status_reason"] or "") for f in fs), "outside": [(x["rule"], x["state"], x["review"]) for x in rows(web, P)],
+            "opinions": [(o["text"], [(r["label"], r["changed"]) for r in o["evidence"]]) for o in web("GET", f"{P}/ai")["opinions"]],
+            "observations": [(o["id"], o["kind"], o["at"]) for o in web("GET", f"{P}/observations")["rows"]], "scopes": len(web("GET", f"{P}/scopes")),
+            "judgments": [(x["as_of"], x["trigger"]) for x in web("GET", f"{P}/judgments")]}
+
+
+def test_a10_restore_is_a_separate_identical_project(web, P):
+    raw = web("GET", f"{P}/backup").content
+    seen = bring(web, raw, save=False)
+    assert seen["counts"]["findings"] == 2 and not seen["saved"] and len(web("GET", "/api/projects")) == 1
+    before = shape(web, P)
+    r = bring(web, raw)
+    assert r["same_judgment"] is True and r["name"] == "shop (복원)"
+    Q = f"/api/projects/{r['id']}"
+    assert shape(web, Q) == before
+    q = web("GET", Q)
+    assert q["restored"]["made_by"] == "owner" and web("GET", P)["restored"] is None
+    Web("viewer")("GET", Q, 404)  # 멤버는 따라오지 않는다
+    web("POST", f"{Q}/findings/{web('GET', f'{Q}/findings')['rows'][0]['id']}/status", json={"status": "open", "reason": ""})
+    web("POST", f"{Q}/scopes", json={"commit": "3" * 40, "instances": ["z"]})
+    web("POST", f"{Q}/outside/{web('GET', f'{Q}/outside')['files'][0]['id']}/withdraw", json={"reason": "x"})
+    assert shape(web, P) == before
+    again = bring(web, web("GET", f"{Q}/backup").content, name="두 번째")  # 복원한 것을 다시 백업해도 된다
+    assert again["name"] == "두 번째" and again["same_judgment"]
+
+
+def test_raw_imports_and_history_follow(web, P):
+    raw = web("GET", f"{P}/backup").content
+    n = len(list(config.path("imports").glob("*.raw")))
+    Q = f"/api/projects/{bring(web, raw)['id']}"
+    assert n and len(list(config.path("imports").glob("*.raw"))) == 2 * n
+    j = web("GET", f"{Q}/judgments")[-1]
+    assert web("GET", f"{Q}/judgments/{j['id']}")["recomputed_same"] is True
+
+
+def test_no_accounts_keys_tokens_in_the_file(web, P, home):
+    raw = web("GET", f"{P}/backup").content
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        text = b"".join(z.read(n) for n in z.namelist())
+    s = db.SessionLocal()
+    secrets_ = [u.pw_hash for u in s.query(db.User)] + [x.token_hash for x in s.query(db.Session)] + [x.token_hash for x in s.query(db.AiLink)]
+    s.close()
+    keys = [p.read_bytes() for p in (home / "keys").rglob("*") if p.is_file()] if (home / "keys").exists() else []
+    assert len(secrets_) > 5
+    for bad in [x.encode() for x in secrets_] + keys + [str(home).encode()]:
+        assert bad not in text
+    assert not {"users", "sessions", "members", "ai_links", "ai_calls"} & set(json.loads(edit_read(raw))["tables"])
+
+
+def edit_read(raw):
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        return z.read("data.json")
+
+
+def test_only_owner_and_archived_is_allowed(web, P):
+    Web("viewer")("GET", f"{P}/backup", 403)
+    Web("outsider")("GET", f"{P}/backup", 404)
+    web("POST", f"{P}/archive")
+    assert bring(web, web("GET", f"{P}/backup").content)["same_judgment"]
+
+
+def test_restored_secret_is_not_called_fixed(web, P, monkeypatch):
+    """새 프로젝트는 비밀값 지문의 키가 다르다. 같은 값이 다른 이름으로 나와도 옛 발견을 고쳤다고 하지 않는다."""
+    Q = f"/api/projects/{bring(web, web('GET', f'{P}/backup').content)['id']}"
+    r = run_scan(web, Q, monkeypatch, report(history=["n1" * 8, "n2" * 8], image=[]))
+    got = {f["status"] for f in web("GET", f"{Q}/findings")["rows"]}
+    assert "resolved" not in got, got
+    cmp_ = web("GET", f"{Q}/scans/{r['id']}/results")
+    assert cmp_["run"]["status"] == "ok"
+
+
+BREAK = {
+    "모르는 표": lambda h, d: d["tables"].update(users=[]),
+    "모르는 칸": lambda h, d: d["tables"]["findings"][0].update(evil=1),
+    "칸의 형식": lambda h, d: d["tables"]["findings"][0].update(status={"a": 1}),
+    "없는 id를 가리킴": lambda h, d: d["tables"]["findings"][0].update(last_run_id=99999),
+    "근거가 없는 의견": lambda h, d: d["tables"]["ai_opinions"][0].update(evidence={"f99999": "x"}),
+    "점검 결과의 모양": lambda h, d: d["tables"]["scan_runs"][0].update(report=[1]),
+    "발견의 모양": lambda h, d: d["tables"]["findings"][0].update(data=[]),
+    "관측의 모양": lambda h, d: d["tables"]["observations"][0].update(body="x"),
+    "시각": lambda h, d: h.update(made_at="어제"),
+    "형식 버전": lambda h, d: h.update(format="prism.backup/9"),
+    "판정 규칙": lambda h, d: d["project"].update(rule="my-rule/1"),
+    "실행 번호": lambda h, d: d["tables"]["scan_runs"][0].update(uuid="../../etc/passwd"),
+    "표가 목록이 아님": lambda h, d: d["tables"].update(findings={"a": 1}),
+}
+
+
+@pytest.mark.parametrize("why", BREAK)
+def test_changed_backup_is_refused_and_leaves_nothing(web, P, why):
+    raw, files = web("GET", f"{P}/backup").content, sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()])
+    bring(web, edit(raw, BREAK[why]), 400)
+    assert len(web("GET", "/api/projects")) == 1 and sorted([*config.path("imports").iterdir(), *config.path("tmp").iterdir()]) == files
+
+
+def test_damaged_files_are_refused(web, P):
+    raw = web("GET", f"{P}/backup").content
+    assert "손상" in bring(web, edit(raw, lambda h, d: d["project"].update(name="x"), fix=False), 400)["detail"]
+    for bad in (b"", b"PK", raw[:len(raw) // 2], edit(raw, files={"../../x": b"1"}), edit(raw, files={"imports/1.raw/../../a": b"1"}), edit(raw, files={"extra.txt": b"1"}, fix=False)):
+        bring(web, bad, 400)
+
+
+def test_compressed_bomb_is_refused(web, P, monkeypatch):
+    raw = web("GET", f"{P}/backup").content
+    monkeypatch.setattr(backup, "MAX_DATA", 1 << 20)
+    monkeypatch.setattr(backup, "MAX_TOTAL", 2 << 20)
+    assert "한도" in bring(web, edit(raw, files={"imports/1.raw": b"0" * (4 << 20)}), 400)["detail"]
+    assert "한도" in bring(web, edit(raw, lambda h, d: d.update(pad="0" * (2 << 20))), 400)["detail"]
+
+
+def test_restored_site_approval_is_revoked(web, P):
+    """복원한 승인으로는 외부 사이트를 점검하지 못한다. 소유 확인 값도 새로 만든다."""
+    a = approve(web, P, "http://127.0.0.2/")
+    raw = web("GET", f"{P}/backup").content
+    assert not a["revoked_at"]
+    Q = f"/api/projects/{bring(web, raw)['id']}"
+    b = web("GET", f"{Q}/site")["approvals"][0]
+    assert b["revoked_at"] and b["proof_file"]["body"] != a["proof_file"]["body"] and a["proof_file"]["body"].encode() not in edit_read(raw)
+    assert check(web, Q, b["rev"])["status"] == "refused"

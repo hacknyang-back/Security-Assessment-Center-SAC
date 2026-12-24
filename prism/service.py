@@ -15,8 +15,8 @@ from sqlalchemy import func, select
 
 from . import config, db, findings as F, judge as J, learn, scan as S, tools
 
-UPLOAD_LIMIT = {"zip": 512 << 20, "bundle": 512 << 20, "image": 4 << 30, "evidence": 20 << 20}
-EXT = {"zip": (".zip",), "bundle": (".bundle", ".pack"), "image": (".tar",), "evidence": (".json", ".csv")}
+UPLOAD_LIMIT = {"backup": 200 << 20, "zip": 512 << 20, "bundle": 512 << 20, "image": 4 << 30, "evidence": 20 << 20}
+EXT = {"backup": (".zip",), "zip": (".zip",), "bundle": (".bundle", ".pack"), "image": (".tar",), "evidence": (".json", ".csv")}
 POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
 CANCEL: dict[str, threading.Event] = {}
 STATEMENT_KINDS = {"rotation", "exposure", "dismiss", "dismiss_review", "record"}
@@ -210,7 +210,8 @@ def image_identity(report):
 def area_sig(report, area):
     a = report["areas"].get(area, {})
     who = image_identity(report) if area in ("image", "image_vuln") else repo_identity(report)
-    return (a.get("tool"), a.get("version"), report.get("rules_version"), who) if a.get("status") == "ok" and who else None
+    key = report.get("restored") if area in F.KEYED else None  # 복원한 프로젝트는 비밀값 지문의 키가 달라, 같은 값도 다른 이름이 된다
+    return (a.get("tool"), a.get("version"), report.get("rules_version"), who, key) if a.get("status") == "ok" and who else None
 
 
 def persist(s, project, run, report):
@@ -258,6 +259,8 @@ def recover():
         for kind in (db.ScanRun, db.SiteRun):
             for run in s.scalars(select(kind).where(kind.status.in_(("queued", "running")))):
                 run.status, run.error, run.finished_at = "aborted", "서버가 다시 시작되어 중단됨: 다시 점검하세요", now()
+        for link in s.scalars(select(db.AiLink).where(db.AiLink.revoked_at.is_(None))):
+            link.revoked_at = now()  # AI 연결은 서버를 다시 켤 때 모두 끊는다
         s.commit()
         done = set(s.scalars(select(db.Import.raw_path)))
     finally:

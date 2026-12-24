@@ -1,13 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { api, setCsrf, type Me, type Project, type System } from './api'
+import { api, ask, forget, setCsrf, type Me, type Project, type System } from './api'
 import { AppCtx, Btn, Fail, Field, link, readRoute, submit, useAct, Wait } from './ui'
 import './prism.css'
+import Ai from './pages/ai'
 import Evidence from './pages/evidence'
 import Findings from './pages/findings'
 import Hosts from './pages/hosts'
 import Judgment from './pages/judgment'
+import Outside from './pages/outside'
 import Projects from './pages/projects'
 import Report from './pages/report'
 import Results from './pages/results'
@@ -18,14 +20,19 @@ import Site from './pages/site'
 import Tiers from './pages/tiers'
 import Trust from './pages/trust'
 
-const loadGraph = () => import('./pages/graph') // 그래프 라이브러리는 그 화면을 열 때만 받는다
-if (location.hash.startsWith('#/graph')) void loadGraph() // 그래프 주소로 바로 열면 로그인 확인과 함께 받는다
+const loadGraph = () => import('./pages/graph') // 그 화면을 열 때만 받는다
+const straight = location.hash.startsWith('#/graph')
+if (straight) void loadGraph()
+if (document.cookie.includes('prism_csrf=')) { // 로그인한 적이 있는 창. 로그인 화면을 볼 사람에게는 미리 묻지 않는다
+  const p = straight && readRoute().q.get('p')
+  ask(['/auth/me', '/projects', '/system', ...(p ? [`/projects/${p}/judgments`, `/projects/${p}/graph`] : [])])
+}
 const Graph = lazy(loadGraph)
 const loadKnowledge = () => import('./pages/knowledge')
 if (location.hash.startsWith('#/knowledge')) void loadKnowledge()
 const Knowledge = lazy(loadKnowledge)
 declare const HN: { createShell(el: HTMLElement, cfg: object): Shell; registerIcons(i: object): void; validateAdapter(cfg: object): string[] }
-type Shell = { setNav(n: object[]): void; setTarget(t: object | null): void; setStatus(...n: unknown[]): void; destroy(): void }
+type Shell = { setNav(n: object[]): void; setActive(id: string): void; setTarget(t: object | null): void; setStatus(...n: unknown[]): void; destroy(): void }
 
 HN.registerIcons({
   scan: ['M4 8V5a1 1 0 0 1 1-1h3', 'M16 4h3a1 1 0 0 1 1 1v3', 'M20 16v3a1 1 0 0 1-1 1h-3', 'M8 20H5a1 1 0 0 1-1-1v-3', 'M7 12h10'],
@@ -36,18 +43,20 @@ HN.registerIcons({
   host: ['M4 5h16v6H4z', 'M4 13h16v6H4z', 'M7.5 8h.01', 'M7.5 16h.01'],
   book: ['M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5z', 'M12 6.5v13'],
   doc: ['M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
+  import: ['M12 4v10', 'M8 10.5 12 14.5 16 10.5', 'M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3'],
+  chat: ['M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'M8 9h8', 'M8 12h5'],
   folder: ['M4 19V6a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z'],
 })
 
 const PAGES: Record<string, React.ComponentType> = {
-  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts,
+  scan: Scan, results: Results, findings: Findings, scope: Scope, evidence: Evidence, trust: Trust, judgment: Judgment, graph: Graph, report: Report, tiers: Tiers, site: Site, hosts: Hosts, outside: Outside, ai: Ai,
 }
 const FREE: Record<string, React.ComponentType> = { settings: Settings, knowledge: Knowledge } // 프로젝트를 고르지 않아도 여는 화면
 const nav = (p?: string) => {
   const it = (id: string, label: string, icon: string) => ({ id, label, icon, href: link(id, { p }) })
   const work = [
-    { id: 'g-scan', label: '점검', icon: 'scan', items: [it('scan', '점검하기', 'scan'), it('results', '점검 결과', 'chart'), it('findings', '발견과 조치', 'list')] },
-    { id: 'g-check', label: '조치 확인', icon: 'shield', items: [it('trust', 'Trust Center', 'shield'), it('scope', '검토 범위', 'target'), it('evidence', '근거', 'box'), it('judgment', '판정과 결정', 'check'), it('graph', '관계 그래프', 'graph'), it('report', '보고서', 'doc')] },
+    { id: 'g-scan', label: '점검', icon: 'scan', items: [it('scan', '점검하기', 'scan'), it('results', '점검 결과', 'chart'), it('findings', '발견과 조치', 'list'), it('outside', '다른 도구의 결과', 'import')] },
+    { id: 'g-check', label: '조치 확인', icon: 'shield', items: [it('trust', 'Trust Center', 'shield'), it('scope', '검토 범위', 'target'), it('evidence', '근거', 'box'), it('judgment', '판정과 결정', 'check'), it('graph', '관계 그래프', 'graph'), it('report', '보고서', 'doc'), it('ai', 'AI 의견', 'chat')] },
     { id: 'g-live', label: '배포된 모습', icon: 'tiers', items: [it('tiers', '3티어 비교', 'tiers'), it('site', '사이트 외부 확인', 'site'), it('hosts', '서버 자료', 'host')] },
   ]
   return [...(p ? work : []), { id: 'g-learn', label: '배우기', icon: 'book', items: [it('knowledge', '취약점 지식센터', 'book')] }, { id: 'g-all', label: '관리', icon: 'settings', items: [it('projects', '프로젝트', 'folder'), it('settings', '설정', 'settings')] }]
@@ -105,6 +114,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
     if (!projects) return
     if (project) localStorage.setItem('sac-prism.project', project.id)
     shell.current?.setNav(nav(project?.id))
+    shell.current?.setActive(readRoute().view) // 주소로 바로 열면 메뉴가 나중에 생겨 지금 화면을 표시하지 못한다
     shell.current?.setTarget(project ? {
       name: project.name, icon: 'folder', note: `${project.kind === 'lesson' ? '수업용 예제' : project.environment}${project.archived ? ', 보관됨' : ''}`,
       onOpen: () => { location.hash = link('projects') },
@@ -124,7 +134,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
 
 function Root() {
   const [me, setMe] = useState<Me | null>()
-  const out = useCallback(() => setMe(null), [])
+  const out = useCallback(() => { forget(); setMe(null) }, [])
   useEffect(() => {
     addEventListener('prism:signedout', out)
     api('GET', '/auth/me').then(r => { setCsrf(r.csrf ?? ''); setMe(r.user) }, out)

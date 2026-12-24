@@ -1,0 +1,126 @@
+"""SARIF 2.1.0 읽기: 다른 점검 도구의 결과 파일에서 정해진 칸만 뽑는다. 파일은 신뢰하지 않는다.
+서버 밖의 프로세스로 실행한다(outside.py). 아주 크거나 이상한 파일이 서버의 메모리와 시간을 쓰지 못하게 한다.
+코드 조각(snippet), 마크다운, 링크, 실행한 명령과 환경(invocations의 나머지 칸)은 비밀값이 들어 있을 수 있어 뽑지 않는다."""
+import json
+import re
+import resource
+import sys
+from urllib.parse import unquote
+
+MAX_RUNS, MAX_RESULTS = 20, 10_000
+LEVEL = {"error": "HIGH", "warning": "MEDIUM", "note": "LOW", "none": None}
+AI_TOOLS = ("security-audit-",)  # Cloudflare security-audit 스킬: security-audit-unit-review, security-audit-diff-review
+BAD = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ud800-\udfff]")  # 보이지 않거나 글자 방향을 바꾸는 문자
+
+
+class Bad(ValueError):
+    """사용자에게 그대로 보여 줄 이유."""
+
+
+def text(v, limit):
+    return BAD.sub("", v)[:limit].strip() if isinstance(v, str) else ""
+
+
+def d(v):
+    return v if isinstance(v, dict) else {}
+
+
+def ls(v):
+    return v if isinstance(v, list) else []
+
+
+def severity(result, rule):
+    """(정규화한 심각도, 원문). security-severity(0~10 점수)가 있으면 그것을, 없으면 level을 쓴다."""
+    props = d(result.get("properties"))
+    level = result.get("level") or d(rule.get("defaultConfiguration")).get("level") or "warning"
+    raw = text(props.get("severity"), 20) or text(level, 20)
+    for p in (props, d(rule.get("properties"))):
+        try:
+            n = float(p["security-severity"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= n <= 10:
+            return "CRITICAL" if n >= 9 else "HIGH" if n >= 7 else "MEDIUM" if n >= 4 else "LOW" if n > 0 else None, raw
+    return LEVEL.get(level if isinstance(level, str) else ""), raw
+
+
+def message(result, rule):
+    m = d(result.get("message"))
+    out = m.get("text")
+    if not isinstance(out, str):  # 규칙에 적어 둔 문장을 이름으로 가리키는 형식
+        out = d(d(rule.get("messageStrings")).get(m.get("id") if isinstance(m.get("id"), str) else "")).get("text")
+    args = ls(m.get("arguments"))
+    out = re.sub(r"\{(\d{1,2})\}", lambda x: str(args[int(x[1])])[:200] if int(x[1]) < len(args) else x[0], out[:4000]) if isinstance(out, str) else ""
+    return text(out, 2000)
+
+
+def one(result, rules):
+    if not isinstance(result, dict):
+        raise Bad("결과의 형식이 SARIF 2.1.0과 다릅니다")
+    ref = d(result.get("rule"))
+    index = result.get("ruleIndex", ref.get("index"))
+    rid = result.get("ruleId") or ref.get("id")
+    rule = rules[index] if type(index) is int and 0 <= index < len(rules) else next((r for r in rules if r.get("id") == rid), {})
+    rid = text(rid or rule.get("id"), 120) or "규칙 이름 없음"
+    where = d(d(next(iter(ls(result.get("locations"))), None)).get("physicalLocation"))
+    uri, line = d(where.get("artifactLocation")).get("uri"), d(where.get("region")).get("startLine")
+    sev, raw = severity(result, rule)
+    msg = message(result, rule)
+    fps = {**d(result.get("fingerprints")), **d(result.get("partialFingerprints"))}
+    title = text(d(rule.get("shortDescription")).get("text"), 200)
+    return {"rule": rid, "severity": sev, "severity_raw": raw, "message": msg, "title": title if title and title != rid else re.split(r"(?<=[.!?。])\s", msg)[0][:200] or rid,
+            "file": text(unquote(uri), 300).removeprefix("file://") if isinstance(uri, str) else "", "line": line if type(line) is int and 0 < line < 10**8 else None,
+            "confidence": text(d(result.get("properties")).get("confidence"), 20), "fp": sorted(f"{k}={v}"[:300] for k, v in fps.items() if isinstance(v, str))[:10]}
+
+
+def run(r):
+    if not isinstance(r, dict):
+        raise Bad("runs의 형식이 SARIF 2.1.0과 다릅니다")
+    tool = d(r.get("tool"))
+    driver = d(tool.get("driver"))
+    name = text(driver.get("name"), 120)
+    if not name:
+        raise Bad("도구 이름(tool.driver.name)이 없습니다. SARIF 2.1.0 결과 파일인지 확인하세요")
+    if r.get("results") is not None and not isinstance(r["results"], list):
+        raise Bad("results가 목록이 아닙니다")
+    rules = [x for x in ls(driver.get("rules")) if isinstance(x, dict)] if all(isinstance(x, dict) for x in ls(driver.get("rules"))) else []
+    skipped, out = {"suppressed": 0, "absent": 0, "not_a_problem": 0}, []
+    for x in ls(r.get("results")):
+        x_ = d(x)
+        # 숨김 처리는 심사 중이거나 거절되면 유효하지 않다(SARIF 3.27.23)
+        if ls(x_.get("suppressions")) and not any(d(s).get("status") in ("underReview", "rejected") for s in x_["suppressions"]):
+            skipped["suppressed"] += 1
+        elif x_.get("baselineState") == "absent":
+            skipped["absent"] += 1
+        elif x_.get("kind", "fail") not in ("fail", "open", "review"):
+            skipped["not_a_problem"] += 1
+        else:
+            out.append(one(x, rules))
+    commit = next((c for v in ls(r.get("versionControlProvenance")) if isinstance(c := d(v).get("revisionId"), str) and re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", c)), None)
+    return {"tool": name, "version": text(driver.get("semanticVersion") or driver.get("version"), 60), "ai": name.startswith(AI_TOOLS), "commit": commit,
+            "complete": r.get("results") is not None and not any(d(i).get("executionSuccessful") is False for i in ls(r.get("invocations"))), "skipped": skipped, "results": out}
+
+
+def read(raw):
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, RecursionError, MemoryError) as e:
+        raise Bad("JSON 형식이 아니거나 너무 복잡합니다") from e
+    if not isinstance(doc, dict) or doc.get("version") != "2.1.0" or not isinstance(doc.get("runs"), list):
+        raise Bad("SARIF 2.1.0 파일이 아닙니다")
+    if not 0 < len(doc["runs"]) <= MAX_RUNS:
+        raise Bad(f"한 파일의 실행(runs)은 1개에서 {MAX_RUNS}개까지 받습니다")
+    if (n := sum(len(ls(d(r).get("results"))) for r in doc["runs"])) > MAX_RESULTS:
+        raise Bad(f"결과가 {n:,}건입니다. {MAX_RESULTS:,}건까지 받습니다. 도구에서 범위를 나누어 만드세요")
+    return [run(r) for r in doc["runs"]]
+
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+    try:
+        result = {"runs": read(sys.stdin.buffer.read())}
+    except Bad as e:
+        result = {"error": str(e)}
+    except (MemoryError, RecursionError):
+        result = {"error": "파일이 너무 크거나 복잡해서 읽지 못했습니다"}
+    json.dump(result, sys.stdout)

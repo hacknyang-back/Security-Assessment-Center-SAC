@@ -9,9 +9,10 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
+from starlette.background import BackgroundTask
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import __version__, auth, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, service as svc, tools, views
+from . import __version__, ai, auth, backup, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, outside, service as svc, tools, views
 
 STATIC = Path(__file__).parent / "static"
 
@@ -211,7 +212,7 @@ class NewProject(BaseModel):
 def project_json(s, p, role):
     sc = svc.latest_scope(s, p)
     return {"id": p.uuid, "name": p.name, "kind": p.kind, "rule": p.rule, "environment": p.environment, "role": role,
-            "archived": bool(p.archived_at), "created_at": p.created_at,
+            "archived": bool(p.archived_at), "created_at": p.created_at, "restored": p.restored,
             "scope": {"rev": f"S{sc.rev}", "commit": sc.commit, "image": sc.image, "image_label": sc.image_label,
                       "instances": sc.instances, "environment": sc.environment, "not_applicable": sc.not_applicable,
                       "created_at": sc.created_at} if sc else None}
@@ -405,7 +406,7 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     scope = {"rev": "임시", "commit": inp.get("commit"), "image": (inp.get("image") or {}).get("ids"), "instances": []}
     prov = J.judge(scope, [o for o in svc.judge_input(s, p) if o["id"].startswith(f"scan:{run.uuid[:8]}") or o["kind"] in ("rotation", "exposure", "dismiss", "dismiss_review")],
                    svc.now()) if p.kind == "real" else None
-    tasks, cards = F.tasks(data), {f["key"]: learn.for_finding(f) for f in data}
+    tasks, cards = F.tasks(data + outside.confirmed(s, p)), {f["key"]: learn.for_finding(f) for f in data}
     for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
         t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
     return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": tasks, "unchecked": F.unchecked(rep),
@@ -492,6 +493,118 @@ def findings_csv(pid: str, s=Db, user=User):
                     headers={"Content-Disposition": 'attachment; filename="findings.csv"'})
 
 
+# ---------------- 다른 도구의 결과(SARIF)
+class Reason(BaseModel):
+    reason: str = Field(max_length=1000)
+
+
+class Review(BaseModel):
+    decision: str
+    reason: str = Field(max_length=1000)
+
+
+@app.get("/api/projects/{pid}/outside")
+def outside_state(pid: str, s=Db, user=User):
+    return outside.overview(s, proj(s, user, pid))
+
+
+@app.post("/api/projects/{pid}/outside")
+def add_outside(pid: str, s=Db, user=User, file: UploadFile | None = File(None), made_by_ai: bool = Form(False), commit: str = Form("", max_length=80), save: bool = Form(False)):
+    p = proj(s, user, pid, write=True)
+    if not file:
+        raise HTTPException(400, "SARIF 파일을 고르세요")
+    out = outside.add(s, p, user, file.file.read(outside.LIMIT + 1), Path(file.filename or "").name, made_by_ai, commit, save)
+    s.commit()
+    return out
+
+
+@app.get("/api/projects/{pid}/outside/findings")
+def outside_findings(pid: str, s=Db, user=User, tool: str = "", state: str = "", review: str = "", page: int = 1):
+    return outside.page(s, proj(s, user, pid), tool, state, review, page)
+
+
+@app.post("/api/projects/{pid}/outside/{oid}/withdraw")
+def withdraw_outside(pid: str, oid: int, body: Reason, s=Db, user=User):
+    outside.withdraw(s, proj(s, user, pid, write=True), user, oid, body.reason)
+    s.commit()
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/outside/findings/{oid}/review")
+def review_outside(pid: str, oid: int, body: Review, s=Db, user=User):
+    outside.review(s, proj(s, user, pid, write=True), user, oid, body.decision, body.reason)
+    s.commit()
+    return {"ok": True}
+
+
+# ---------------- AI 의견과 연결
+class Connect(BaseModel):
+    model_config = {"strict": True}
+    client: str = Field("", max_length=200)
+    can_write: bool = False
+    minutes: int = 60
+    consent: bool = False
+
+
+@app.get("/api/projects/{pid}/ai")
+def ai_state(pid: str, s=Db, user=User):
+    p = proj(s, user, pid)
+    return {"links": ai.links(s, p), "opinions": ai.opinions(s, p), "minutes": ai.MINUTES}
+
+
+@app.get("/api/projects/{pid}/ai/preview")
+def ai_preview(pid: str, s=Db, user=User):
+    """연결하기 전에 보여 줄 견본. AI가 받는 것과 같은 자료다."""
+    return ai.preview(s, proj(s, user, pid))
+
+
+@app.post("/api/projects/{pid}/ai/links")
+def ai_connect(pid: str, request: Request, body: Connect = Connect(), s=Db, user=User):
+    link, token = ai.connect(s, proj(s, user, pid, write=True), user, request.state.session, body.client, body.can_write, body.minutes, body.consent)
+    s.commit()
+    return {"id": link.id, "token": token, "url": f"http://127.0.0.1:{request.url.port or config.DEFAULT_PORT}/mcp", "expires_at": link.expires_at}
+
+
+@app.post("/api/projects/{pid}/ai/links/{oid}/revoke")
+def ai_disconnect(pid: str, oid: int, s=Db, user=User):
+    ai.revoke(s, proj(s, user, pid, write=True), user, oid)
+    s.commit()
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/ai/opinions/{oid}/review")
+def ai_review(pid: str, oid: int, body: Review, s=Db, user=User):
+    ai.review(s, proj(s, user, pid, write=True), user, oid, body.decision, body.reason)
+    s.commit()
+    return {"ok": True}
+
+
+async def small_body(request: Request):
+    out = b""
+    async for part in request.stream():
+        out += part
+        if len(out) > 64 << 10:
+            raise HTTPException(413, "요청이 너무 큽니다")
+    return out
+
+
+@app.post("/mcp")
+def mcp(request: Request, raw: bytes = Depends(small_body), s=Db):
+    """AI 프로그램이 읽는 곳. 화면의 로그인과 별개이며, 연결마다 만든 토큰만 받는다."""
+    if "origin" in request.headers or not (request.client and request.client.host in ("127.0.0.1", "::1")):
+        return JSONResponse({"detail": "이 컴퓨터의 AI 프로그램만 연결할 수 있습니다"}, status_code=403)  # 웹 페이지가 보낸 요청은 받지 않는다
+    link = ai.link_for(s, request.headers.get("authorization"))
+    if not link:
+        return JSONResponse({"detail": "연결이 없거나 끝났습니다. Prism 화면에서 새로 만드세요"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    status, body = ai.handle(s, link, raw, request.headers)
+    return Response(status_code=status) if body is None else JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/mcp", include_in_schema=False)
+def mcp_get():
+    return Response(status_code=405, headers={"Allow": "POST"})
+
+
 # ---------------- 근거와 반입
 @app.get("/api/projects/{pid}/observations")
 def observations(pid: str, s=Db, user=User):
@@ -564,21 +677,12 @@ def add_record(pid: str, body: Record, s=Db, user=User):
     return {"state": state, "id": o.record_id}
 
 
-class Reason(BaseModel):
-    reason: str = Field(max_length=1000)
-
-
 @app.post("/api/projects/{pid}/observations/{oid}/withdraw")
 def withdraw(pid: str, oid: int, body: Reason, s=Db, user=User):
     p = proj(s, user, pid, write=True)
     svc.withdraw(s, p, user, oid, body.reason)
     s.commit()
     return {"ok": True}
-
-
-class Review(BaseModel):
-    decision: str
-    reason: str = Field(max_length=1000)
 
 
 @app.post("/api/projects/{pid}/dismissals/{oid}/review")
@@ -692,6 +796,8 @@ def graph(pid: str, s=Db, user=User, as_of: str | None = None, compare: str | No
         if v and not J.when(v):
             raise HTTPException(400, "시각은 시간대가 있는 ISO 8601")
     g = views.graph(s, p, as_of)
+    saved = s.get(db.GraphLayout, p.id)
+    g["layout"] = saved.positions if saved else {}
     if compare:
         other = views.graph(s, p, compare)
         a, b = {e["id"] for e in other["edges"]}, {e["id"] for e in g["edges"]}
@@ -707,6 +813,47 @@ def graph_node(pid: str, node: str, s=Db, user=User, as_of: str | None = None):
     if as_of and not J.when(as_of):
         raise HTTPException(400, "시각은 시간대가 있는 ISO 8601")
     return views.node_detail(s, p, node[:300], as_of)
+
+
+class Layout(BaseModel):
+    positions: dict[str, tuple[float, float]] = Field(default_factory=dict, max_length=1000)
+
+
+@app.post("/api/projects/{pid}/graph/layout")
+def save_layout(pid: str, body: Layout = Layout(), s=Db, user=User):
+    """사람이 옮긴 배치. 비우면 자동 배치로 돌아간다."""
+    p = proj(s, user, pid, write=True)
+    if any(len(k) > 300 or not all(abs(v) <= 100_000 for v in xy) for k, xy in body.positions.items()):
+        raise HTTPException(400, "배치의 값이 정해진 범위를 벗어났습니다")
+    s.merge(db.GraphLayout(project_id=p.id, positions=body.positions, by=user.username, at=svc.now()))
+    s.commit()
+    return {"ok": True}
+
+
+# ---------------- 백업과 복원
+@app.get("/api/projects/{pid}/backup")
+def export_backup(pid: str, s=Db, user=User):
+    p, role = auth.project_access(s, user, pid)  # 보관한 프로젝트도 백업할 수 있다
+    if role != "owner":
+        raise HTTPException(403, "백업은 소유자만 받을 수 있습니다")
+    folder = config.path("tmp")
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    dest = folder / f"backup-{secrets.token_hex(8)}.zip"
+    try:
+        head = backup.export(s, p, user, dest)
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
+    return FileResponse(dest, media_type="application/zip", filename=f"prism-backup-{head['made_at'][:10]}.zip", background=BackgroundTask(dest.unlink, missing_ok=True))
+
+
+@app.post("/api/restore")
+def restore(s=Db, user=User, file: UploadFile = File(...), name: str = Form("", max_length=120), save: bool = Form(False)):
+    dest, *_ = svc.save_upload(file, "backup")
+    try:
+        return backup.restore(s, user, dest, name.strip(), save)
+    finally:
+        svc._cleanup([dest])
 
 
 @app.get("/api/projects/{pid}/report")

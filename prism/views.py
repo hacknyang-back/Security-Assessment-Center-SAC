@@ -1,15 +1,15 @@
 """Trust Center, 기본 관계 그래프, 공유용 보고서. 모두 service.judgment()의 같은 결과에서 만든다.
 프로젝트 전체의 합격 표시는 만들지 않는다. 영역마다 따로 상태를 보인다."""
 import html
-import re
 
 from sqlalchemy import select
 
-from . import db, deploy, findings as F, judge as J, service as svc
+from . import db, deploy, findings as F, judge as J, outside, service as svc
+from .mask import mask
 
 TRUST = {"unchecked": "확인 안 함", "partial": "일부 확인", "action": "조치 필요", "progress": "조치 중", "ready": "검토 가능"}
 OPEN = ("open", "fp_review", "incomparable")  # 비교할 수 없게 된 발견은 해결된 것이 아니다
-MAX_NODES = 100
+MAX_NODES = 300
 
 
 def latest_run(s, project):
@@ -79,7 +79,9 @@ def trust(s, project):
         if x["stale"]:
             state = "action"
         areas[key] = {"state": state, "note": ("재검토 필요: " if x["stale"] else "") + x["reason"], "need": x.get("need")}
-    names = {"credential": "인증정보 조치", "code": "애플리케이션 코드", "deps": "의존성", "container": "컨테이너",
+    if other := outside.trust(s, project):
+        areas["outside"] = other
+    names = {"outside": "다른 도구의 결과", "credential": "인증정보 조치", "code": "애플리케이션 코드", "deps": "의존성", "container": "컨테이너",
              "cloud": "클라우드 구성", "deploy": "배포 일치", "recheck": "변경 뒤 재검증"}
     return {"areas": [{"key": k, "name": names[k], **v, "label": TRUST[v["state"]],
                        "auto": k in ("credential", "deploy", "recheck")} for k, v in areas.items()],
@@ -209,7 +211,7 @@ def graph(s, project, as_of=None):
         edge(nid, image if area in ("image", "image_vuln") else commit, "발견")
     order = sorted(nodes.values(), key=lambda n: (n["stage"], n["id"]))
     grouped = 0
-    if len(order) > MAX_NODES:  # 100개까지만 그리고 나머지는 단계별로 묶는다
+    if len(order) > MAX_NODES:  # 이만큼만 그리고 나머지는 단계별로 묶는다
         # 판정과 문제가 있는 대상은 묶음 속에 숨기지 않는다
         first = sorted(order, key=lambda n: (n["kind"] not in ("commit", "image", "check"),
                                              {"FAIL": 0, "NOT_TESTED": 1}.get(n["detail"].get("state"), 2), n["stage"], n["id"]))
@@ -266,19 +268,6 @@ def node_detail(s, project, node_id, as_of=None):
 
 # ---------------- 보고서
 ITEM = {"problem": "문제", "unknown": "확인 못 함", "ok": "확인", "info": "사실"}
-SECRETISH = [re.compile(p) for p in (r"(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-                                     r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", r"gh[pousr]_[A-Za-z0-9]{30,}",
-                                     r"(?i)(?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S{4,}", r"[A-Za-z0-9+/=_-]{32,}")]
-PATHISH = re.compile(r"(?:/home|/root|/tmp|/var|/Users|[A-Za-z]:\\)[^\s\"'<>]*")
-
-
-def mask(text):
-    """공유본에 비밀값처럼 보이는 문자열과 내부 경로를 남기지 않는다."""
-    for p in SECRETISH:
-        text = p.sub("[가림]", text)
-    return PATHISH.sub("[내부 경로]", text)
-
-
 def _bounds(check, e):
     return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else ""
 
@@ -308,6 +297,8 @@ def report_html(s, project):
                 f"{'수업용 예제(합성 자료)' if project.kind == 'lesson' else '실제 프로젝트'}</p>")
     rows.append("<p class=warn>이 보고서는 '전체 시스템 안전'이나 '인증 완료'를 뜻하지 않습니다. 본 것과 보지 못한 것을 함께 적습니다. "
                 "비밀값과 내부 경로는 가렸고, 값의 지문(HMAC)도 넣지 않았습니다.</p>")
+    if r := project.restored:
+        rows.append(f"<p class=warn>백업에서 복원한 프로젝트입니다(원래 이름 {e(r.get('name'))}, 백업한 시각 {e(r.get('made_at'))}). 백업 파일이 원본 그대로인지는 Prism이 확인할 수 없습니다.</p>")
     rows.append("<h2>범위</h2>" + (f"<p>S{sc.rev} · 환경 {e(sc.environment)} · 목표 커밋 {e(str(sc.commit)[:12])} · 목표 이미지 "
                                  f"{e(sc.image_label or _short(sc.image))} · 필수 서버 {e(', '.join(sc.instances) or '없음')}</p>" if sc else "<p>범위 미정</p>"))
     tl = "".join(f"<tr><td>{e(a['name'])}</td><td>{e(a['label'])}</td><td>{e(a['note'])}</td></tr>" for a in t["areas"])
@@ -330,6 +321,11 @@ def report_html(s, project):
                  f"<td>{e(f['status_label'])}"
                  f"{' · ' + e(f['status_reason']) if f.get('status_reason') else ''}</td></tr>" for f in fs)
     rows.append(f"<h2>발견과 조치</h2><table><tr><th>순서</th><th>영역</th><th>규칙</th><th>위치</th><th>심각도(원문)</th><th>상태</th></tr>{fl}</table>")
+    if xs := sorted(outside.rows(s, project), key=lambda x: (x["review"] != "confirmed", x["id"])):
+        ol = "".join(f"<tr><td>{e(x['tool'])}{' (AI가 만든 결과)' if x['ai'] else ''}</td><td>{e(x['rule'])}</td><td>{e(x['where'])}</td><td>{e(x['state_label'])}</td>"
+                     f"<td>{e(x['review_label'])}{' · ' + e(x['review_reason']) if x['review_reason'] else ''}</td></tr>" for x in xs[:500])
+        rows.append(f"<h2>다른 도구의 결과</h2><p class=muted>그 도구가 적은 내용이며 Prism이 측정한 것이 아닙니다. 판정에 쓰지 않습니다. 모두 {len(xs)}건"
+                    f"{', 500건까지 적음' if len(xs) > 500 else ''}</p><table><tr><th>도구</th><th>규칙</th><th>위치</th><th>앞 결과와 비교</th><th>사람의 확인</th></tr>{ol}</table>")
     risky = [f for f in fs if f["status"] in (*OPEN, "accepted")]
     rows.append(f"<h2>남은 위험</h2><p>열림 {sum(f['status'] in OPEN for f in risky)}건, 위험 수용 {sum(f['status'] == 'accepted' for f in risky)}건"
                 f"(만료일이 지나면 다시 열림)</p>")

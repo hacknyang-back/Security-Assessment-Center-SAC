@@ -80,8 +80,23 @@ def trivy_db():
             "downloaded_at": m.get("DownloadedAt"), "version": m.get("Version")}
 
 
+_shown = {}
+
+
+def _look(name):
+    """화면에 보일 상태. 실행 파일이 그대로면(크기, 바뀐 시각) 다시 해시하지 않는다. 점검을 시작할 때는 check()가 늘 새로 해시한다."""
+    try:
+        st = tool_path(name).stat()
+    except (KeyError, OSError):
+        return check(name)
+    key = (name, str(tool_path(name)), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+    if _shown.get(name, (None,))[0] != key:
+        _shown[name] = (key, check(name))
+    return dict(_shown[name][1])
+
+
 def status():
-    return {"tools": [check("gitleaks"), check("trivy"), check("bandit")], "db": trivy_db(),
+    return {"tools": [_look("gitleaks"), _look("trivy"), check("bandit")], "db": trivy_db(),
             "disk_free_mb": shutil.disk_usage(config.HOME if config.HOME.exists() else Path.home()).free >> 20}
 
 
