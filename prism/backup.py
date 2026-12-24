@@ -215,8 +215,11 @@ def _load(s, p, user, model, rows, ids, raws, written):
             out["report"] = out["report"] | {"restored": True}  # 비밀값 지문의 키가 달라졌다(findings.KEYED)
         if model is db.SiteApproval:  # 복원한 승인으로는 사이트를 점검하지 못한다. 소유 확인도 다시 해야 한다
             out |= {"token": secrets.token_hex(16)} | ({} if out.get("revoked_at") else {"revoked_at": svc.now(), "revoked_by": "복원"})
-        if model is db.CloudReport and cloud.wrong(out.get("provider"), out.get("data")):
-            raise Problem("백업의 클라우드 자료가 정해진 모양이 아닙니다")
+        if model in (db.HostReport, db.CloudReport):  # 화면에서 올릴 때와 같은 검사를 지난다: 모르는 칸, 미래의 시각, 이름
+            head, check, name = ({"schema": "prism.host/1"}, deploy.parse_host, out.get("server")) if model is db.HostReport else ({"schema": "prism.cloud/1", "provider": out.get("provider")}, cloud.parse, out.get("name"))
+            if not isinstance(out.get("data"), dict) or not re.fullmatch(deploy.LABEL, name or ""):
+                raise Problem("백업의 서버나 클라우드 자료가 정해진 모양이 아닙니다")
+            check(json.dumps({**out["data"], **head, "at": out.get("at"), "commands": []}).encode())
         if model is db.Judgment and isinstance(out.get("result"), dict):
             out["result"] = out["result"] | {"scope_id": out["scope_id"]}
         if model is db.AiOpinion:

@@ -128,7 +128,7 @@ def add(s, project, user, name, raw, save):
     if project.kind != "real":
         raise Problem("수업용 예제 프로젝트에는 실제 클라우드의 자료를 넣지 않습니다")
     name = (name or "").strip()
-    if not re.fullmatch(r"[^/\x00-\x1f]{1,120}", name):
+    if not re.fullmatch(deploy.LABEL, name):
         raise Problem("어느 계정이나 클러스터의 자료인지 이름을 적으세요(/ 는 쓸 수 없습니다)")
     at, provider, data = parse(raw)
     env, sha = svc.current_env(s, project), hashlib.sha256(raw).hexdigest()
@@ -187,12 +187,12 @@ def _walls(groups, users, known):
                f"{text}: {where}" if bad else "접두사 목록으로 연 규칙은 목록의 내용을 읽지 않음" if vague else "", level if out or not known else LOWER[level])
 
 
-def _aws(f):
+def _aws(f, cut):
     users = {}
     for x, name, public in [(i, f"EC2 {i['name'] or i['id']}", i["public"]) for i in f["servers"] or []] + [(d, f"RDS {d['id']}", d["public"] is not False) for d in f["databases"] or []]:
         for g in x["groups"]:
             users.setdefault(g, []).append((name, public))
-    yield from _walls(f["groups"], users, f["servers"] is not None and f["databases"] is not None)
+    yield from _walls(f["groups"], users, all(f[k] is not None and k not in cut for k in ("servers", "databases")))
     walls = {g["id"]: g for g in f["groups"] or []}
     for d in f["databases"] or []:
         wide = d["port"] and any(_ports(walls[g]["open"], {d["port"]}) for g in d["groups"] if g in walls)
@@ -221,7 +221,7 @@ CHECKS = {"aws": _aws}
 
 def evaluate(r):
     """자료 하나에 규칙을 모두 대어 본다. 반환: {(규칙, 자원): 결과}."""
-    return {(rule, rid): {"rule": rule, "id": rid, "resource": label, "bad": bad, "detail": detail, "severity": level or RULES[rule][0]} for rule, rid, label, bad, detail, level in CHECKS[r.provider](r.data["found"])}
+    return {(rule, rid): {"rule": rule, "id": rid, "resource": label, "bad": bad, "detail": detail, "severity": level or RULES[rule][0]} for rule, rid, label, bad, detail, level in CHECKS[r.provider](r.data["found"], r.data["cut"])}
 
 
 def _account(reports, inventory):
@@ -293,7 +293,7 @@ def _drift(inv, r):
         """실제 자원 하나. 고를 수 없으면 이유를 적고 None."""
         if not x.get("real"):
             return line(x, "unknown", "이름이 변수이거나 적혀 있지 않아 어느 자원인지 알 수 없음" if "real" in x else "이전 버전의 Prism으로 한 점검이라 이름을 모름. 소스를 다시 점검하세요")
-        said.add(x["real"])
+        said.add((section, x["real"]))
         if found[section] is None:
             return line(x, "unknown", "이번 자료에서 읽지 못함")
         same = [y for y in found[section] if y[key] == x["real"]]
@@ -328,7 +328,7 @@ def _drift(inv, r):
                 line(x, "unknown" if unsure or y["listed"] else "same", "모든 주소에 연 포트가 선언과 같음" + ("(접두사 목록이나 읽지 못한 선언은 비교하지 못함)" if unsure or y["listed"] else ""))
     if any(x["kind"] == "sg" for x in inv["items"]):
         out += [{"declared": None, "file": None, "real": g["name"], "level": "check", "text": f"{', '.join(deploy._ranges([[lo, hi]]) for _, lo, hi in g['open'][:5])} 포트를 모든 주소에 여는데, 읽은 Terraform에서 같은 이름을 찾지 못함"}
-                for g in found["groups"] or [] if g["open"] and g["name"] not in said]
+                for g in found["groups"] or [] if g["open"] and ("groups", g["name"]) not in said]
     order = ("risk", "check", "unknown", "same")
     return sorted(out, key=lambda x: order.index(x["level"]))[:200]
 
@@ -346,7 +346,7 @@ def trust(s, project):
     xs = accounts(s, project)
     if not xs:
         return None
-    bad, vague = sum(len(a["problems"]) for a in xs), sum(len(a["unknown"]) + len(a["not_collected"]) for a in xs)
+    bad, vague = sum(len(a["problems"]) for a in xs), sum(len(a["unknown"]) + len(a["not_collected"]) + len(a["cut"]) for a in xs)
     who = ", ".join(sorted({a["provider_label"] for a in xs}))
     if bad:
         return {"state": "action", "note": f"실제 {who}에서 본 문제 {bad}건" + (f", 확인 못 한 것 {vague}건" if vague else "")}

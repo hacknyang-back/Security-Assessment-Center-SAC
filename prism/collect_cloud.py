@@ -137,7 +137,7 @@ def aws_server(i):
     names = [t.get("Value") for t in i.get("Tags") or [] if t.get("Key") == "Name"]
     groups = [g.get("GroupId") for x in [i] + nets for g in x.get("SecurityGroups") or x.get("Groups") or []]
     return {"id": keep(i.get("InstanceId"), r"i-[0-9a-f]{8,20}"), "name": keep(names[0]) if names else None, "running": (i.get("State") or {}).get("Name") == "running",
-            "public": bool(i.get("PublicIpAddress") or any(x.get("Ipv6Addresses") for x in nets)), "groups": sorted({g for g in groups if keep(g, r"sg-[0-9a-f]{8,20}")}),
+            "public": bool(i.get("PublicIpAddress") or any(x.get("Ipv6Addresses") or (y.get("Association") or {}).get("PublicIp") for x in nets for y in [x] + (x.get("PrivateIpAddresses") or []))), "groups": sorted({g for g in groups if keep(g, r"sg-[0-9a-f]{8,20}")}),
             "imds": "off" if meta.get("HttpEndpoint") == "disabled" else {"required": "v2", "optional": "v1"}.get(meta.get("HttpTokens"))}
 
 

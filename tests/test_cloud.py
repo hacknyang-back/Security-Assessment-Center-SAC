@@ -14,6 +14,7 @@ from prism import cloud, collect_cloud, rules
 from .helpers import ROOT
 from .test_api import Web, home, project, report, run_scan, web  # noqa: F401
 from .test_backup import bring, edit  # noqa: F401
+from .test_deploy import put_host
 
 ACCOUNT, SECRET = "123456789012", "real-looking-secret-77"
 COLLECTOR = ROOT / "prism" / "collect_cloud.py"
@@ -189,7 +190,7 @@ def test_problems_and_what_is_fine(web, tmp_path):
 def test_public_bucket_truth_table(account, bucket, policy, acl, want):
     f = {"groups": None, "servers": None, "databases": None, "trails": None, "account": {"mfa": None, "root_keys": None, "root_password": None, "block": account},
          "buckets": [{"name": "b", "block": bucket, "policy_public": policy, "acl_public": acl}]}
-    assert next(x[3] for x in cloud._aws(f) if x[0] == "aws-s3-public") is want
+    assert next(x[3] for x in cloud._aws(f, []) if x[0] == "aws-s3-public") is want
 
 
 # ---------------- 반입
@@ -277,6 +278,31 @@ def test_fixed_remains_new_and_not_seen(web, tmp_path):
     web("POST", f"{P}/cloud/{first['id']}/withdraw", 400, json={"reason": " "})
     web("POST", f"{P}/cloud/{first['id']}/withdraw", json={"reason": "다른 계정의 자료"})
     assert now(web, P)["before"] is None and now(web, P)["fixed"] == [] and "제외한" in put(web, P, later(raw, 0), want=400)["detail"]
+
+
+def test_cut_report_is_never_ready(web, tmp_path):
+    """다 읽지 못한 자료에서 문제가 안 보인다고 '검토 가능'이라고 하지 않는다."""
+    P, raw = project(web), collect(tmp_path, aws_world())
+
+    def clean(f, d, cut=()):
+        f.update(groups=[], servers=[], databases=[], buckets=[], trails=[{"name": "t", "logging": True}], account={"mfa": True, "root_keys": False, "root_password": True, "block": [True] * 4})
+        d["cut"] = list(cut)
+
+    note = lambda: cloud_area(web, P)["note"]  # noqa: E731
+    put(web, P, later(raw, 0, clean))
+    assert "문제를 찾지 못함" in note()
+    put(web, P, later(raw, 1, lambda f, d: clean(f, d, ["servers"])))
+    assert "확인하지 못한 것 1건" in note() and cloud_area(web, P)["state"] == "partial"
+    many = lambda f, d: (clean(f, d, ["servers"]), f.update(groups=[{"id": "sg-00000001", "name": "g", "open": [["tcp", 3306, 3306]], "listed": [], "others": 0}]))  # noqa: E731
+    put(web, P, later(raw, 2, many))
+    x = now(web, P)["problems"][0]
+    assert x["severity"] == "CRITICAL" and "확인 못 함" in x["detail"]  # 붙은 서버를 다 못 봤으면 심각도를 낮추지 않는다
+
+
+@pytest.mark.parametrize("nets", [[{"Association": {"PublicIp": "198.51.100.1"}}], [{"PrivateIpAddresses": [{"PrivateIpAddress": "10.0.0.1"}, {"Association": {"PublicIp": "198.51.100.1"}}]}], [{"Ipv6Addresses": [{"Ipv6Address": "2001:db8::1"}]}]])
+def test_public_address_on_any_interface(nets):
+    assert collect_cloud.aws_server({"InstanceId": "i-0000000a", "NetworkInterfaces": [{}] + nets})["public"] is True
+    assert collect_cloud.aws_server({"InstanceId": "i-0000000a", "NetworkInterfaces": [{"PrivateIpAddresses": [{"PrivateIpAddress": "10.0.0.1"}]}]})["public"] is False
 
 
 def test_order_of_upload_does_not_matter_and_regions_are_apart(web, tmp_path):
@@ -387,10 +413,22 @@ def test_port_ranges_minus(a, b, want):
     assert cloud._minus(a, b) == want
 
 
+def test_undeclared_group_with_a_databases_name_is_still_shown(web, tmp_path, monkeypatch):
+    """RDS와 보안 그룹의 이름이 같아도 서로를 가리지 않는다."""
+    P = project(web)
+    put(web, P, collect(tmp_path, aws_world()))
+    declared(web, P, monkeypatch, tmp_path, 'resource "aws_db_instance" "m" { identifier = "shop-db" }\nresource "aws_security_group" "w" { name = "shop-web" }')
+    assert drift(web, P)["-", "shop-db"][0] == "check"
+
+
 # ---------------- 다른 화면
+def cloud_area(web, P):
+    return next(a for a in web("GET", f"{P}/trust")["areas"] if a["key"] == "cloud")
+
+
 def test_trust_tasks_and_backup(web, tmp_path, monkeypatch):
     P = project(web)
-    area = lambda: next(a for a in web("GET", f"{P}/trust")["areas"] if a["key"] == "cloud")  # noqa: E731
+    area = lambda: cloud_area(web, P)  # noqa: E731
     assert "실제 클라우드 계정은 확인하지 않음" in area()["note"]
     r = run_scan(web, P, monkeypatch, report(source=["s1" * 8]))
     before = web("GET", f"{P}/scans/{r['id']}/results")["tasks"]
@@ -403,7 +441,10 @@ def test_trust_tasks_and_backup(web, tmp_path, monkeypatch):
     raw = web("GET", f"{P}/backup").content
     Q = f"/api/projects/{bring(web, raw)['id']}"
     assert now(web, Q)["problems"] == now(web, P)["problems"] and web("GET", f"{Q}/judgment").get("undefined") == j.get("undefined")
-    bring(web, edit(raw, lambda h, d: d["tables"]["cloud_reports"][0]["data"]["found"].update(password=SECRET)), 400)
+    row = lambda d: d["tables"]["cloud_reports"][0]  # noqa: E731
+    for bad in (lambda h, d: row(d)["data"]["found"].update(password=SECRET), lambda h, d: row(d).update(at="2099-01-01T00:00:00+00:00"), lambda h, d: row(d).update(at="어제"),
+                lambda h, d: row(d).update(name="a/b"), lambda h, d: row(d).update(provider="gcp"), lambda h, d: row(d).update(data=[])):
+        bring(web, edit(raw, bad), 400)
 
 
 def test_collector_shape_and_parser_agree(tmp_path):
@@ -412,3 +453,14 @@ def test_collector_shape_and_parser_agree(tmp_path):
     for w in (aws_world(), empty):
         _, kind, data = cloud.parse(collect(tmp_path, w).encode())
         assert kind == "aws" and cloud.wrong(kind, copy.deepcopy(data)) is None
+
+
+def test_server_report_in_a_backup_passes_the_same_check(web):
+    P = project(web)
+    put_host(web, P, json.dumps({"schema": "prism.host/1", "at": "2026-01-02T00:00:00+00:00", "listening": ["0.0.0.0:22"], "containers": [], "commands": [], "not_collected": {}}))
+    raw = web("GET", f"{P}/backup").content
+    row = lambda d: d["tables"]["host_reports"][0]  # noqa: E731
+    for bad in (lambda h, d: row(d).update(at="2099-01-01T00:00:00+00:00"), lambda h, d: row(d)["data"].update(note=SECRET), lambda h, d: row(d).update(server="a/b")):
+        assert SECRET not in bring(web, edit(raw, bad), 400)["detail"]
+    Q = f"/api/projects/{bring(web, raw)['id']}"
+    assert [h["listening"] for h in web("GET", f"{Q}/hosts")] == [["0.0.0.0:22"]]
