@@ -2,16 +2,19 @@
 """SAC Prism 클라우드 수집기(prism.cloud/1). 계정의 소유자가 자기 컴퓨터에서 직접 실행한다. 읽기만 하고 아무것도 바꾸지 않는다.
 
     python3 collect_cloud.py aws --region ap-northeast-2 [--profile 이름] > aws.json
+    python3 collect_cloud.py k8s [--context 이름] > k8s.json
+    python3 collect_cloud.py ncp --region KR --ncloud 폴더/ncloud [--profile 이름] > ncp.json
 
-표준 라이브러리만 쓴다. 사업자의 공식 명령(aws)을 부르고, 부르는 명령은 아래 COMMANDS에 적힌 읽기 명령뿐이다.
+표준 라이브러리만 쓴다. 공식 명령(aws, kubectl, ncloud)을 부르고, 부르는 명령은 아래 COMMANDS에 적힌 읽기 명령뿐이다.
 접속 정보는 묻지도 읽지도 적지도 않는다. 공식 명령이 원래 쓰던 설정을 그대로 쓴다. 결과는 화면으로만 내보내고 다른 곳에 보내지 않는다.
-계정 번호는 뒤 네 자리만 남기고 주소(IP, 도메인), 사용자, 태그의 값(Name 제외)은 적지 않는다. 결과 파일을 눈으로 확인한 뒤 Prism에 올린다.
+계정 번호는 뒤 네 자리만 남기고 주소(IP, 도메인), 사용자, 태그의 값(Name 제외)은 적지 않는다. Kubernetes의 Secret과 ConfigMap은 요청하지 않고, 환경 변수는 이름만 적는다. 결과 파일을 눈으로 확인한 뒤 Prism에 올린다.
 """
 import argparse
 import ipaddress
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -31,23 +34,46 @@ COMMANDS = {
         "trails": "cloudtrail describe-trails",
         "trail_status": "cloudtrail get-trail-status",
     },
+    "k8s": {
+        "namespaces": "get namespaces -o json",
+        "pods": "get pods --all-namespaces -o json",
+        "services": "get services --all-namespaces -o json",
+        "ingresses": "get ingresses.networking.k8s.io --all-namespaces -o json",
+        "policies": "get networkpolicies.networking.k8s.io --all-namespaces -o json",
+        "roles": "get rolebindings.rbac.authorization.k8s.io --all-namespaces -o json",
+        "cluster_roles": "get clusterrolebindings.rbac.authorization.k8s.io -o json",
+    },
+    "ncp": {
+        "servers": "vserver getServerInstanceList",
+        "networks": "vserver getNetworkInterfaceList",
+        "addresses": "vserver getPublicIpInstanceList",
+        "groups": "vserver getAccessControlGroupList",
+        "group_rules": "vserver getAccessControlGroupRuleList",
+        "databases": "vmysql getCloudMysqlInstanceList",
+        "database": "vmysql getCloudMysqlInstanceDetail",
+    },
 }
+TOOL = {"aws": "aws", "k8s": "kubectl", "ncp": "ncloud"}
+SYSTEM = ("kube-system", "kube-public", "kube-node-lease")  # 클러스터가 스스로 쓰는 네임스페이스. 높은 권한이 정상이라 적지 않는다
+KUBE = r"[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?"
+RISKY = ("SYS_ADMIN", "ALL", "NET_ADMIN", "SYS_PTRACE")
+SECRETISH = r".*(PASSWORD|PASSWD)|(.*_)?(SECRET|TOKEN|SECRET_?KEY|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY)|.*_PWD"
 MAX = 500  # 종류마다 적는 개수. 넘으면 cut에 적는다
 NAME = r"[\w .:/()#,@\[\]+=&;{}!$*-]{1,255}"
 DENIED = ("AccessDenied", "AccessDeniedException", "UnauthorizedOperation", "Forbidden", "AuthorizationError")
 EXPIRED = ("ExpiredToken", "ExpiredTokenException", "RequestExpired", "InvalidClientTokenId", "UnrecognizedClientException", "AuthFailure", "SignatureDoesNotMatch", "InvalidAccessKeyId", "Unauthorized")
-ran, missing, cut, options = [], {}, [], []
+ran, missing, cut, options, where = [], {}, [], [], {}
 
 
-def call(tool, what, more=(), quiet=()):
+def call(kind, what, more=(), quiet=()):
     """정해진 읽기 명령 하나. 반환: (JSON 또는 None, 오류 이름). quiet의 오류는 실패가 아니라 답이다(예: 정책이 없음)."""
-    text = COMMANDS[tool][what]
-    shown = tool + " " + text
+    text = COMMANDS[kind][what]
+    shown = TOOL[kind] + " " + text
     if shown not in ran:
         ran.append(shown)
     code = ""
     try:
-        p = subprocess.run([tool] + text.split() + list(more) + options, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180,
+        p = subprocess.run([where.get("file") or TOOL[kind]] + text.split() + list(more) + options, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, cwd=where.get("folder"),
                            env=dict(os.environ, AWS_PAGER="", AWS_CLI_AUTO_PROMPT="off"))
     except FileNotFoundError:
         why = "명령이 없음"
@@ -57,7 +83,7 @@ def call(tool, what, more=(), quiet=()):
         why = "실행하지 못함"
     else:
         found = re.search(r"\((\w+)\)", p.stderr.decode("utf-8", "replace"))
-        code = found.group(1) if found and p.returncode else ""
+        code = found.group(1) if found and p.returncode else "InvalidAccessKeyId" if p.stdout.startswith((b"Invalid consumerKey", b"Invalid profile")) else ""  # ncloud는 오류를 글로만 낸다
         if p.returncode == 0:
             try:
                 out = json.loads(p.stdout.decode("utf-8", "replace") or "{}")
@@ -69,7 +95,7 @@ def call(tool, what, more=(), quiet=()):
         elif code in quiet:
             return None, code
         else:
-            why = "읽기 권한이 없음" if code in DENIED else "접속 정보가 만료되었거나 틀림" if code in EXPIRED else "실행에 실패함"
+            why = "읽기 권한이 없음" if code in DENIED else "접속 정보가 만료되었거나 틀림" if code in EXPIRED else "권한이 없거나 실행에 실패함" if kind == "ncp" else "실행에 실패함"  # ncloud는 까닭을 알려 주지 않는다
     missing[shown] = why
     return None, code
 
@@ -188,21 +214,207 @@ def aws(args):
     return number_, args.region, found
 
 
+# ---------------- Kubernetes
+def items(out):
+    return None if out is None else [x for x in out.get("items") or [] if isinstance(x, dict)]
+
+
+def meta(x):
+    return x.get("metadata") or {}
+
+
+def picks(selector, labels):
+    """네트워크 정책의 podSelector가 이 라벨의 파드를 고르는가. 빈 선택자는 모두 고른다."""
+    if any(labels.get(k) != v for k, v in (selector.get("matchLabels") or {}).items()):
+        return False
+    for e in selector.get("matchExpressions") or []:
+        has, inside = e.get("key") in labels, labels.get(e.get("key")) in (e.get("values") or [])
+        if not {"In": has and inside, "NotIn": not (has and inside), "Exists": has, "DoesNotExist": not has}.get(e.get("operator"), False):
+            return False
+    return True
+
+
+def owner(p):
+    """파드를 만든 것의 종류와 이름. 다시 만들 때마다 바뀌는 꼬리를 떼어 다음 자료와 견줄 수 있게 한다."""
+    m = meta(p)
+    o = (m.get("ownerReferences") or [{}])[0]
+    kind, name, tail = o.get("kind") or "Pod", str(o.get("name") or m.get("name")), (m.get("labels") or {}).get("pod-template-hash")
+    if kind == "ReplicaSet" and tail and name.endswith("-" + tail):
+        return "Deployment", name[:-len(tail) - 1]
+    return kind, re.sub(r"-\d{6,}$", "", name) if kind == "Job" else name
+
+
+def pod(p, policies):
+    spec, ns = p.get("spec") or {}, meta(p).get("namespace")
+    shared = spec.get("securityContext") or {}
+    boxes = [c for k in ("containers", "initContainers", "ephemeralContainers") for c in spec.get(k) or []]
+    own = [c.get("securityContext") or {} for c in boxes]
+    pick = lambda c, k: c[k] if c.get(k) is not None else shared.get(k)  # noqa: E731
+    users = ["root" if pick(c, "runAsUser") == 0 else "no" if pick(c, "runAsNonRoot") is True or (pick(c, "runAsUser") or 0) > 0 else "maybe" for c in own]
+    mine = None if policies is None else [x.get("spec") or {} for x in policies if meta(x).get("namespace") == ns]
+    mine = mine and [x for x in mine if "Ingress" in (x.get("policyTypes") or ["Ingress"]) and picks(x.get("podSelector") or {}, meta(p).get("labels") or {})]
+    kind, name = owner(p)
+    return {"ns": ns, "kind": keep(kind, r"[A-Za-z]{1,60}") or "Pod", "name": keep(name, KUBE), "pods": 1,
+            "images": {c.get("image") for c in boxes if keep(c.get("image"), r"[\w./:@-]{1,300}")},
+            "root": "root" if "root" in users else "maybe" if "maybe" in users else "no",
+            "escalate": any(c.get("allowPrivilegeEscalation") is not False for c in own),
+            "privileged": any(c.get("privileged") is True for c in own),
+            "caps": {str(x).upper().replace("CAP_", "", 1) for c in own for x in (c.get("capabilities") or {}).get("add") or []} & set(RISKY),
+            "host": {k for k, f in (("network", "hostNetwork"), ("pid", "hostPID"), ("ipc", "hostIPC")) if spec.get(f) is True},
+            "host_paths": {v["hostPath"].get("path") for v in spec.get("volumes") or [] if v.get("hostPath") and keep(v["hostPath"].get("path"), r"/[\w./-]{0,200}")},
+            "plain_secrets": {e["name"] for c in boxes for e in c.get("env") or [] if e.get("value") and not str(e["value"]).startswith(("/", "$(")) and keep(e.get("name"), r"[A-Za-z_][\w.-]{0,127}") and re.match("(?:%s)\\Z" % SECRETISH, e["name"].upper())},
+            "isolated": None if mine is None else bool(mine) and not any(not r.get("from") and not r.get("ports") for x in mine for r in x.get("ingress") or [])}  # 빈 규칙은 모두 허용한다는 뜻이다
+
+
+def workloads(pods, policies):
+    """같은 것이 만든 파드를 하나로 묶는다. 하나라도 약하면 약한 쪽을 적는다."""
+    out = {}
+    for p in pods:
+        if meta(p).get("namespace") in SYSTEM or not keep(meta(p).get("namespace"), KUBE) or (p.get("status") or {}).get("phase") in ("Succeeded", "Failed"):
+            continue
+        x = pod(p, policies)
+        if not x["name"]:
+            continue
+        old = out.setdefault((x["ns"], x["kind"], x["name"]), x)
+        if old is not x:
+            order = ("no", "maybe", "root")
+            old.update({k: old[k] | x[k] for k in ("images", "caps", "host", "host_paths", "plain_secrets")}, pods=min(old["pods"] + 1, 100000), root=max(old["root"], x["root"], key=order.index),
+                       escalate=old["escalate"] or x["escalate"], privileged=old["privileged"] or x["privileged"], isolated=old["isolated"] and x["isolated"])
+    return [{k: sorted(v)[:100] if isinstance(v, set) else v for k, v in x.items()} for _, x in sorted(out.items())]
+
+
+def service(x):
+    spec, m = x.get("spec") or {}, meta(x)
+    kind = "ExternalIP" if spec.get("externalIPs") and spec.get("type") not in ("LoadBalancer", "NodePort") else spec.get("type") or "ClusterIP"
+    seen = set()
+    for i in ((x.get("status") or {}).get("loadBalancer") or {}).get("ingress") or []:
+        try:
+            seen.add("public" if ipaddress.ip_address(i["ip"]).is_global else "private")
+        except (KeyError, ValueError):
+            seen.add("private" if str(i.get("hostname")).startswith("internal-") else "unknown")
+    ranges = spec.get("loadBalancerSourceRanges") or []
+    return {"ns": keep(m.get("namespace"), KUBE), "name": keep(m.get("name"), KUBE), "type": keep(kind, r"[A-Za-z]{1,40}"),
+            "ports": sorted({p for y in spec.get("ports") or [] if y.get("protocol", "TCP") == "TCP" for p in (y.get("port"), y.get("targetPort")) if number(p)})[:100],
+            "reach": next((k for k in ("public", "unknown", "private") if k in seen), "unknown"), "limited": kind == "LoadBalancer" and bool(ranges) and not any(world(c) for c in ranges)}
+
+
+def binding(x):
+    """역할을 받은 것 가운데 서비스 계정과 모두를 뜻하는 묶음만 적는다. 사람의 이름은 적지 않고 수만 센다."""
+    subjects = x.get("subjects") or []
+    accounts = {"%s/%s" % (s.get("namespace"), s.get("name")) for s in subjects if s.get("kind") == "ServiceAccount"}
+    wide = {s.get("name") for s in subjects if s.get("kind") in ("Group", "User") and re.match(r"system:(anonymous|unauthenticated|authenticated|serviceaccounts(:[a-z0-9-]{1,63})?)\Z", str(s.get("name")))}
+    return {"ns": keep(meta(x).get("namespace"), KUBE), "name": keep(meta(x).get("name"), r"[\w.:-]{1,253}"), "role": keep((x.get("roleRef") or {}).get("name"), r"[\w.:-]{1,253}"),
+            "accounts": sorted(a for a in accounts if keep(a, KUBE + "/" + KUBE))[:100], "wide": sorted(wide)[:100], "others": min(len(subjects) - len(accounts) - len(wide), 10000)}
+
+
+def k8s(args):
+    names, pods, policies, services, ingresses, roles, cluster_roles = (items(call("k8s", k)[0]) for k in ("namespaces", "pods", "policies", "services", "ingresses", "roles", "cluster_roles"))
+    if names is None and pods is None:
+        sys.exit("클러스터에 접속하지 못했습니다(%s). 터미널에서 kubectl get namespaces 가 되는지 먼저 확인하세요." % next(iter(missing.values())))
+    uid = next((str(meta(n).get("uid"))[:8] for n in names or [] if meta(n).get("name") == "kube-system"), None)  # 다른 클러스터와 섞어 견주지 않으려고 적는다
+    ours = lambda xs: [x for x in xs if keep(meta(x).get("name"), KUBE) and keep(meta(x).get("namespace"), KUBE) and meta(x)["namespace"] not in SYSTEM]  # noqa: E731
+    label = "pod-security.kubernetes.io/enforce"
+    bound = None if roles is None or cluster_roles is None else {"items": [b for b in map(binding, cluster_roles + roles) if b["name"] and b["role"] and (b["accounts"] or b["wide"])]}
+    same = lambda x: x  # noqa: E731
+    return keep(uid, r"[0-9a-f]{8}") or "unknown", "cluster", {
+        "workloads": rows("workloads", pods, lambda o: workloads(o, policies), same),
+        "services": rows("services", services, ours, service),
+        "ingresses": rows("ingresses", ingresses, ours, lambda x: {"ns": meta(x)["namespace"], "name": meta(x)["name"], "tls": bool((x.get("spec") or {}).get("tls"))}),
+        "namespaces": rows("namespaces", names, lambda o: [n for n in o if keep(meta(n).get("name"), KUBE) and meta(n)["name"] not in SYSTEM],
+                           lambda n: {"name": meta(n)["name"], "enforce": keep((meta(n).get("labels") or {}).get(label), "privileged|baseline|restricted")}),
+        "bindings": rows("bindings", bound, lambda o: o["items"], same),
+    }
+
+
+# ---------------- 네이버 클라우드(VPC)
+def ncp_list(what, key, *more):
+    """목록 하나. 응답은 {명령Response: {totalRows, 목록}} 모양이다. 한 번에 받을 수 있는 1000개까지만 읽는다."""
+    out, _ = call("ncp", what, more)
+    if out is None:
+        return None
+    body = out.get(COMMANDS["ncp"][what].split()[1] + "Response")
+    if not isinstance(body, dict) or str(body.get("returnCode")) != "0":
+        missing[TOOL["ncp"] + " " + COMMANDS["ncp"][what]] = "실행에 실패함"
+        return None
+    found = [x for x in body.get(key) or [] if isinstance(x, dict)]
+    if (number(body.get("totalRows"), 10 ** 9) or 0) > len(found):
+        cut.append(what)
+    return found
+
+
+def ncp_group(g):
+    no = keep(str(g.get("accessControlGroupNo")), r"\d{1,20}")
+    rules = no and ncp_list("group_rules", "accessControlGroupRuleList", "--accessControlGroupNo", no)
+    opened, others = [], 0
+    for r in rules or []:
+        kind, ports = ((r.get("protocolType") or {}).get("code") or "").lower(), re.match(r"(\d{1,5})(?:-(\d{1,5}))?\Z", str(r.get("portRange")))
+        if (r.get("accessControlGroupRuleType") or {}).get("code") != "INBND" or kind not in ("tcp", "udp") or not ports:
+            continue
+        if world(r.get("ipBlock") or ""):
+            opened.append([kind, min(int(ports.group(1)), 65535), min(int(ports.group(2) or ports.group(1)), 65535)])
+        else:
+            others += 1
+    return {"id": no, "name": keep(g.get("accessControlGroupName")), "open": None if rules is None else opened[:200], "listed": [], "others": min(others, 10000)}
+
+
+def ncp_database(d):
+    no = keep(str(d.get("cloudMysqlInstanceNo")), r"\d{1,20}")
+    more = ((no and ncp_list("database", "cloudMysqlInstanceList", "--cloudMysqlInstanceNo", no)) or [{}])[0]
+    seats = [flag(x.get("isPublicSubnet")) for x in more.get("cloudMysqlServerInstanceList") or []]
+    return {"id": no, "name": keep(d.get("cloudMysqlServiceName")), "port": number(more.get("cloudMysqlPort")), "backup": flag(more.get("isBackup")),
+            "public_subnet": True if True in seats else None if None in seats or not seats else False,
+            "groups": sorted({str(x) for x in more.get("accessControlGroupNoList") or [] if keep(str(x), r"\d{1,20}")})}
+
+
+def ncp(args):
+    page = ("--pageNo", "1", "--pageSize", "1000")
+    servers, nets, spots, groups, dbs = (ncp_list(k, key, *page) for k, key in (("servers", "serverInstanceList"), ("networks", "networkInterfaceList"), ("addresses", "publicIpInstanceList"),
+                                                                              ("groups", "accessControlGroupList"), ("databases", "cloudMysqlInstanceList")))
+    if servers is None and groups is None:
+        sys.exit("네이버 클라우드에 접속하지 못했습니다(%s). 터미널에서 ./ncloud vserver getServerInstanceList 가 되는지 먼저 확인하세요." % next(iter(missing.values())))
+    public = {str(x.get("serverInstanceNo")) for x in spots or [] if x.get("publicIp")}
+    used = {}
+    for n in nets or []:
+        used.setdefault(str(n.get("instanceNo")), set()).update(str(g) for g in n.get("accessControlGroupNoList") or [] if keep(str(g), r"\d{1,20}"))
+    whole = nets is not None and "networks" not in cut
+
+    def server(x):
+        no = str(x.get("serverInstanceNo"))
+        seen = no in public or bool(x.get("publicIp"))
+        return {"id": keep(no, r"\d{1,20}"), "name": keep(x.get("serverName")), "running": (x.get("serverInstanceStatus") or {}).get("code") == "RUN",
+                "public": True if seen else None if spots is None or "addresses" in cut else False, "groups": sorted(used.get(no, ())) if whole else None}
+
+    same = lambda o: [x for x in o if x]  # noqa: E731
+    return "-", args.region, {"groups": rows("groups", groups, same, ncp_group), "servers": rows("servers", servers, same, server), "databases": rows("databases", dbs, same, ncp_database)}
+
+
 def main():
     ap = argparse.ArgumentParser(description="클라우드 설정을 읽기만 해서 Prism에 올릴 파일을 만듭니다.")
     sub = ap.add_subparsers(dest="provider")
     sub.required = True
-    a = sub.add_parser("aws", help="AWS 계정의 한 리전")
+    a, k, n = (sub.add_parser(x, help=t) for x, t in (("aws", "AWS 계정의 한 리전"), ("k8s", "Kubernetes 클러스터"), ("ncp", "네이버 클라우드(VPC)의 한 리전")))
     a.add_argument("--region", required=True, help="예: ap-northeast-2")
-    a.add_argument("--profile", help="aws 명령에 만들어 둔 프로필 이름")
+    n.add_argument("--region", required=True, choices=["KR", "SGN", "JPN"])
+    for x in (a, n):
+        x.add_argument("--profile", help="공식 명령에 만들어 둔 프로필 이름")
+    k.add_argument("--context", help="kubectl에 만들어 둔 context 이름. 적지 않으면 지금 쓰는 것")
+    n.add_argument("--ncloud", help="내려받은 CLI 폴더 안의 ncloud 파일. PATH에 있으면 적지 않아도 된다")
     args = ap.parse_args()
-    if not keep(args.region, r"[a-z]{2}(-[a-z]+)+-\d"):
+    kind = args.provider
+    if kind == "aws" and not keep(args.region, r"[a-z]{2}(-[a-z]+)+-\d"):
         ap.error("리전의 형식이 틀립니다. 예: ap-northeast-2")
-    options.extend(["--output", "json", "--region", args.region] + (["--profile", args.profile] if args.profile else []))
-    account, region, found = {"aws": aws}[args.provider](args)
-    text = json.dumps({"schema": "prism.cloud/1", "provider": args.provider, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "account": account, "region": region,
-                       "found": found, "cut": cut, "commands": ran, "not_collected": missing}, ensure_ascii=False, indent=1)
-    print(text.replace(account, "x" * (len(account) - 4) + account[-4:]))  # 버킷과 추적의 이름에 들어 있는 계정 번호까지 가린다
+    if kind == "ncp":  # 이 명령은 자기 폴더에서 실행해야 한다
+        found = args.ncloud or shutil.which("ncloud")
+        if found:
+            where["file"] = os.path.realpath(found)
+            where["folder"] = os.path.dirname(where["file"])
+    options.extend(["--context", args.context] if kind == "k8s" and args.context else [] if kind == "k8s" else
+                   ["--output", "json", "--region" if kind == "aws" else "--regionCode", args.region] + (["--profile", args.profile] if args.profile else []))
+    sys.stderr.write("읽는 중입니다. 자원이 많으면 몇 분 걸립니다.\n")
+    account, region, seen = {"aws": aws, "k8s": k8s, "ncp": ncp}[kind](args)
+    text = json.dumps({"schema": "prism.cloud/1", "provider": kind, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "account": account, "region": region,
+                       "found": seen, "cut": sorted({"group_rules": "groups", "database": "databases"}.get(c, c) for c in set(cut) - {"networks", "addresses"}), "commands": ran, "not_collected": missing}, ensure_ascii=False, indent=1)
+    print(text.replace(account, "x" * (len(account) - 4) + account[-4:]) if kind == "aws" else text)  # 버킷과 추적의 이름에 들어 있는 계정 번호까지 가린다
 
 
 if __name__ == "__main__":

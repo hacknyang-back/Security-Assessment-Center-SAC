@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from .test_browser import expect, nav, new_project, page, panel, pw, pytestmark, shot, site  # noqa: F401
-from .test_cloud import aws_world, collect, later
+from .test_cloud import aws_world, collect, k8s_world, later, ncp_world
 from .test_outside import doc, result
 
 C2 = "2" * 40
@@ -207,3 +207,25 @@ def test_cloud_report_from_upload_to_fixed(shop, tmp_path):
     expect(panel(page, "shop 운영: 문제 13건")).to_contain_text("고쳐진 것을 새 자료로 확인함")
     nav(page, "Trust Center")
     expect(page.locator(".areas")).to_contain_text("실제 AWS에서 본 문제 13건")
+
+
+@pytest.mark.parametrize("tab,label,world,args,tool,count,seen", [
+    ("Kubernetes", "클러스터 이름", k8s_world, ("k8s",), "kubectl", 11, "클러스터 0a1b2c3d"), ("네이버 클라우드", "계정 이름", ncp_world, ("ncp", "--region", "KR"), "ncloud", 5, "리전 KR")])
+def test_kubernetes_and_naver_reports(shop, tmp_path, tab, label, world, args, tool, count, seen):
+    """사업자를 고르면 안내와 정책이 바뀌고, 올린 자료에는 AWS에만 뜻이 있는 Terraform 비교가 나오지 않는다."""
+    page = shop
+    nav(page, "클라우드 자료")
+    box = panel(page, "모아서 올리기")
+    box.get_by_role("button", name=tab, exact=True).click()
+    expect(box).to_contain_text(f"collect_cloud.py {args[0]}")
+    for link in box.locator("a[download]").all():
+        assert page.request.get(link.evaluate("e => e.href")).ok
+    box.get_by_label(label).fill("shop")
+    box.locator("input[type=file]").set_input_files({"name": "x.json", "mimeType": "application/json", "buffer": collect(tmp_path, world(), *args, tool=tool).encode()})
+    box.get_by_role("button", name="내용 확인하기").click()
+    panel(page, "shop: 저장하기 전에 확인").get_by_role("button", name="이 자료 저장").click()
+    mine = panel(page, f"shop: 문제 {count}건")
+    expect(mine).to_contain_text(seen)
+    expect(mine).not_to_contain_text("Terraform")
+    fits(page, f"cloud-{args[0]}")
+    assert page.problems == []

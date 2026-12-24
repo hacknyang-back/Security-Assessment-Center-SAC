@@ -219,7 +219,10 @@ def _load(s, p, user, model, rows, ids, raws, written):
             head, check, name = ({"schema": "prism.host/1"}, deploy.parse_host, out.get("server")) if model is db.HostReport else ({"schema": "prism.cloud/1", "provider": out.get("provider")}, cloud.parse, out.get("name"))
             if not isinstance(out.get("data"), dict) or not re.fullmatch(deploy.LABEL, name or ""):
                 raise Problem("백업의 서버나 클라우드 자료가 정해진 모양이 아닙니다")
-            check(json.dumps({**out["data"], **head, "at": out.get("at"), "commands": []}).encode())
+            got = check(json.dumps({**out["data"], **head, "at": out.get("at"), "commands": []}).encode())
+            if got[-1] != out["data"]:  # 검사하려고 덮어쓴 칸(at, commands 등)이 자료 안에 따로 들어 있었다
+                raise Problem("백업의 서버나 클라우드 자료에 모르는 칸이 있습니다")
+            out["at"] = got[0]
         if model is db.Judgment and isinstance(out.get("result"), dict):
             out["result"] = out["result"] | {"scope_id": out["scope_id"]}
         if model is db.AiOpinion:

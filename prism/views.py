@@ -321,7 +321,7 @@ def report_html(s, project):
         cl = "".join(f"<tr><td>{e(x['severity'])}</td><td>{e(x['title'])}</td><td>{e(x['resource'])}</td><td>{e(x['detail'])}</td><td>{e({'new': '처음 나옴', 'remains': '남아 있음'}.get(x['state'], '비교할 앞 자료 없음'))}</td></tr>" for x in a["problems"])
         dl = "".join(f"<li>{e(d['declared'] or '선언 없음')} / {e(d['real'] or '이름 모름')}: {e(d['text'])}</li>" for d in a["drift"] or [] if d["level"] != "same")
         lost = [f"{k}: {v}" for k, v in a["not_collected"].items()] + [f"{x['title']} ({x['resource']}): {x['detail'] or '값을 읽지 못함'}" for x in a["unknown"]] + [f"{k}: 개수가 많아 앞의 것만 봄" for k in a["cut"]]
-        rows.append(f"<h2>실제 클라우드: {e(a['provider_label'])} {e(a['name'])}</h2><p>계정 {e(a['account'])} · {e(a['region'])} · 소유자가 모은 시각 {e(a['at'])} · 문제 {len(a['problems'])}건, 앞 자료 뒤로 고쳐진 것 {len(a['fixed'])}건</p>"
+        rows.append(f"<h2>실제 클라우드: {e(a['provider_label'])} {e(a['name'])}</h2><p>{e(a['place'])} · 소유자가 모은 시각 {e(a['at'])} · 문제 {len(a['problems'])}건, 앞 자료 뒤로 고쳐진 것 {len(a['fixed'])}건</p>"
                     f"<table><tr><th>심각도</th><th>문제</th><th>자원</th><th>본 것</th><th>앞 자료와 비교</th></tr>{cl}</table>"
                     + (f"<h3>선언과 다른 곳</h3><ul>{dl}</ul>" if dl else "") + (f"<h3>확인하지 못한 것</h3><ul>{''.join(f'<li>{e(x)}</li>' for x in lost)}</ul>" if lost else "") + f"<p class=muted>{e(a['unseen'])}</p>")
     tools_ = "".join(f"<li>{e(a)}: {e(v.get('tool'))} {e(v.get('version'))}" + (f" · DB {e((v.get('db') or {}).get('updated_at', '')[:10])}" if v.get("db") else "")

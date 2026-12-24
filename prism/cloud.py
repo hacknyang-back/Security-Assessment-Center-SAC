@@ -1,4 +1,4 @@
-"""실제 클라우드의 모습(Phase 3B): 소유자가 수집기(collect_cloud.py)로 모아 올린 설정을 읽어 문제를 계산하고, 앞 자료와 견주고, Terraform 선언과 견준다.
+"""실제 클라우드와 클러스터의 모습(Phase 3B·3C): 소유자가 수집기(collect_cloud.py)로 모아 올린 설정을 읽어 문제를 계산하고, 앞 자료와 견주고, Terraform 선언과 견준다.
 Prism은 클라우드에 접속하지 않고 접속 정보를 받지 않는다. 저장하는 것은 자료뿐이고 문제는 볼 때마다 규칙으로 다시 계산한다.
 보지 못한 것을 '문제 없음'으로 세지 않는다: 규칙마다 답은 문제(True), 아님(False), 확인 못 함(None) 셋이다."""
 import hashlib
@@ -14,9 +14,10 @@ Problem = svc.Problem
 LIMIT = 5 << 20
 NAME, SG = collect_cloud.NAME, r"sg-[0-9a-f]{8,20}"
 OPENED = [("tcp|udp|all", 65535, 65535)]
-WALL = {"open": OPENED, "listed": OPENED, "others": 10000}  # 방화벽 규칙 묶음: 모든 주소에 연 포트, 내용을 읽지 않은 목록에 연 포트, 정한 곳에만 연 규칙의 수
+WALL = {"open": (None, OPENED), "listed": OPENED, "others": 10000}  # 방화벽 규칙 묶음: 모든 주소에 연 포트, 내용을 읽지 않은 목록에 연 포트, 정한 곳에만 연 규칙의 수
 DATA = ("account", "region", "found", "cut", "not_collected")
-PROVIDERS, TOOL = {"aws": "AWS"}, {"aws": "aws"}
+PROVIDERS, TOOL = {"aws": "AWS", "k8s": "Kubernetes", "ncp": "네이버 클라우드"}, collect_cloud.TOOL
+KUBE, ACG = collect_cloud.KUBE, r"\d{1,20}"
 
 
 def BLOCK(v):
@@ -32,9 +33,21 @@ SHAPES = {"aws": {
     "buckets": (None, [{"name": r"[a-zA-Z0-9][\w.-]{1,254}", "block": BLOCK, "policy_public": (None, bool), "acl_public": (None, bool)}]),
     "account": {"mfa": (None, bool), "root_keys": (None, bool), "root_password": (None, bool), "block": BLOCK},
     "trails": (None, [{"name": (None, r"[\w.-]{1,128}"), "logging": (None, bool)}]),
+}, "k8s": {
+    "workloads": (None, [{"ns": KUBE, "kind": r"[A-Za-z]{1,60}", "name": KUBE, "pods": 100000, "images": [r"[\w./:@-]{1,300}"], "root": "root|maybe|no", "escalate": bool, "privileged": bool,
+                          "caps": ["|".join(collect_cloud.RISKY)], "host": ["network|pid|ipc"], "host_paths": [r"/[\w./-]{0,200}"], "plain_secrets": [r"[A-Za-z_][\w.-]{0,127}"], "isolated": (None, bool)}]),
+    "services": (None, [{"ns": KUBE, "name": KUBE, "type": (None, r"[A-Za-z]{1,40}"), "ports": [65535], "reach": "public|private|unknown", "limited": bool}]),
+    "ingresses": (None, [{"ns": KUBE, "name": KUBE, "tls": bool}]),
+    "namespaces": (None, [{"name": KUBE, "enforce": (None, "privileged|baseline|restricted")}]),
+    "bindings": (None, [{"ns": (None, KUBE), "name": r"[\w.:-]{1,253}", "role": r"[\w.:-]{1,253}", "accounts": [f"{KUBE}/{KUBE}"], "wide": [r"system:[a-z0-9:-]{1,90}"], "others": 10000}]),
+}, "ncp": {
+    "groups": (None, [{"id": ACG, "name": (None, NAME), **WALL}]),
+    "servers": (None, [{"id": ACG, "name": (None, NAME), "running": bool, "public": (None, bool), "groups": (None, [ACG])}]),
+    "databases": (None, [{"id": ACG, "name": (None, NAME), "port": (None, 65535), "backup": (None, bool), "public_subnet": (None, bool), "groups": [ACG]}]),
 }}
-WHERE = {"aws": ("x{8}\\d{4}", r"[a-z]{2}(-[a-z]+)+-\d")}  # 계정과 리전의 모양
-POLICIES = {"aws-read.json": "AWS 읽기 권한(IAM 정책)", "aws-trust.json": "AWS 임시 역할의 신뢰 정책 예(External ID)"}
+WHERE = {"aws": (r"x{8}\d{4}", r"[a-z]{2}(-[a-z]+)+-\d"), "k8s": ("[0-9a-f]{8}|unknown", "cluster"), "ncp": ("-", "KR|SGN|JPN")}  # 계정과 리전의 모양. 클러스터는 kube-system의 uid 앞 8자
+POLICIES = {"aws-read.json": "AWS 읽기 권한(IAM 정책)", "aws-trust.json": "AWS 임시 역할의 신뢰 정책 예(External ID)", "k8s-read.yaml": "Kubernetes 읽기 권한(ClusterRole)", "ncp-read.json": "네이버 클라우드 읽기 권한(Sub Account 정책)"}
+PLACE = {"aws": "계정 {account}, 리전 {region}", "k8s": "클러스터 {account}", "ncp": "리전 {region}"}
 AGAIN = "고친 뒤 수집기를 다시 실행해 올리세요. 같은 계정의 앞 자료와 비교해 고쳐졌는지 보여 줍니다."
 # 규칙: (심각도, 어느 자료로 보는가, 제목, 왜 문제인가, 어떻게 고치나)
 RULES = {
@@ -48,9 +61,23 @@ RULES = {
     "aws-s3-no-guard": ("LOW", "buckets", "실수로 공개하는 것을 막지 않는 S3 버킷", "지금은 공개되어 있지 않아도 정책이나 ACL을 한 번 잘못 적으면 바로 공개됩니다.", "버킷이나 계정의 퍼블릭 액세스 차단 네 가지를 모두 켜세요."),
     "aws-root-mfa": ("HIGH", "account", "루트 사용자에 MFA가 없음", "루트의 비밀번호가 새면 계정 전체를 빼앗깁니다.", "루트로 로그인해 MFA를 등록하고, 평소에는 루트를 쓰지 마세요."),
     "aws-root-key": ("HIGH", "account", "루트 사용자의 액세스 키가 있음", "루트 키는 권한을 줄일 수 없습니다. 새면 계정 전체를 빼앗깁니다.", "키를 쓰는 곳을 IAM 역할로 바꾸고 루트 키를 지우세요."),
+    "k8s-service-open": ("CRITICAL", "services", "DB나 관리 포트를 클러스터 밖에 연 Service", "LoadBalancer나 NodePort로 연 DB와 관리 포트는 클러스터 밖에서 연결을 시도할 수 있습니다.", "Service의 type을 ClusterIP로 바꾸세요. 꼭 밖에서 써야 하면 내부용 로드밸런서와 loadBalancerSourceRanges로 정한 주소만 허용하세요."),
+    "k8s-host-access": ("HIGH", "workloads", "노드를 빼앗길 수 있는 권한으로 도는 파드", "privileged, 노드의 폴더나 네트워크 연결, 위험한 리눅스 권한은 앱 하나가 뚫렸을 때 노드 전체로 번지게 합니다.", "꼭 필요한지 확인하고 지우세요. 로그나 볼륨은 hostPath 대신 PersistentVolume이나 표준 출력을 쓰세요."),
+    "k8s-wide-binding": ("CRITICAL", "bindings", "너무 넓게 준 클러스터 권한(RBAC)", "로그인하지 않은 사람이나 모든 계정, 앱의 서비스 계정에 관리자 권한을 주면 하나만 새도 클러스터를 빼앗깁니다.", "이 바인딩을 지우고, 앱에 필요한 자원과 동작만 적은 Role을 만들어 주세요."),
+    "k8s-plain-secret": ("MEDIUM", "workloads", "비밀값을 파드 설정에 그대로 적음", "파드 설정을 볼 수 있는 모든 사람과 매니페스트 저장소에 비밀값이 드러납니다. 이름만 확인했고 값은 가져오지 않았습니다.", "Secret을 만들어 secretKeyRef로 넣고, 드러난 값은 새 값으로 바꾸세요."),
+    "k8s-open-network": ("MEDIUM", "workloads", "들어오는 연결을 막는 NetworkPolicy가 없는 파드", "정책이 고르지 않은 파드는 클러스터 안의 모든 파드에서 연결할 수 있습니다. 앱 하나가 뚫리면 DB까지 바로 닿습니다.", "네임스페이스에 들어오는 연결을 모두 막는 정책을 먼저 두고, 필요한 연결만 허용하세요. 쓰는 CNI가 NetworkPolicy를 지원하는지도 확인하세요."),
+    "k8s-no-guard": ("LOW", "workloads", "root 실행이나 권한 상승을 막지 않은 파드", "컨테이너 안에서 root로 돌거나 권한을 올릴 수 있으면 다른 취약점의 피해가 커집니다.", "securityContext에 runAsNonRoot: true와 allowPrivilegeEscalation: false를 적으세요."),
+    "k8s-no-pod-security": ("LOW", "namespaces", "위험한 파드를 막는 기준이 없는 네임스페이스", "privileged 같은 위험한 설정의 파드도 그대로 만들어집니다.", "네임스페이스에 pod-security.kubernetes.io/enforce: baseline(가능하면 restricted) 라벨을 붙이세요."),
+    "k8s-ingress-plain": ("LOW", "ingresses", "HTTPS 설정이 없는 Ingress", "암호화하지 않은 HTTP로만 받으면 로그인 정보가 중간에서 읽힐 수 있습니다.", "spec.tls에 인증서를 넣으세요. 앞의 로드밸런서나 CDN이 HTTPS를 맡는다면 그대로 두어도 됩니다."),
+    "ncp-db-no-backup": ("MEDIUM", "databases", "자동 백업을 끈 Cloud DB", "실수로 지우거나 랜섬웨어를 만나면 되돌릴 시점이 없습니다.", "Backup 설정을 켜고 보관 기간을 정한 뒤 복원도 한 번 해 보세요."),
+    "ncp-db-public-subnet": ("LOW", "databases", "Public Subnet에 둔 Cloud DB", "공인 도메인은 Public Subnet의 DB에만 붙일 수 있습니다. 붙이면 인터넷에서 바로 닿습니다. 지금 붙어 있는지는 이 자료로 알 수 없습니다.", "콘솔에서 Public 도메인이 붙어 있는지 확인하세요. 새로 만들 때는 Private Subnet에 두세요."),
     "aws-no-trail": ("MEDIUM", "trails", "기록 중인 CloudTrail 추적이 없음", "사고가 났을 때 누가 무엇을 했는지 90일보다 오래된 기록을 볼 수 없습니다.", "모든 리전을 기록하는 추적을 하나 만들고 기록이 켜져 있는지 확인하세요."),
 }
-UNSEEN = {"aws": "로드밸런서, 네트워크 ACL과 라우팅, UDP로 연 포트의 위험, IAM 사용자와 정책의 내용, 다른 리전과 다른 서비스는 보지 않습니다. 보안 그룹이 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다."}
+UNSEEN = {
+    "aws": "로드밸런서, 네트워크 ACL과 라우팅, UDP로 연 포트의 위험, IAM 사용자와 정책의 내용, 다른 리전과 다른 서비스는 보지 않습니다. 보안 그룹이 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다.",
+    "k8s": "kube-system 등 클러스터가 스스로 쓰는 네임스페이스, 이미지 안의 취약점, 직접 만든 역할의 내용, Secret과 ConfigMap, 노드와 방화벽의 설정은 보지 않습니다. NetworkPolicy가 있어도 쓰는 CNI가 지원하지 않으면 막지 않습니다.",
+    "ncp": "로드밸런서, 네트워크 ACL, Object Storage, MySQL 말고 다른 DB, Kubernetes 서비스, 서브 계정과 권한, 다른 리전과 Classic 환경은 보지 않습니다. ACG가 열려 있어도 다른 곳에서 막혔을 수 있고, 여기에 없다고 안전한 것도 아닙니다.",
+}
 LOWER = {"CRITICAL": "HIGH", "HIGH": "MEDIUM", "MEDIUM": "LOW", "LOW": "LOW"}
 
 
@@ -170,32 +197,36 @@ def _all(*vs):
 
 
 def _ports(opened, wanted):
-    return sorted({p for kind, lo, hi in opened if kind != "udp" for p in wanted if lo <= p <= hi})
+    return sorted({p for kind, lo, hi in opened or [] if kind != "udp" for p in wanted if lo <= p <= hi})
 
 
 def _walls(groups, users, known):
-    """방화벽 규칙 묶음마다: 모든 주소에 연 포트 가운데 DB와 관리 포트. users는 묶음을 쓰는 (이름, 공인 주소가 있는가)."""
+    """방화벽 규칙 묶음마다: 모든 주소에 연 포트 가운데 DB와 관리 포트. users는 묶음을 쓰는 (이름, 공인 주소가 있는가). known은 쓰는 곳을 모두 보았는가."""
     for g in groups or []:
-        db_, admin, every = _ports(g["open"], rules.DB), _ports(g["open"], rules.ADMIN), any(k != "udp" and lo == 0 and hi == 65535 for k, lo, hi in g["open"])
-        near, out = users.get(g["id"], []), [n for n, public in users.get(g["id"], []) if public]
+        if g["open"] is None:
+            yield "cloud-firewall-open", g["id"], g["name"] or g["id"], None, "규칙을 읽지 못함", None
+            continue
+        db_, admin, every = _ports(g["open"], rules.DB), _ports(g["open"], rules.ADMIN), any(k != "udp" and lo <= 1 and hi == 65535 for k, lo, hi in g["open"])
+        near = users.get(g["id"], [])
+        out, maybe = [n for n, public in near if public], [n for n, public in near if public is None]
         text = "모든 포트" if every else ", ".join([f"DB 포트 {p}" for p in db_[:8]] + [f"관리 포트 {p}" for p in admin[:8]])
-        where = f"공인 주소가 있는 {', '.join(out[:5])}에 붙어 있음" if out else "어디에 붙었는지 확인 못 함" if not known else \
+        where = f"공인 주소가 있는 {', '.join(out[:5])}에 붙어 있음" if out else f"공인 주소가 있는지 모르는 {', '.join(maybe[:5])}에 붙어 있음" if maybe else "어디에 붙었는지 확인 못 함" if not known else \
             f"붙은 곳({', '.join(n for n, _ in near[:5])})에 공인 주소가 없음" if near else "서버와 DB에 붙어 있지 않음(로드밸런서 등은 보지 않음)"
         bad, level = bool(db_ or admin), "CRITICAL" if db_ else "HIGH"
         vague = not bad and bool(_ports(g["listed"], rules.DB | rules.ADMIN))
         yield ("cloud-firewall-open", g["id"], g["name"] or g["id"], True if bad else None if vague else False,
-               f"{text}: {where}" if bad else "접두사 목록으로 연 규칙은 목록의 내용을 읽지 않음" if vague else "", level if out or not known else LOWER[level])
+               f"{text}: {where}" if bad else "접두사 목록으로 연 규칙은 목록의 내용을 읽지 않음" if vague else "", level if out or maybe or not known else LOWER[level])
 
 
 def _aws(f, cut):
     users = {}
-    for x, name, public in [(i, f"EC2 {i['name'] or i['id']}", i["public"]) for i in f["servers"] or []] + [(d, f"RDS {d['id']}", d["public"] is not False) for d in f["databases"] or []]:
+    for x, name, public in [(i, f"EC2 {i['name'] or i['id']}", i["public"]) for i in f["servers"] or []] + [(d, f"RDS {d['id']}", d["public"]) for d in f["databases"] or []]:
         for g in x["groups"]:
             users.setdefault(g, []).append((name, public))
     yield from _walls(f["groups"], users, all(f[k] is not None and k not in cut for k in ("servers", "databases")))
     walls = {g["id"]: g for g in f["groups"] or []}
     for d in f["databases"] or []:
-        wide = d["port"] and any(_ports(walls[g]["open"], {d["port"]}) for g in d["groups"] if g in walls)
+        wide = d["port"] and any(_ports(walls[g]["open"] or [], {d["port"]}) for g in d["groups"] if g in walls)
         yield "aws-rds-public", d["id"], d["id"], d["public"], "보안 그룹도 이 DB의 포트를 모든 주소에 열어 둠" if wide else "", "CRITICAL" if wide else None
         yield "aws-rds-plain", d["id"], d["id"], None if d["encrypted"] is None else not d["encrypted"], "", None
         yield "aws-rds-no-backup", d["id"], d["id"], None if d["backup_days"] is None else d["backup_days"] == 0, "", None
@@ -216,7 +247,58 @@ def _aws(f, cut):
         yield "aws-no-trail", "trail", "이 리전", False if True in on else None if None in on else True, "추적은 있지만 기록이 꺼져 있음" if on else "추적이 하나도 없음", None
 
 
-CHECKS = {"aws": _aws}
+SENSITIVE = r"/|/etc.*|/root.*|/home.*|/proc.*|/sys.*|/dev|/boot.*|/var|/var/lib|/var/lib/(kubelet|docker|containerd|etcd).*|/run|/var/run|.*/(docker|containerd|crio|cri-dockerd)\.sock|/run/containerd.*|/var/run/docker.*"
+ADMINS = ("cluster-admin", "admin", "edit")
+
+
+def _k8s(f, cut):
+    for x in f["services"] or []:
+        name, dbs, admin = f"{x['ns']}/{x['name']}", sorted(set(x["ports"]) & rules.DB), sorted(set(x["ports"]) & rules.ADMIN)
+        out = x["type"] in ("LoadBalancer", "NodePort", "ExternalIP") and not x["limited"] and not (x["type"] == "LoadBalancer" and x["reach"] == "private")
+        level = "CRITICAL" if dbs else "HIGH"
+        how = {"LoadBalancer": "로드밸런서로 열었고 " + ("공인 주소가 있음" if x["reach"] == "public" else "주소가 공인인지는 확인 못 함"), "NodePort": "모든 노드의 주소에 열림(노드의 방화벽은 보지 않음)", "ExternalIP": "externalIPs로 열림"}
+        yield ("k8s-service-open", name, name, bool(out and (dbs or admin)), f"{', '.join([f'DB 포트 {p}' for p in dbs[:8]] + [f'관리 포트 {p}' for p in admin[:8]])}: {how.get(x['type'])}" if out and (dbs or admin) else "",
+               level if x["reach"] == "public" else LOWER[level])
+    open_ns = {}
+    for x in f["workloads"] or []:
+        rid, name = f"{x['ns']}/{x['kind']}/{x['name']}", f"{x['ns']}/{x['name']} ({x['kind']})"
+        paths = [p for p in x["host_paths"] if re.fullmatch(SENSITIVE, p.rstrip("/") or "/")]
+        heavy = ["privileged"] * x["privileged"] + [f"노드의 {p} 연결" for p in paths[:5]] + [f"리눅스 권한 {c}" for c in x["caps"] if c in ("ALL", "SYS_ADMIN")]
+        light = [{"network": "노드의 네트워크 공유", "pid": "노드의 PID 공유", "ipc": "노드의 IPC 공유"}[h] for h in x["host"]] + [f"노드의 {p} 연결" for p in x["host_paths"] if p not in paths][:5] + [f"리눅스 권한 {c}" for c in x["caps"] if c not in ("ALL", "SYS_ADMIN")]
+        yield "k8s-host-access", rid, name, bool(heavy or light), ", ".join(heavy + light), "HIGH" if heavy else "MEDIUM"
+        yield "k8s-plain-secret", rid, name, bool(x["plain_secrets"]), "환경 변수 " + ", ".join(x["plain_secrets"][:8]) if x["plain_secrets"] else "", None
+        weak = {"root": ["root로 실행한다고 적음"], "maybe": ["root 실행을 막지 않음(이미지에 달림)"], "no": []}[x["root"]] + ["권한 상승을 막지 않음"] * x["escalate"]
+        yield "k8s-no-guard", rid, name, bool(weak), ", ".join(weak), "MEDIUM" if x["root"] == "root" else None
+        open_ns.setdefault(x["ns"], []).append((x["name"], x["isolated"]))
+    for ns, xs in open_ns.items():
+        bare = [n for n, isolated in xs if isolated is False]
+        yield "k8s-open-network", ns, ns, _any(*(_not(i) for _, i in xs)), f"정책이 고르지 않는 것 {len(bare)}개: {', '.join(bare[:6])}" if bare else "", None
+    for n in f["namespaces"] or []:
+        yield "k8s-no-pod-security", n["name"], n["name"], n["enforce"] in (None, "privileged"), "클러스터 전체의 기본값으로 정했다면 이 자료에는 보이지 않음", None
+    for i in f["ingresses"] or []:
+        yield "k8s-ingress-plain", f"{i['ns']}/{i['name']}", f"{i['ns']}/{i['name']}", not i["tls"], "", None
+    for b in f["bindings"] or []:
+        name = f"{b['ns']}/{b['name']}" if b["ns"] else b["name"]
+        nobody = [w for w in b["wide"] if w in ("system:anonymous", "system:unauthenticated")] if b["role"] != "system:public-info-viewer" else []
+        every = [w for w in b["wide"] if w not in ("system:anonymous", "system:unauthenticated")] if b["role"] in ADMINS else []
+        apps = [a for a in b["accounts"] if a.partition("/")[0] not in collect_cloud.SYSTEM] if b["role"] == "cluster-admin" else []
+        who = [f"로그인하지 않은 요청({w})" for w in nobody] + [f"모든 계정({w})" for w in every] + [f"서비스 계정 {a}" for a in apps[:6]]
+        yield "k8s-wide-binding", ("ns/" if b["ns"] else "cluster/") + name, name, bool(who), f"{b['role']} 권한을 {', '.join(who)}에 줌" if who else "", "CRITICAL" if b["role"] in ADMINS and nobody or b["role"] == "cluster-admin" and every else "HIGH"
+
+
+def _ncp(f, cut):
+    users = {}
+    for x, name, public in [(i, f"서버 {i['name'] or i['id']}", i["public"]) for i in f["servers"] or []] + [(d, f"DB {d['name'] or d['id']}", None if d["public_subnet"] else d["public_subnet"]) for d in f["databases"] or []]:
+        for g in x["groups"] or []:
+            users.setdefault(g, []).append((name, public))
+    known = all(f[k] is not None and k not in cut for k in ("servers", "databases")) and all(i["groups"] is not None for i in f["servers"])
+    yield from _walls(f["groups"], users, known)
+    for d in f["databases"] or []:
+        yield "ncp-db-no-backup", d["id"], d["name"] or d["id"], _not(d["backup"]), "", None
+        yield "ncp-db-public-subnet", d["id"], d["name"] or d["id"], d["public_subnet"], "", None
+
+
+CHECKS = {"aws": _aws, "k8s": _k8s, "ncp": _ncp}
 
 
 def evaluate(r):
@@ -248,6 +330,7 @@ def _account(reports, inventory):
             fixed.append(row(x, how="자원이 이번 자료에 없음(지웠거나 이름이 바뀜)"))
     order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
     return {"id": r.id, "provider": r.provider, "provider_label": PROVIDERS[r.provider], "name": r.name, "account": r.data["account"], "region": r.data["region"], "at": r.at, "by": r.by,
+            "provider": r.provider, "place": PLACE[r.provider].format(**r.data),
             "before": before and before.at, "problems": sorted(bad, key=lambda x: (order[x["severity"]], x["rule"], x["resource"])), "fixed": fixed, "unknown": unknown,
             "ok": sum(x["bad"] is False for x in now.values()), "counts": {k: len(v) if isinstance(v, list) else None for k, v in r.data["found"].items() if k != "account"},
             "not_collected": r.data["not_collected"], "cut": r.data["cut"], "unseen": UNSEEN[r.provider], "drift": _drift(inventory, r) if inventory else None}
@@ -265,7 +348,7 @@ def accounts(s, project, full=False):
 def page(s, project):
     _, inv, note = deploy.inventory(s, project)
     return {"environment": svc.current_env(s, project), "accounts": accounts(s, project, True), "declared": {"known": inv is not None, "note": note},
-            "reports": [{"id": r.id, "provider_label": PROVIDERS[r.provider], "name": r.name, "account": r.data["account"], "region": r.data["region"], "environment": r.environment, "at": r.at, "imported_at": r.imported_at, "by": r.by,
+            "reports": [{"id": r.id, "provider_label": PROVIDERS[r.provider], "name": r.name, "place": PLACE[r.provider].format(**r.data), "environment": r.environment, "at": r.at, "imported_at": r.imported_at, "by": r.by,
                          "withdrawn": {"at": r.withdrawn_at, "note": r.withdrawn_note} if r.withdrawn_at else None}
                         for r in s.scalars(select(db.CloudReport).where(db.CloudReport.project_id == project.id).order_by(db.CloudReport.id.desc()).limit(50))]}
 
@@ -282,7 +365,7 @@ def _minus(a, b):
 def _drift(inv, r):
     """이름이 글자 그대로 같은 보안 그룹과 RDS만 견준다. 이름을 짐작해서 잇지 않는다."""
     if r.provider != "aws":
-        return []
+        return None
     out, found, said = [], r.data["found"], set()
     folder = lambda x: x["file"].rpartition("/")[0]  # noqa: E731
 

@@ -1,0 +1,27 @@
+{
+  "policyName": "prism-read",
+  "description": "SAC Prism 수집기(collect_cloud.py ncp)가 쓰는 조회 권한",
+  "permissions": [
+    {
+      "effect": "Allow",
+      "targets": [
+        {
+          "product": "VPCServer",
+          "actions": [
+            "View/getServerInstanceList",
+            "View/getNetworkInterfaceList",
+            "View/getPublicIPInstanceList",
+            "View/getACGList",
+            "View/getACGDetail"
+          ],
+          "resourceNrns": ["*"]
+        },
+        {
+          "product": "VPCCloudDBforMySQL",
+          "actions": ["View/getDBServiceList", "View/getDBServiceDetail"],
+          "resourceNrns": ["*"]
+        }
+      ]
+    }
+  ]
+}
