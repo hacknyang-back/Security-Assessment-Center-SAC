@@ -135,24 +135,28 @@ def _dismissals(rows):
     """오탐 처리를 모두 기록으로 남기고, 반영할 값만 고른다. 중요 인증정보는 다른 사람의 검토가 있어야 반영한다."""
     critical = {s for o in rows if o["kind"].endswith("_scan") for s in o.get("critical") or []}
     items = sorted((o for o in rows if o["kind"] == "dismiss"), key=lambda o: (when(o["at"]), o["id"]))
-    votes = {}  # 값 → 다른 사람이 한 유효한 검토. 같은 값의 오탐 처리가 여럿이면 가장 늦은 검토가 정한다
+    reviews, votes = {}, {}  # 처리 기록의 이름 → 그 검토들. 값 → 다른 사람이 한 유효한 검토. 같은 값의 오탐 처리가 여럿이면 가장 늦은 검토가 정한다
+    for r in rows:
+        if r["kind"] == "dismiss_review":
+            reviews.setdefault(r.get("dismiss"), []).append(r)
     for d in items:
-        for r in rows:
-            if (r["kind"] == "dismiss_review" and r.get("dismiss") == d["id"] and r.get("by") and r.get("reason")
-                    and r["by"] != d.get("by") and when(r["at"]) >= when(d["at"])):
+        for r in reviews.get(d["id"], []):
+            if r.get("by") and r.get("reason") and r["by"] != d.get("by") and when(r["at"]) >= when(d["at"]):
                 votes.setdefault(d.get("secret"), []).append(r)
+    for secret, cast in votes.items():
+        top = max(when(x["at"]) for x in cast)
+        votes[secret] = [r for r in cast if when(r["at"]) == top]
     out, effective = [], set()
     for d in items:
         e = {"id": d["id"], "secret": d.get("secret"), "reason": d.get("reason"), "by": d.get("by"), "at": d["at"],
              "critical": d.get("secret") in critical, "effective": False, "note": ""}
-        cast = votes.get(e["secret"], [])
-        last = [r for r in cast if when(r["at"]) == max(when(x["at"]) for x in cast)]
+        last = votes.get(e["secret"], [])
         if not (d.get("by") and d.get("reason")):
             e["note"] = "이유나 처리자가 없어 반영하지 않음"
         elif not e["critical"]:
             e["effective"] = True
         elif not last:
-            same = any(r["kind"] == "dismiss_review" and r.get("dismiss") == d["id"] and r.get("by") == d["by"] for r in rows)
+            same = any(r.get("by") == d["by"] for r in reviews.get(d["id"], []))
             e["note"] = ("같은 사람의 검토는 별도 검토로 보지 않음" if same
                          else "중요 인증정보로 보이는 값: 다른 사람의 별도 검토가 필요함")
         else:

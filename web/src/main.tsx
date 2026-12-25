@@ -1,7 +1,7 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { api, ask, forget, setCsrf, type Me, type Project, type System } from './api'
+import { api, forget, setCsrf, settled, take, type Me, type Project, type System } from './api'
 import { AppCtx, Btn, Fail, Field, link, readRoute, submit, useAct, Wait } from './ui'
 import './prism.css'
 import Ai from './pages/ai'
@@ -21,17 +21,24 @@ import Site from './pages/site'
 import Tiers from './pages/tiers'
 import Trust from './pages/trust'
 
-const loadGraph = () => import('./pages/graph') // 그 화면을 열 때만 받는다
-const straight = location.hash.startsWith('#/graph')
-if (straight) void loadGraph()
-if (document.cookie.includes('prism_csrf=')) { // 로그인한 적이 있는 창. 로그인 화면을 볼 사람에게는 미리 묻지 않는다
-  const p = straight && readRoute().q.get('p')
-  ask(['/auth/me', '/projects', '/system', ...(p ? [`/projects/${p}/judgments`, `/projects/${p}/graph`] : [])])
+type Load = () => Promise<{ default: React.ComponentType }>
+/** 그 화면을 열 때만 받는 화면. React의 lazy와 Suspense는 '불러오는 중'을 한 번 보이면 다 받은 뒤에도 0.3초를 기다렸다가 그려서 쓰지 않는다. */
+function later(load: Load) {
+  let Page: React.ComponentType | undefined
+  const get = () => load().then(m => { Page = m.default })
+  return { get, Page: function Later() {
+    const [state, setState] = useState<{ bad?: unknown }>({})
+    useEffect(() => { if (!Page) get().then(() => setState({}), bad => setState({ bad })) }, [])
+    if (state.bad) throw state.bad // 아래의 Safe가 받는다
+    return Page ? <Page /> : <Wait />
+  } }
 }
-const Graph = lazy(loadGraph)
-const loadKnowledge = () => import('./pages/knowledge')
-if (location.hash.startsWith('#/knowledge')) void loadKnowledge()
-const Knowledge = lazy(loadKnowledge)
+const { get: loadGraph, Page: Graph } = later(() => import('./pages/graph'))
+const { get: loadKnowledge, Page: Knowledge } = later(() => import('./pages/knowledge'))
+/** 주소에 적힌 이름이 화면의 이름일 때만. #/constructor는 모든 객체에 있는 이름이라 그냥 찾으면 화면이 아닌 것이 나온다. */
+const own = <T, >(o: Record<string, T>, k: string) => Object.hasOwn(o, k) ? o[k] : undefined
+const first = own<() => Promise<void>>({ graph: loadGraph, knowledge: loadKnowledge }, readRoute().view)
+const opening = first?.().catch(() => {}) ?? Promise.resolve() // 주소로 바로 연 화면
 declare const HN: { createShell(el: HTMLElement, cfg: object): Shell; registerIcons(i: object): void; validateAdapter(cfg: object): string[] }
 type Shell = { setNav(n: object[]): void; setActive(id: string): void; setTarget(t: object | null): void; setStatus(...n: unknown[]): void; destroy(): void }
 
@@ -94,15 +101,15 @@ class Safe extends Component<{ children: ReactNode }, { bad?: boolean }> {
 
 function App({ me, onOut }: { me: Me; onOut: () => void }) {
   const [route, setRoute] = useState(readRoute)
-  const [projects, setProjects] = useState<Project[]>()
-  const [sys, setSys] = useState<System>()
+  const [projects, setProjects] = useState(() => take<Project[]>('/projects'))
+  const [sys, setSys] = useState(() => take<System>('/system'))
   const [error, setError] = useState('')
   const mount = useRef<HTMLDivElement>(null)
   const shell = useRef<Shell>(null)
   const [main] = useState(() => document.createElement('main'))
   const reloadProjects = useCallback(() => { api<Project[]>('GET', '/projects').then(setProjects, e => setError(e.message)) }, [])
   const reloadSys = useCallback(() => { api<System>('GET', '/system').then(setSys, e => setError(e.message)) }, [])
-  useEffect(() => { reloadProjects(); reloadSys() }, [reloadProjects, reloadSys])
+  useEffect(() => { if (!projects) reloadProjects(); if (!sys) reloadSys() }, []) // 처음 한 번
   useEffect(() => {
     const on = () => { setRoute(readRoute()); main.scrollTo(0, 0) }
     addEventListener('hashchange', on)
@@ -110,7 +117,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
   }, [main])
   useEffect(() => { // 공통 틀은 한 번만 만들고, 본문(main)은 React가 그린다
     const cfg = {
-      brand: { name: 'SAC Prism', href: '#/projects', mascot: { src: '/prism.svg', alt: 'SAC Prism 표식' } }, nav: nav(), routing: 'hash', storagePrefix: 'sac-prism', main,
+      brand: { name: 'SAC Prism', href: '#/projects', mascot: { src: '/prism.svg', alt: 'SAC Prism 표식' } }, nav: nav(project?.id), routing: 'hash', storagePrefix: 'sac-prism', main,
       user: { name: me.name, onLogout: () => { void api('POST', '/auth/logout').finally(onOut) } },
     }
     shell.current = HN.createShell(mount.current!, cfg)
@@ -131,12 +138,12 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
   }, [projects, project])
 
   const ctx = useMemo(() => ({ me, sys: sys!, reloadSys, projects: projects ?? [], project, reloadProjects, route }), [me, sys, reloadSys, projects, project, reloadProjects, route])
-  const Page = FREE[route.view] ?? (project && PAGES[route.view] ? PAGES[route.view] : Projects)
+  const Page = own(FREE, route.view) ?? (project && own(PAGES, route.view) || Projects)
   useEffect(() => { document.title = `${project && Page !== Projects ? `${project.name} · ` : ''}SAC Prism` }, [project, Page])
   return (
     <>
       <div ref={mount} />
-      {createPortal(sys && projects ? <AppCtx value={ctx}><Safe key={`${route.view}:${project?.id}`}><Suspense fallback={<Wait />}><Page /></Suspense></Safe></AppCtx> : <Wait error={error} />, main)}
+      {createPortal(sys && projects ? <AppCtx value={ctx}><Safe key={`${route.view}:${project?.id}`}><Page /></Safe></AppCtx> : <Wait error={error} />, main)}
     </>
   )
 }
@@ -146,7 +153,8 @@ function Root() {
   const out = useCallback(() => { forget(); setMe(null) }, [])
   useEffect(() => {
     addEventListener('prism:signedout', out)
-    api('GET', '/auth/me').then(r => { setCsrf(r.csrf ?? ''); setMe(r.user) }, out)
+    // 틀, 메뉴, 화면을 차례로 세 번 그리지 않고 한 번에 그린다
+    api('GET', '/auth/me').then(async r => { setCsrf(r.csrf ?? ''); await settled(opening); setMe(r.user) }, out)
     return () => removeEventListener('prism:signedout', out)
   }, [out])
   return me === undefined ? null : me ? <App me={me} onOut={out} /> : <Login onIn={setMe} />

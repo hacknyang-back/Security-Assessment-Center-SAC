@@ -1,8 +1,8 @@
 {
  "schema": "sac-knowledge-index/1",
- "updated": "2026-12-23",
+ "updated": "2026-12-25",
  "data": {
-  "kev_catalog": "2026.12.22",
+  "kev_catalog": "2026.12.23",
   "cve_list": "2026-12-23",
   "nvd_mirror": "2026-12-23"
  },

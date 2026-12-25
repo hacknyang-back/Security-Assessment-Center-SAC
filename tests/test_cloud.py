@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -838,3 +839,224 @@ def test_other_collectors_and_parser_agree(tmp_path, world, args, tool):
         for section, xs in data["found"].items():
             for x in xs:
                 assert cloud.wrong(kind, {**data, "found": {**data["found"], section: [{**x, "password": SECRET}]}})
+
+
+# ---------------- 보안 검토(v0.5.0): 문제를 '아님'이나 '고쳐짐'으로 잘못 세는 길
+def bucket_world(*names_, public):
+    off = "NoSuchPublicAccessBlockConfiguration"
+    on = {"PublicAccessBlockConfiguration": dict.fromkeys(("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"), True)}
+    w = aws_world()
+    w["s3api list-buckets"] = {"Buckets": [{"Name": n} for n in names_]}
+    w["s3control get-public-access-block"] = off
+    w["s3api get-public-access-block"] = {n: off if n in public else on for n in names_}
+    w["s3api get-bucket-policy-status"] = {n: {"PolicyStatus": {"IsPublic": True}} if n in public else "NoSuchBucketPolicy" for n in names_}
+    w["s3api get-bucket-acl"] = {n: {"Grants": []} for n in names_}
+    return w
+
+
+def test_names_that_look_the_same_after_masking_keep_the_worst_answer(web, tmp_path):
+    """날짜와 시각을 붙인 이름(202612240300)은 계정 번호처럼 보여 가려진다. 이름이 같아진 버킷 가운데 하나만 비공개여도 '문제 아님'이 되면 안 된다."""
+    P, old, new = project(web), "dump-202612240300", "dump-202612250300"
+    put(web, P, later(collect(tmp_path, bucket_world(old, public=[old])), 0))
+    a = put(web, P, later(collect(tmp_path, bucket_world(old, new, public=[old])), 1))
+    assert ("aws-s3-public", "dump-xxxxxxxx0300") in names(a["problems"]) and "aws-s3-public" not in {x["rule"] for x in a["fixed"]}
+
+
+def test_masking_does_not_break_resource_ids(web, tmp_path):
+    """자원의 번호에 우연히 든 숫자 열두 자리를 가리면 파일 전체를 받지 못한다."""
+    w = aws_world()
+    w["ec2 describe-security-groups"]["SecurityGroups"][0]["GroupId"] = "sg-0a999988887777bcd"
+    raw = collect(tmp_path, w)
+    assert "sg-0a999988887777bcd" in raw and ACCOUNT not in raw and put(web, project(web), raw)["saved"]
+
+
+def test_every_kind_of_name_is_masked(web, tmp_path):
+    w, box = k8s_world(), {"containers": [{"name": "d"}]}
+    w["get pods"]["items"].append(kube("Pod", "team-999988887777", "debug-ip-10-0-1-23", box, status={"phase": "Running"}))
+    w["get clusterrolebindings.rbac.authorization.k8s.io"]["items"].append(bind("kim@example.com", "cluster-admin", ("ServiceAccount", "team-999988887777", "ci")))
+    raw = collect(tmp_path, w, "k8s", tool="kubectl")
+    a = put(web, project(web), raw)
+    assert not [x for x in ("999988887777", "10-0-1-23", "example.com", "kim") if x in raw] and "team-xxxxxxxx7777" in raw and a["saved"]
+    d = collect_cloud.aws_database({"DBInstanceIdentifier": "db-ip-10-0-1-23"})
+    assert d["id"] == "db-ip-x-x-x-x"
+
+
+@pytest.mark.parametrize("name", ["ci-admin@prod", "ci admin", "oidc:ci+x", "관리자(임시)"])
+def test_a_binding_with_an_unusual_name_is_not_dropped(web, tmp_path, name):
+    """RBAC의 이름에는 거의 모든 글자를 쓸 수 있다. 줄을 버리면 이름만 바꾸어도 '없어짐'이 된다."""
+    P, T = project(web), "get clusterrolebindings.rbac.authorization.k8s.io"
+    for i, n in enumerate(("ci-admin", name)):
+        put(web, P, later(collect(tmp_path, k8s_world() | {T: {"items": [bind(n, "cluster-admin", ("ServiceAccount", "shop", "ci"))]}}, "k8s", tool="kubectl"), i))
+    x = next(x for x in now(web, P)["problems"] if x["rule"] == "k8s-wide-binding" and "shop/ci" in x["detail"])
+    assert x["severity"] == "HIGH"
+
+
+@pytest.mark.parametrize("role,subject,ns,want", [
+    ("admin", ("ServiceAccount", "shop", "ci"), None, True), ("edit", ("ServiceAccount", "shop", "ci"), None, True), ("admin", ("ServiceAccount", "shop", "ci"), "shop", False), ("view", ("ServiceAccount", "shop", "ci"), None, False),
+    ("admin", ("ServiceAccount", "kube-system", "x"), None, False), ("my-everything", ("Group", None, "system:authenticated"), None, None), ("my-everything", ("ServiceAccount", "shop", "ci"), None, False),
+    ("system:discovery", ("Group", None, "system:authenticated"), None, False), ("system:service-account-issuer-discovery", ("Group", None, "system:serviceaccounts"), None, False)])
+def test_who_has_the_whole_cluster(role, subject, ns, want):
+    f = {"services": [], "workloads": [], "namespaces": [], "ingresses": [], "bindings": [collect_cloud.binding(bind("b", role, subject, ns=ns))]}
+    assert [x[3] for x in cloud._k8s(f, [])] == [want]
+
+
+@pytest.mark.parametrize("peer,want", [
+    ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["169.254.169.254/32"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["203.0.113.0/24"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}}, True),
+    ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.244.0.0/16"]}}, None), ({"ipBlock": {"cidr": "::/0", "except": ["fc00::/7"]}}, True),
+    ({"namespaceSelector": {"matchExpressions": [{"key": "kubernetes.io/metadata.name", "operator": "Exists"}]}}, False), ({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "shop"}}}, True)])
+def test_a_policy_with_a_small_hole_is_not_a_guard(peer, want):
+    box = kube("Pod", "a", "p", {"containers": [{"name": "x"}]})
+    assert collect_cloud.pod(box, [kube("NetworkPolicy", "a", "n", {"podSelector": {}, "ingress": [{"from": [peer]}]})])["isolated"] is want
+
+
+def at_ip(ip, **k):
+    return kube("Pod", "a", "p" + ip.replace(".", "-"), {"containers": [{"name": "x"}], **k}, status={"phase": "Running", "podIP": ip, "podIPs": [{"ip": ip}]})
+
+
+@pytest.mark.parametrize("block,want", [
+    ({"cidr": "0.0.0.0/0", "except": ["192.168.0.0/16"]}, False), ({"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}, True), ({"cidr": "0.0.0.0/0", "except": ["10.244.0.0/16"]}, True), ({"cidr": "0.0.0.0/0", "except": ["10.244.1.0/24"]}, False),
+    ({"cidr": "10.0.0.0/8"}, False), ({"cidr": "10.244.0.0/16"}, False), ({"cidr": "10.244.0.0/23"}, None), ({"cidr": "10.244.1.0/24"}, True), ({"cidr": "10.244.1.5/32"}, True), ({"cidr": "192.168.0.0/16"}, True), ({"cidr": "x"}, None)])
+def test_whether_a_policy_lets_other_pods_in_is_seen_from_their_addresses(block, want):
+    """사설망 하나를 뺐다고 막은 것이 아니다. 파드가 실제로 쓰는 주소로 본다. 노드의 주소를 쓰는 파드는 세지 않는다."""
+    pods = [at_ip(x) for x in ("10.244.1.5", "10.244.0.6", "10.244.3.7")] + [at_ip("192.168.0.9", hostNetwork=True)]
+    share = collect_cloud.crowd(pods)
+    assert collect_cloud.pod(pods[0], [kube("NetworkPolicy", "a", "n", {"podSelector": {}, "ingress": [{"from": [{"ipBlock": block}]}]})], share)["isolated"] is want
+
+
+def test_a_selector_that_takes_unlabeled_pods_is_everyone():
+    peer = {"namespaceSelector": {}, "podSelector": {"matchExpressions": [{"key": "nope", "operator": "DoesNotExist"}]}}
+    assert collect_cloud.pod(at_ip("10.244.1.5"), [kube("NetworkPolicy", "a", "n", {"podSelector": {}, "ingress": [{"from": [peer]}]})])["isolated"] is False
+
+
+@pytest.mark.parametrize("change", ["AccessDenied", {"Endpoint": {}}])
+def test_an_open_port_is_not_safe_when_the_database_was_not_read(web, tmp_path, change):
+    """DB의 포트를 읽지 못했으면, 표준이 아닌 포트를 모두에게 연 것이 DB를 연 것인지 알 수 없다. 앞의 문제를 고쳐졌다고 하지 않는다."""
+    P, w = project(web), aws_world()
+    db_ = w["rds describe-db-instances"]["DBInstances"][0]
+    db_["Endpoint"] = {"Port": 13306}
+    gid = db_["VpcSecurityGroups"][0]["VpcSecurityGroupId"]
+    groups = w["ec2 describe-security-groups"]["SecurityGroups"]
+    next(g for g in groups if g["GroupId"] == gid)["IpPermissions"] = [tcp(13306, "0.0.0.0/0")]
+    groups.append({"GroupId": "sg-0000beef", "GroupName": "web-only", "IpPermissions": [tcp(80, "0.0.0.0/0"), tcp(443, "0.0.0.0/0")]})
+    put(web, P, later(collect(tmp_path, w), 0))
+    half = w | {"rds describe-db-instances": change if isinstance(change, str) else {"DBInstances": [db_ | change]}}
+    put(web, P, later(collect(tmp_path, half), 1))
+    a, name = now(web, P), next(g["GroupName"] for g in groups if g["GroupId"] == gid)
+    assert [x["detail"][:22] for x in a["unknown"] if (x["rule"], x["resource"]) == ("cloud-firewall-open", name)] == ["모든 주소에 연 포트 13306이 DB의 것"[:22]] and ("cloud-firewall-open", name) not in names(a["fixed"])
+    assert "web-only" not in {x["resource"] for x in a["unknown"]}  # RDS는 1150번보다 작은 포트를 쓰지 못한다
+
+
+def test_the_other_region_that_answers_half_does_not_break_the_page(web, tmp_path):
+    P = project(web)
+    w = aws_world(s3api_list_buckets={"Buckets": [{"Name": "shop-web"}]}, s3api_get_bucket_policy_status={"shop-web": {"PolicyStatus": {"IsPublic": True}}},
+                  s3api_get_public_access_block={"shop-web": "NoSuchPublicAccessBlockConfiguration"})
+    put(web, P, later(collect(tmp_path, w), 0))
+    w["s3api get-bucket-policy-status"] = {"shop-web": {"PolicyStatus": {"IsPublic": False}}}
+    put(web, P, later(collect(tmp_path, w), 1))
+    w["s3api get-bucket-policy-status"] = "AccessDenied"
+    third = json.loads(later(collect(tmp_path, w), 2)) | {"region": "us-east-1"}
+    put(web, P, json.dumps(third).encode())
+    for page in ("cloud", "trust", "report"):
+        assert web.c.get(f"{P}/{page}").status_code == 200
+
+
+def test_a_report_is_judged_once_for_a_page(web, tmp_path, monkeypatch):
+    P, n = project(web), []
+    for i in range(4):
+        doc = json.loads(later(collect(tmp_path, aws_world()), i))
+        put(web, P, json.dumps(doc | {"region": f"us-east-{i}"}).encode())
+    real = cloud.evaluate
+    monkeypatch.setattr(cloud, "evaluate", lambda r: n.append(r.id) or real(r))
+    web("GET", f"{P}/cloud")
+    assert len(n) == len(set(n)) == 4
+
+
+def test_names_of_people_are_not_written_down():
+    assert collect_cloud.tidy("kim.minsu@corp laptop") == "[가림] laptop" and "minsu" not in collect_cloud.role("kim.minsu@corp")
+    x = collect_cloud.pod(kube("Pod", "a", "p", {"containers": [], "volumes": [{"hostPath": {"path": "/home/kim.minsu/data"}}]}), [])
+    assert x["host_paths"] == {"/home/xxxxxxxx/data"} and re.fullmatch(cloud.SENSITIVE, "/home/xxxxxxxx/data")
+    old = {"found": {"groups": [{"name": "kim@corp"}], "workloads": [{"host_paths": ["/home/kim/data"]}]}}
+    assert "kim" not in json.dumps(cloud.tidied(old))
+
+
+@pytest.mark.parametrize("order", [(None, False), (False, None)])
+def test_the_weakest_pod_decides(order):
+    assert collect_cloud.least(order) is False and collect_cloud.least((None, True)) is None and collect_cloud.least(()) is True
+
+
+def test_the_port_a_database_really_uses_counts(web, tmp_path):
+    """DB를 13306에서 돌려도 모든 주소에 열면 같은 문제다. 표준 포트에서 옮겼다고 '고쳐짐'이 되지 않는다."""
+    P, w = project(web), aws_world()
+    db_, open_ = w["rds describe-db-instances"]["DBInstances"][0], [{"IpProtocol": "tcp", "FromPort": 3306, "ToPort": 3306, "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}]
+    gid = db_["VpcSecurityGroups"][0]["VpcSecurityGroupId"]
+    group = next(g for g in w["ec2 describe-security-groups"]["SecurityGroups"] if g["GroupId"] == gid)
+    group["IpPermissions"] = open_
+    put(web, P, later(collect(tmp_path, w), 0))
+    open_[0].update(FromPort=13306, ToPort=13306)
+    db_["Endpoint"] = {"Port": 13306}
+    put(web, P, later(collect(tmp_path, w), 1))
+    x = next(x for x in now(web, P)["problems"] if x["rule"] == "cloud-firewall-open" and "13306" in x["detail"])
+    assert x["state"] == "remains" and x["severity"] == "CRITICAL"
+
+
+def test_a_later_region_that_read_nothing_does_not_hide_an_open_bucket(web, tmp_path):
+    P, raw = project(web), collect(tmp_path, aws_world())
+    put(web, P, later(raw, 0))
+    put(web, P, later(raw, 1, lambda f, d: (d.update(region="us-east-1"), f.update(buckets=None), f["account"].update(mfa=None, root_keys=None, root_password=None))))
+    seoul = web("GET", f"{P}/cloud")["accounts"][0]
+    assert {"aws-root-key", "aws-s3-public"} <= {x["rule"] for x in seoul["problems"]} and seoul["notes"] == []
+
+
+def test_another_account_keeps_the_first_ones_problems(web, tmp_path):
+    """계정을 구별할 값이 없는 자료. 다른 계정의 자료를 같은 이름으로 넣어도 앞 계정의 문제가 사라지지 않는다."""
+    P = project(web)
+    put(web, P, later(collect(tmp_path, ncp_world(), "ncp", "--region", "KR", tool="ncloud"), 0))
+    before = cloud_area(web, P)
+    other = {k: ncp_reply(k.split()[1], "x") for k in ncp_world()} | {"vserver getServerInstanceList": ncp_reply("getServerInstanceList", "serverInstanceList", {"serverInstanceNo": "901", "serverName": "blog"})}
+    for i in (1, 2):
+        put(web, P, later(collect(tmp_path, other, "ncp", "--region", "KR", tool="ncloud"), i))
+    assert cloud_area(web, P)["note"] == before["note"] and len(web("GET", f"{P}/cloud")["accounts"]) == 2 and now(web, P)["before"]
+
+
+def test_builtin_resources_do_not_make_two_clusters_one(web, tmp_path):
+    P, api_ = project(web), kube("Service", "default", "kubernetes", {"type": "ClusterIP", "ports": [{"port": 443}]})
+    std = bind("system:basic-user", "system:basic-user", ("Group", None, "system:authenticated"))
+    S_, T = "get services", "get clusterrolebindings.rbac.authorization.k8s.io"
+    first = k8s_world() | {"get namespaces": "Forbidden", S_: {"items": [api_, *k8s_world()[S_]["items"]]}}
+    empty = {k: {"items": []} for k in k8s_world()} | {"get namespaces": "Forbidden", S_: {"items": [api_]}, T: {"items": [std]}, "get pods": {"items": [kube("Pod", "other", "x-0", {"containers": [{"name": "d"}]}, status={"phase": "Running"})]}}
+    put(web, P, later(collect(tmp_path, first, "k8s", tool="kubectl"), 0))
+    a = put(web, P, later(collect(tmp_path, empty, "k8s", tool="kubectl"), 1))
+    assert a["account"] == "unknown" and a["fixed"] == [] and ("k8s-service-open", "shop/db") in names(now(web, P, 1)["problems"])
+
+
+@pytest.mark.parametrize("kind,port", [("TCP", "3306~3310"), ("TCP", "ALL"), ("ALL", ""), ("6", "3306")])
+def test_a_naver_rule_in_an_unknown_shape_is_not_called_fine(web, tmp_path, kind, port):
+    w = ncp_world()
+    w["vserver getAccessControlGroupRuleList"]["11"] = ncp_reply("getAccessControlGroupRuleList", "accessControlGroupRuleList", ncp_rule(port, "0.0.0.0/0", kind))
+    a = put(web, project(web), collect(tmp_path, w, "ncp", "--region", "KR", tool="ncloud"))
+    x = next(x for x in a["unknown"] if x["resource"] == "web")
+    assert x["rule"] == "cloud-firewall-open" and "모르는 모양" in x["detail"]
+
+
+def test_a_long_list_of_open_ports_keeps_the_dangerous_ones(web, tmp_path):
+    w = aws_world()
+    rule = lambda p: {"IpProtocol": "tcp", "FromPort": p, "ToPort": p, "IpRanges": [{"CidrIp": "0.0.0.0/0"}]}  # noqa: E731
+    w["ec2 describe-security-groups"]["SecurityGroups"][0]["IpPermissions"] = [rule(p) for p in range(8000, 8300)] + [rule(6379)]
+    a = put(web, project(web), collect(tmp_path, w))
+    assert any("6379" in x["detail"] for x in a["problems"]) and a["cut"] == ["groups"]
+
+
+def test_trail_with_chosen_events_and_other_reach_of_a_load_balancer():
+    f = {"groups": [], "servers": [], "databases": [], "buckets": [], "account": {"mfa": True, "root_keys": False, "root_password": True, "block": []}}
+    got = lambda *on: next(x[3] for x in cloud._aws(f | {"trails": [{"name": "t", "logging": o} for o in on]}, []) if x[0] == "aws-no-trail")  # noqa: E731
+    assert (got(), got(False), got(None), got(None, True)) == (True, True, None, False)
+    lb = lambda host="", **s: collect_cloud.service(kube("Service", "a", "s", {"type": "LoadBalancer", "ports": [{"port": 3306}], **s}, status={"loadBalancer": {"ingress": [{"hostname": host}]}}), [])  # noqa: E731
+    assert lb("internal-tools.example.com")["reach"] == "unknown" and lb("internal-a1.ap-northeast-2.elb.amazonaws.com")["reach"] == "private"
+    both = lb("internal-a1.ap-northeast-2.elb.amazonaws.com", loadBalancerSourceRanges=["203.0.113.0/24"], externalIPs=["8.8.8.8"])
+    assert both["limited"] is False and both["reach"] == "public"
+
+
+def test_heavy_reports_do_not_stop_the_page():
+    t0 = time.monotonic()
+    assert len(cloud._minus([[0, 65535]] * 500, [[p, p] for p in range(1, 65000, 2)])) == 2000 and cloud._minus([[1, 5]], [[2, 2], [3, 4], [2, 9]]) == [[1, 1]]
+    assert time.monotonic() - t0 < 1

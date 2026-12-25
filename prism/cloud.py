@@ -4,6 +4,7 @@ Prism은 클라우드에 접속하지 않고 접속 정보를 받지 않는다. 
 import hashlib
 import json
 import re
+from bisect import bisect_left
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -129,9 +130,19 @@ def parse(raw):
     data = {k: doc[k] for k in DATA}
     if why := wrong(kind, data):
         no(why)
-    for x in (x for k in ("groups", "servers", "databases") for x in data["found"].get(k) or [] if x.get("name")):  # 고친 파일이나 예전 수집기의 파일
+    return at.isoformat(), kind, tidied(data)
+
+
+def tidied(data):
+    """고친 파일이나 예전 수집기의 파일에 남은 사람 이름과 주소를 가린다."""
+    for x in (x for k in ("groups", "servers", "databases") for x in data["found"].get(k) or [] if x.get("name")):
         x["name"] = collect_cloud.tidy(x["name"])
-    return at.isoformat(), kind, data
+    for x in data["found"].get("workloads") or []:
+        x["host_paths"] = sorted({collect_cloud.home(p) for p in x["host_paths"]})
+    cover = lambda v: collect_cloud.tidy(v).replace("[가림]", "xxxxxxxx") if isinstance(v, str) else v  # noqa: E731
+    for x in (x for k in ("workloads", "services", "ingresses", "namespaces", "bindings") for x in data["found"].get(k) or []):  # 0.4.0의 수집기는 이름을 덜 가렸다. 그대로 두면 같은 것이 고쳐지고 새로 생긴 것으로 보인다
+        x.update({k: cover(x[k]) for k in ("ns", "name", "role") if k in x}, **({"accounts": sorted(set(map(cover, x["accounts"])))} if isinstance(x.get("accounts"), list) else {}))
+    return data
 
 
 def _shown(kind):
@@ -167,8 +178,9 @@ def add(s, project, user, name, raw, save):
     if old := s.scalar(same.where(db.CloudReport.sha256 == sha)):
         raise Problem("제외한 자료와 같은 파일입니다. 다시 모으세요" if old.withdrawn_at else "이미 넣은 파일입니다")
     row = db.CloudReport(project_id=project.id, environment=env, provider=provider, name=name, at=at, by=user.username, sha256=sha, data=data)
-    before = [r for r in s.scalars(same) if not r.withdrawn_at and J.when(r.at) < J.when(at)]
-    view = _account([*before, row], None)
+    before = [r for r in s.scalars(same) if not r.withdrawn_at and J.when(r.at) < J.when(at) and _place(r) == _place(row)]
+    streams = _streams([*before, row])  # 넣는 자료가 가장 늦어 맨 앞의 묶음에 있다
+    view = _account(streams[0], None, alone=len(streams) == 1)
     if save:
         s.add(row)
         svc.audit(s, project, user, "cloud.add", provider=provider, name=name, at=at)
@@ -204,22 +216,33 @@ def _ports(opened, wanted):
     return sorted({p for kind, lo, hi in opened or [] if kind != "udp" for p in wanted if lo <= p <= hi})
 
 
-def _walls(groups, users, known):
-    """방화벽 규칙 묶음마다: 모든 주소에 연 포트 가운데 DB와 관리 포트. users는 묶음을 쓰는 (이름, 공인 주소가 있는가). known은 쓰는 곳을 모두 보았는가."""
+LOWEST = 1150  # RDS가 쓸 수 있는 가장 작은 포트. 이보다 작은 웹 포트는 DB의 것일 수 없다
+
+
+def _walls(groups, users, known, databases, listed, cut):
+    """방화벽 규칙 묶음마다: 모든 주소에 연 포트 가운데 DB와 관리 포트. users는 묶음을 쓰는 (이름, 공인 주소가 있는가). known은 쓰는 곳을 모두 보았는가.
+    databases는 붙은 DB가 실제로 쓰는 포트를 알려 준다(3306이 아닌 포트에서 도는 DB). listed는 내용을 읽지 못한 규칙의 설명."""
+    real, all_dim = {}, databases is None or "databases" in cut  # DB를 다 보지 못했으면, 열린 포트가 DB의 것이 아니라고 할 수 없다
+    dim = {g for d in databases or [] if not d["port"] for g in d["groups"]}
+    for d in databases or []:
+        for g in d["groups"] if d["port"] else ():
+            real.setdefault(g, set()).add(d["port"])
     for g in groups or []:
         if g["open"] is None:
             yield "cloud-firewall-open", g["id"], g["name"] or g["id"], None, "규칙을 읽지 못함", None
             continue
-        db_, admin, every = _ports(g["open"], rules.DB), _ports(g["open"], rules.ADMIN), any(k != "udp" and lo <= 1 and hi == 65535 for k, lo, hi in g["open"])
+        mine = rules.DB | real.get(g["id"], set())
+        db_, admin, every = _ports(g["open"], mine), _ports(g["open"], rules.ADMIN - mine), any(k != "udp" and lo <= 1 and hi == 65535 for k, lo, hi in g["open"])
         near = users.get(g["id"], [])
         out, maybe = [n for n, public in near if public], [n for n, public in near if public is None]
         text = "모든 포트" if every else ", ".join([f"DB 포트 {p}" for p in db_[:8]] + [f"관리 포트 {p}" for p in admin[:8]])
         where = f"공인 주소가 있는 {', '.join(out[:5])}에 붙어 있음" if out else f"공인 주소가 있는지 모르는 {', '.join(maybe[:5])}에 붙어 있음" if maybe else "어디에 붙었는지 확인 못 함" if not known else \
             f"붙은 곳({', '.join(n for n, _ in near[:5])})에 공인 주소가 없음" if near else "서버와 DB에 붙어 있지 않음(로드밸런서 등은 보지 않음)"
         bad, level = bool(db_ or admin), "CRITICAL" if db_ else "HIGH"
-        vague = not bad and bool(_ports(g["listed"], rules.DB | rules.ADMIN))
-        yield ("cloud-firewall-open", g["id"], g["name"] or g["id"], True if bad else None if vague else False,
-               f"{text}: {where}" if bad else "접두사 목록으로 연 규칙은 목록의 내용을 읽지 않음" if vague else "", level if out or maybe or not known else LOWER[level])
+        vague = not bad and bool(_ports(g["listed"], mine | rules.ADMIN))
+        odd = [] if bad or not (all_dim or g["id"] in dim) else [f"{lo}" if lo == hi else f"{lo}-{hi}" for k, lo, hi in g["open"] if k != "udp" and hi >= LOWEST]
+        yield ("cloud-firewall-open", g["id"], g["name"] or g["id"], True if bad else None if vague or odd else False,
+               f"{text}: {where}" if bad else f"모든 주소에 연 포트 {', '.join(odd[:5])}이 DB의 것인지 알 수 없음(DB가 쓰는 포트를 읽지 못함)" if odd else listed if vague else "", level if out or maybe or not known else LOWER[level])
 
 
 def _aws(f, cut):
@@ -227,7 +250,7 @@ def _aws(f, cut):
     for x, name, public in [(i, f"EC2 {i['name'] or i['id']}", i["public"]) for i in f["servers"] or []] + [(d, f"RDS {d['id']}", d["public"]) for d in f["databases"] or []]:
         for g in x["groups"]:
             users.setdefault(g, []).append((name, public))
-    yield from _walls(f["groups"], users, all(f[k] is not None and k not in cut for k in ("servers", "databases")))
+    yield from _walls(f["groups"], users, all(f[k] is not None and k not in cut for k in ("servers", "databases")), f["databases"], "접두사 목록으로 연 규칙은 목록의 내용을 읽지 않음", cut)
     walls = {g["id"]: g for g in f["groups"] or []}
     for d in f["databases"] or []:
         wide = d["port"] and any(_ports(walls[g]["open"], {d["port"]}) for g in d["groups"] if g in walls)
@@ -249,7 +272,7 @@ def _aws(f, cut):
     yield "aws-root-key", "root", "루트 사용자", a["root_keys"], "", None
     if f["trails"] is not None:
         on = [t["logging"] for t in f["trails"]]
-        yield "aws-no-trail", "trail", "이 리전", False if True in on else None if None in on else True, "추적은 있지만 기록이 꺼져 있음" if on else "추적이 하나도 없음", None
+        yield "aws-no-trail", "trail", "이 리전", False if True in on else None if None in on else True, "" if True in on else "기록 상태를 읽지 못했거나, 이벤트를 직접 고른 추적이라 관리 기록이 남는지 알 수 없음" if None in on else "추적은 있지만 기록이 꺼져 있음" if on else "추적이 하나도 없음", None
 
 
 SENSITIVE = r"/|/etc.*|/root.*|/home.*|/proc.*|/sys.*|/dev|/boot.*|/var|/var/lib|/var/lib/(kubelet|docker|containerd|etcd).*|/run|/var/run|.*/(docker|containerd|crio|cri-dockerd)\.sock|/run/containerd.*|/var/run/docker.*"
@@ -278,7 +301,7 @@ def _k8s(f, cut):
         open_ns.setdefault(x["ns"], []).append((x["name"], x["isolated"]))
     for ns, xs in open_ns.items():
         bare = [n for n, isolated in xs if isolated is False]
-        yield "k8s-open-network", ns, ns, _any(*(_not(i) for _, i in xs), None if "workloads" in cut else False), f"막는 정책이 없는 것 {len(bare)}개: {', '.join(bare[:6])}" if bare else "", None
+        yield "k8s-open-network", ns, ns, _any(*(_not(i) for _, i in xs), None if "workloads" in cut else False), f"막는 정책이 없는 것 {len(bare)}개: {', '.join(bare[:6])}" if bare else "정책이나 파드를 다 읽지 못했거나, 정책에서 뺀 주소가 파드의 주소인지 알 수 없음", None
     for n in f["namespaces"] or []:
         yield "k8s-no-pod-security", n["name"], n["name"], n["enforce"] in (None, "privileged"), "클러스터 전체의 기본값으로 정했다면 이 자료에는 보이지 않음", None
     for i in f["ingresses"] or []:
@@ -287,9 +310,11 @@ def _k8s(f, cut):
         name = f"{b['ns']}/{b['name']}" if b["ns"] else b["name"]
         nobody = [w for w in b["wide"] if w in ("system:anonymous", "system:unauthenticated")] if b["role"] != "system:public-info-viewer" else []
         every = [w for w in b["wide"] if w not in ("system:anonymous", "system:unauthenticated")] if b["role"] in ADMINS else []
-        apps = [a for a in b["accounts"] if a.partition("/")[0] not in collect_cloud.SYSTEM] if b["role"] == "cluster-admin" else []
+        apps = [a for a in b["accounts"] if a.partition("/")[0] not in collect_cloud.SYSTEM] if b["role"] == "cluster-admin" or b["role"] in ADMINS and not b["ns"] else []
+        # 모두에게 준 역할이 직접 만든 것이면 무엇을 할 수 있는지 모른다. 클러스터가 스스로 주는 것은 버전과 자기 권한을 보는 역할이다
+        vague = bool(b["wide"]) and not re.fullmatch(r"view|system:.*(basic-user|discovery|info-viewer)", b["role"])
         who = [f"로그인하지 않은 요청({w})" for w in nobody] + [f"모든 계정({w})" for w in every] + [f"서비스 계정 {a}" for a in apps[:6]]
-        yield "k8s-wide-binding", ("ns/" if b["ns"] else "cluster/") + name, name, bool(who), f"{b['role']} 권한을 {', '.join(who)}에 줌" if who else "", "CRITICAL" if b["role"] in ADMINS and nobody or b["role"] == "cluster-admin" and every else "HIGH"
+        yield "k8s-wide-binding", ("ns/" if b["ns"] else "cluster/") + name, name, bool(who) or (None if vague else False), f"{'' if b['ns'] else '클러스터 전체의 '}{b['role']} 권한을 {', '.join(who)}에 줌" if who else f"{', '.join(b['wide'][:3])}에 준 역할 {b['role']}의 내용은 보지 않음" if vague else "", "CRITICAL" if b["role"] in ADMINS and nobody or b["role"] == "cluster-admin" and every else "HIGH"
 
 
 def _ncp(f, cut):
@@ -298,7 +323,7 @@ def _ncp(f, cut):
         for g in x["groups"] or []:
             users.setdefault(g, []).append((name, public))
     known = all(f[k] is not None and k not in cut for k in ("servers", "databases")) and all(i["groups"] is not None for i in f["servers"])
-    yield from _walls(f["groups"], users, known)
+    yield from _walls(f["groups"], users, known, f["databases"], "모든 주소에 연 규칙 가운데 모르는 모양으로 적힌 것이 있음", cut)
     for d in f["databases"] or []:
         yield "ncp-db-no-backup", d["id"], d["name"] or d["id"], _not(d["backup"]), "", None
         yield "ncp-db-public-subnet", d["id"], d["name"] or d["id"], d["public_subnet"], "", None
@@ -307,24 +332,65 @@ def _ncp(f, cut):
 CHECKS = {"aws": _aws, "k8s": _k8s, "ncp": _ncp}
 
 
+ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+
+
 def evaluate(r):
-    """자료 하나에 규칙을 모두 대어 본다. 반환: {(규칙, 자원): 결과}."""
-    return {(rule, rid): {"rule": rule, "id": rid, "resource": label, "bad": bad, "detail": detail, "severity": level or RULES[rule][0]} for rule, rid, label, bad, detail, level in CHECKS[r.provider](r.data["found"], r.data["cut"])}
+    """자료 하나에 규칙을 모두 대어 본다. 반환: {(규칙, 자원): 결과}. 가린 이름은 서로 같아질 수 있다. 그때는 가장 나쁜 답을 남긴다: 문제, 확인 못 함, 아님의 차례다."""
+    out = {}
+    for rule, rid, label, bad, detail, level in CHECKS[r.provider](r.data["found"], r.data["cut"]):
+        x, old = {"rule": rule, "id": rid, "resource": label, "bad": bad, "detail": detail, "severity": level or RULES[rule][0]}, out.get((rule, rid))
+        worse = lambda y: ((True, None, False).index(y["bad"]), ORDER[y["severity"]])  # noqa: E731
+        if not old or worse(x) < worse(old):
+            out[rule, rid] = x
+    return out
+
+
+BUILTIN = r"(None|default)/(default|kubernetes)|None/(system:|kubeadm:|cluster-admin$|kube-).*"  # 모든 클러스터에 저절로 있는 것
 
 
 def _ids(r):
-    return {x.get("id") or f"{x.get('ns')}/{x['name']}" for v in r.data["found"].values() if isinstance(v, list) for x in v}
+    return {x for x in (x.get("id") or f"{x.get('ns')}/{x['name']}" for v in r.data["found"].values() if isinstance(v, list) for x in v) if r.provider != "k8s" or not re.match(BUILTIN, x)}
 
 
-def _account(reports, inventory, wide=None):
-    """같은 계정의 자료들에서 가장 늦은 것을 바로 앞 자료와 견준다. wide는 리전과 상관없는 것(S3, 루트)을 대신 보이는 리전이다."""
-    *older, r = sorted(reports, key=lambda x: (J.when(x.at), x.id or 1 << 60))
-    notes = [f"S3 버킷과 루트 계정은 모든 리전에 함께 쓰여, 더 늦게 모은 {wide} 자료에서 보입니다"] if wide else []
-    before = next((x for x in reversed(older) if (x.provider, x.data["account"], x.data["region"]) == (r.provider, r.data["account"], r.data["region"])), None)
-    if before and r.data["account"] in ("-", "unknown") and _ids(before) and not _ids(before) & _ids(r):  # 계정을 구별할 값이 없다
-        before = None
-        notes.append("앞 자료와 같은 자원이 하나도 없어 비교하지 않았습니다. 다른 계정이나 클러스터의 자료가 아닌지 확인하세요")
-    now, was = ({k: x for k, x in evaluate(y).items() if not wide or RULES[k[0]][1] not in GLOBAL} if y else {} for y in (r, before))
+def _place(r):
+    return r.provider, r.name, r.data["account"], r.data["region"]
+
+
+def _streams(reports):
+    """자료들을 같은 계정의 것끼리 시각 차례로 묶는다. 계정을 구별할 값이 없는 자료(네이버, kube-system을 읽지 못한 클러스터)는 앞 자료와 겹치는 자원이
+    하나라도 있어야 같은 계정으로 본다. 합치면 다른 계정의 자료가 앞 계정의 문제를 지운다. 가장 늦은 묶음이 앞에 온다."""
+    out = []
+    for r in sorted(reports, key=lambda x: (J.when(x.at), x.id or 1 << 60)):
+        mine = next((x for x in reversed(out) if _place(x[-1]) == _place(r) and (r.data["account"] not in ("-", "unknown") or not _ids(x[-1]) or _ids(x[-1]) & _ids(r))), None)
+        if mine:
+            out.remove(mine)
+        out.append([*(mine or []), r])
+    return out[::-1]
+
+
+def _elsewhere(r, others, evaluate):
+    """리전과 상관없는 것(S3, 루트)을 다른 리전의 더 늦은 자료가 답했는가. 그 자료가 읽지 못했으면 여기에 그대로 보인다. 반환: 규칙과 자원 → 답한 리전."""
+    later = [(x, evaluate(x)) for x in others if r.provider == "aws" and x is not r and (x.name, x.data["account"]) == (r.name, r.data["account"]) and x.data["region"] != r.data["region"] and J.when(x.at) > J.when(r.at)]
+
+    def where(k):
+        section = RULES[k[0]][1]
+        return next((x.data["region"] for x, seen in later if section in GLOBAL and (seen[k]["bad"] is not None if k in seen else section == "buckets" and x.data["found"][section] is not None and section not in x.data["cut"])), None)
+    return where
+
+
+def _account(reports, inventory, others=(), alone=True, evaluate=evaluate):
+    """같은 계정의 자료들(시각 차례)에서 가장 늦은 것을 바로 앞 자료와 견준다. others는 모든 묶음의 가장 늦은 자료, alone은 같은 이름으로 넣은 다른 계정의 자료가 없는가."""
+    *older, r = reports
+    before, where = older[-1] if older else None, _elsewhere(r, others, evaluate)
+    now, was = (evaluate(y) if y else {} for y in (r, before))
+    whole, moved = now, {k: w for k in {**now, **was} if (w := where(k))}
+    now, was = ({k: x for k, x in y.items() if k not in moved} for y in (now, was))
+    notes = [f"S3 버킷과 루트 계정은 모든 리전에 함께 쓰여, 더 늦게 모은 {', '.join(sorted(set(moved.values())))} 자료에서 보입니다"] if moved else []
+    if not alone:
+        notes.append("같은 이름으로 넣은 다른 자료와 겹치는 자원이 하나도 없어 비교하지 않았습니다. 다른 계정이나 클러스터로 보고 따로 보입니다. 같은 곳의 옛 자료라면 그 자료를 제외하세요")
+    if r.data["account"] == "unknown" and before:
+        notes.append("클러스터를 구별할 값을 읽지 못해, 자원의 이름이 겹치는 앞 자료를 같은 클러스터의 것으로 보았습니다")
 
     def row(x, **more):
         _, _, title, why, fix = RULES[x["rule"]]
@@ -343,33 +409,39 @@ def _account(reports, inventory, wide=None):
         if not x["bad"] or (k in now and now[k]["bad"] is not False):
             continue
         section = RULES[x["rule"]][1]
-        if k in now and k[0] == "aws-s3-public" and now["aws-s3-no-guard", k[1]]["bad"] is not False:
+        if k in now and k[0] == "aws-s3-public" and whole.get(("aws-s3-no-guard", k[1]), {"bad": None})["bad"] is not False:
             unknown.append(row(x, detail="버킷은 비공개로 바뀜. 퍼블릭 액세스 차단이 꺼져 있어, 파일마다 준 공개 설정이 남아 있는지는 알 수 없음"))
         elif k in now:
             fixed.append(row(x, gone=False, how="고쳐진 것을 새 자료로 확인함"))
         elif r.data["found"][section] is None or section in r.data["cut"]:  # 앞 자료의 문제를 이번에는 보지 못했다
             unknown.append(row(x, detail="앞 자료에서는 문제였지만 이번에는 읽지 못함"))
         else:
-            fixed.append(row(x, gone=True, how="자원이 이번 자료에 없음(지웠거나 이름이 바뀜)"))
-    order = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+            fixed.append(row(x, gone=True, how="자원이 이번 자료에 없음(지웠거나, 이름이 바뀌었거나, 할 일을 마친 Job)" if r.provider == "k8s" else "자원이 이번 자료에 없음(지웠거나 이름이 바뀜)"))
     return {"id": r.id, "provider": r.provider, "provider_label": PROVIDERS[r.provider], "name": r.name, "account": r.data["account"], "region": r.data["region"], "at": r.at, "by": r.by,
             "provider": r.provider, "place": PLACE[r.provider].format(**r.data),
-            "before": before and before.at, "problems": sorted(bad, key=lambda x: (order[x["severity"]], x["rule"], x["resource"])), "fixed": fixed, "unknown": unknown,
+            "before": before and before.at, "problems": sorted(bad, key=lambda x: (ORDER[x["severity"]], x["rule"], x["resource"])), "fixed": fixed, "unknown": unknown,
             "ok": sum(x["bad"] is False for x in now.values()), "counts": {k: len(v) if isinstance(v, list) else None for k, v in r.data["found"].items() if k != "account"},
             "not_collected": r.data["not_collected"], "cut": r.data["cut"], "unread": [k for k, v in r.data["found"].items() if v is None], "notes": notes, "unseen": UNSEEN[r.provider], "drift": _drift(inventory, r) if inventory else None}
 
 
 def accounts(s, project, full=False):
     """이름, 계정, 리전마다 가장 늦은 자료의 결과. full이면 Terraform 선언과도 견준다."""
-    env, groups = svc.current_env(s, project), {}
-    for r in s.scalars(select(db.CloudReport).where(db.CloudReport.project_id == project.id, db.CloudReport.environment == env, db.CloudReport.withdrawn_at.is_(None)).order_by(db.CloudReport.id)):
-        groups.setdefault((r.provider, r.name, r.data["account"], r.data["region"]), []).append(r)
+    where = (db.CloudReport.project_id == project.id, db.CloudReport.environment == svc.current_env(s, project), db.CloudReport.withdrawn_at.is_(None))
+    groups, last = {}, []  # 자료 하나가 몇 MB일 수 있어, 먼저 어느 계정의 것인지만 읽고 견줄 것만 다 읽는다
+    for i, at, *place in s.execute(select(db.CloudReport.id, db.CloudReport.at, db.CloudReport.provider, db.CloudReport.name, db.CloudReport.data["account"].as_string(), db.CloudReport.data["region"].as_string()).where(*where)):
+        groups.setdefault(tuple(place), []).append((J.when(at), i))
+    for k, seen in sorted(groups.items()):
+        want = [i for _, i in sorted(seen)]
+        streams = _streams(s.scalars(select(db.CloudReport).where(db.CloudReport.id.in_(want if k[2] in ("-", "unknown") else want[-2:]))))
+        last += [(x[-2:], len(streams) == 1) for x in streams]
     inv = deploy.inventory(s, project)[1] if full and groups else None
-    newest = {}  # 같은 계정의 여러 리전 가운데 가장 늦은 자료
-    for (kind, name, account, region), rs in groups.items():
-        if kind == "aws":
-            newest[name, account] = max(newest.get((name, account), ("", "")), (max(J.when(r.at) for r in rs).isoformat(), region))
-    return [_account(rs, inv, w if k[0] == "aws" and (w := newest[k[1], k[2]][1]) != k[3] else None) for k, rs in sorted(groups.items())]
+    done = {}  # 자료 하나를 여러 번 견주지만 규칙은 한 번만 대어 본다
+
+    def once(r):
+        if r.id not in done:
+            done[r.id] = evaluate(r)
+        return done[r.id]
+    return [_account(rs, inv, [x[-1] for x, _ in last], alone, once) for rs, alone in last]
 
 
 def page(s, project):
@@ -383,10 +455,21 @@ def page(s, project):
 # ---------------- 선언(Terraform)과 실제
 def _minus(a, b):
     """포트 범위 목록 a에서 b를 뺀 나머지."""
-    out = [tuple(x) for x in a]
-    for lo, hi in b:
-        out = [y for x in out for y in ((x[0], min(x[1], lo - 1)), (max(x[0], hi + 1), x[1])) if y[0] <= y[1]]
-    return [list(x) for x in sorted(set(out))]
+    walls, out = [], set()
+    for lo, hi in sorted(map(tuple, b)):
+        if walls and lo <= walls[-1][1] + 1:
+            walls[-1][1] = max(walls[-1][1], hi)
+        else:
+            walls.append([lo, hi])
+    ends = [hi for _, hi in walls]
+    for lo, hi in sorted({tuple(x) for x in a}):
+        i = bisect_left(ends, lo)
+        while lo <= hi and len(out) < 2000:  # 화면에는 처음 몇 개만 보인다
+            low, high = walls[i] if i < len(walls) else (hi + 1, hi + 1)
+            if lo < low:
+                out.add((lo, min(hi, low - 1)))
+            lo, i = max(lo, high + 1), i + 1
+    return [list(x) for x in sorted(out)]
 
 
 def _drift(inv, r):
@@ -406,6 +489,8 @@ def _drift(inv, r):
         said.add((section, x["real"]))
         if found[section] is None:
             return line(x, "unknown", "이번 자료에서 읽지 못함")
+        if collect_cloud.tidy(x["real"]) != x["real"]:
+            return line(x, "unknown", "이름에 든 숫자를 가려서, 실제 자원 가운데 어느 것인지 알 수 없음")
         same = [y for y in found[section] if y[key] == x["real"]]
         if len(same) != 1:
             return line(x, "unknown", f"이름이 같은 것이 {len(same)}개라 어느 것인지 알 수 없음") if same else \

@@ -48,6 +48,7 @@ def container(c, every):
         for b in binds or []:
             published.add("%s:%s->%s" % (b.get("HostIp") or "0.0.0.0", b.get("HostPort"), inner))
     mounts = str(c.get("Mounts") or "") + str(host.get("Binds") or "")
+    roots = [str(x.get("Source")) for x in c.get("Mounts") or [] if x.get("Type") == "bind"] + [str(x).split(":")[0] for x in host.get("Binds") or []]
     digest = r"sha256:[0-9a-f]{64}"
     return {
         "name": keep(str(c.get("Name") or "").lstrip("/"), r"[\w.-]{1,128}"),
@@ -60,7 +61,7 @@ def container(c, every):
         "privileged": bool(host.get("Privileged")),
         "cap_add": sorted(x for x in host.get("CapAdd") or [] if keep(x, r"[A-Z_]{2,40}")),
         "host_network": mode == "host",
-        "docker_socket": "docker.sock" in mounts,
+        "docker_socket": "docker.sock" in mounts or any(x.startswith("/") and x.rstrip("/") in ("", "/run", "/var/run") for x in roots),  # 소켓이 든 폴더를 통째로 연결해도 같다
         "networks": sorted(x for x in networks if keep(x, r"[\w.-]{1,128}")),
         "published": sorted(x for x in published if keep(x, r"[0-9a-fA-F.:]{2,45}:\d{1,5}->\d{1,5}/(tcp|udp|sctp)")),
         "env_names": sorted({x.split("=", 1)[0] for x in cfg.get("Env") or [] if keep(x.split("=", 1)[0], r"[A-Za-z_][\w.-]{0,127}") and "=" in x}),

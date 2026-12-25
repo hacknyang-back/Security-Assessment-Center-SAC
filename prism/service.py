@@ -1,5 +1,6 @@
 """업무 규칙: 프로젝트, 업로드, 점검 실행과 저장, 관측 저장(중복·충돌), 판정 스냅숏, 발견 상태.
 API·화면·보고서·그래프는 모두 여기의 judgment()를 쓴다. 화면에 판정식을 복제하지 않는다."""
+import functools
 import hashlib
 import json
 import re
@@ -8,6 +9,7 @@ import shutil
 import threading
 import time
 import uuid as uuidlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -184,7 +186,11 @@ def _worker(run_uuid, source, image):
             s.commit()
 
         try:
-            report = S.Scan(key_for(project), cancel=CANCEL[run_uuid], progress=progress).run_all(source, image)
+            found = s.scalars(select(db.Finding).where(db.Finding.project_id == project.id, db.Finding.area.in_(("source", "uncommitted")), db.Finding.category == "secret"))
+            before = {f.data["secret"]: (f.rule, bool(f.data.get("critical"))) for f in found if f.data.get("secret")}
+            packages = {str(f.data["package"]) for f in s.scalars(select(db.Finding).where(db.Finding.project_id == project.id, db.Finding.area == "deps")) if f.data.get("package")}
+            s.commit()
+            report = S.Scan(key_for(project), cancel=CANCEL[run_uuid], progress=progress, before=before, packages=packages).run_all(source, image)
             persist(s, project, run, report)
         except Exception as e:  # 점검기 밖의 실패도 '확인 못 함'으로 남긴다
             s.rollback()
@@ -197,21 +203,43 @@ def _worker(run_uuid, source, image):
         s.close()
 
 
-def repo_identity(report):
-    src = report["input"].get("source") or {}
-    return src.get("root") or src.get("name")
+def again(row, why):
+    """사람이 오탐이나 수용으로 정한 것을 다시 묻는다."""
+    if row.status in ("false_positive", "accepted", "fp_review"):
+        row.status, row.status_reason, row.status_by, row.status_at = "open", f"{why}. 다시 확인하세요", "Prism", now()
 
 
-def image_identity(report):
-    """이미지 이름(태그의 앞부분). 이름이 없으면 같은 이미지를 다시 만든 것인지 알 수 없다."""
-    return sorted({t.rpartition(":")[0] for t in (report["input"].get("image") or {}).get("tags") or []}) or None
-
-
-def area_sig(report, area):
-    a = report["areas"].get(area, {})
-    who = image_identity(report) if area in ("image", "image_vuln") else repo_identity(report)
-    key = report.get("restored") if area in F.KEYED else None  # 복원한 프로젝트는 비밀값 지문의 키가 달라, 같은 값도 다른 이름이 된다
-    return (a.get("tool"), a.get("version"), report.get("rules_version"), who, key) if a.get("status") == "ok" and who else None
+def rename(rows, findings, key, unchanged):
+    """0.4.0은 발견의 이름을 줄 번호나 순서로 지었다. 그때의 발견(at이 없음)을 새 이름의 같은 발견에 잇는다.
+    같은 줄, 같은 제목이어도 그 사이 코드가 바뀌었으면 다른 발견일 수 있다(앞 함수를 지우면 뒤 함수가 그 줄로 온다). unchanged(발견): 그때와 같은 커밋인가.
+    같은 것이라고 할 수 없으면 사람의 결정은 다시 묻고, 수가 다르면 줄까지 같은 것만 잇는다."""
+    old, new, blank = {}, {}, S.tag(key, "")
+    for r in rows.values():
+        if r.area in ("code", "config") and r.tool in ("bandit", "trivy") and "at" not in r.data:
+            old.setdefault((r.rule, r.data.get("file"), S.where(r.data) if r.area == "config" else None), []).append(r)
+        elif r.category == "secret" and r.data.get("secret") == blank:  # 경로만 보는 규칙의 빈 값. 지금은 파일의 내용을 값으로 쓴다
+            old.setdefault((r.rule, r.area, r.data.get("file"), r.data.get("commit"), r.data.get("layer_file")), []).append(r)
+    for f in findings if old else ():
+        if f["key"] not in rows:
+            k = (f["rule"], f.get("file"), f["at"] if f["area"] == "config" else None) if "at" in f else (f["rule"], f["area"], f.get("file"), f.get("commit"), f.get("layer_file"))
+            new.setdefault(k, []).append(f)
+    for k, fs in new.items():
+        last = max((r.last_run_id for r in old.get(k, ())), default=0)
+        left = sorted((r for r in old.get(k, ()) if r.last_run_id == last), key=lambda r: int(n) if (n := r.key.rpartition("|")[2]).isdecimal() else 0)
+        line = lambda x: (x.get("line"), x.get("title"))  # noqa: E731
+        many, spot = Counter(map(line, fs)), {}
+        for r in left:
+            spot.setdefault(line(r.data), []).append(r)
+        pairs = list(zip(left, fs)) if len(left) == len(fs) else [(spot[line(f)][0], f) for f in fs if many[line(f)] == 1 and len(spot.get(line(f), ())) == 1]
+        for r, f in pairs:
+            if r.category == "secret":
+                again(r, "Prism 0.4.0은 모든 인증서 파일을 같은 값으로 보아, 어느 파일을 두고 정한 것인지 알 수 없음")
+            elif not (len(left) == len(fs) and line(r.data) == line(f) and unchanged(r)):
+                again(r, "Prism 0.5.0부터 발견의 이름을 다르게 짓는데, 그 사이 코드가 바뀌었거나 Git 저장소가 아니어서 같은 것인지 알 수 없음")
+            del rows[r.key]
+            r.key = f["key"]
+            r.data = {**r.data, "twins": f.get("twins"), "detail": f.get("detail")}
+            rows[r.key] = r
 
 
 def persist(s, project, run, report):
@@ -220,6 +248,9 @@ def persist(s, project, run, report):
     run.report, run.status, run.finished_at = report, report["status"], report["finished_at"]
     run.error = "사용자가 취소함" if run.status == "aborted" else None
     rows = {f.key: f for f in s.scalars(select(db.Finding).where(db.Finding.project_id == project.id))}
+    runs, commit = functools.lru_cache(maxsize=None)(lambda i: s.get(db.ScanRun, i)), (report["input"] or {}).get("commit")
+    unchanged = lambda row: bool(commit) and bool(r := runs(row.last_run_id)) and ((r.report or {}).get("input") or {}).get("commit") == commit  # noqa: E731
+    rename(rows, findings, key_for(project), unchanged)
     seen = set()
     for f in findings:
         seen.add(f["key"])
@@ -230,19 +261,33 @@ def persist(s, project, run, report):
             s.add(row)
             rows[f["key"]] = row
         else:
+            if (row.data.get("twins") or 1) != (f.get("twins") or 1):
+                again(row, f"이 자리에 모양이 같은 것이 {row.data.get('twins') or 1}개에서 {f.get('twins') or 1}개로 바뀌어, 어느 것을 두고 정한 것인지 알 수 없음")
+            elif "detail" in f and (not f["detail"] or row.data.get("detail") != f["detail"]) and not unchanged(row):
+                again(row, "이번에는 이 자리의 내용을 읽지 못해 정한 때와 같은지 알 수 없음" if not f["detail"] else "Prism 0.4.0에서 정한 것이고, 그 뒤에 코드가 바뀌었거나 Git 저장소가 아니어서 그때와 같은 내용인지 알 수 없음" if not row.data.get("detail")
+                      else "정한 뒤에 이 자리의 내용(값, 포트, 권한 등)이 바뀜" if (runs(row.last_run_id).report or {}).get("restored") == report.get("restored") else "백업에서 복원하기 전에 정한 것이고 그 뒤에 코드가 바뀌어, 그때와 같은 내용인지 알 수 없음")
             row.data, row.last_run_id, row.severity = f, run.id, f.get("severity")
             if row.status in ("verified", "incomparable", "fixed"):  # 오탐·수용은 사람이 정한 대로 둔다
                 row.status, row.status_reason, row.status_by, row.status_at = "open", "재점검에서 다시 발견", "Prism", now()
-        s.flush()
-        s.merge(db.Sighting(finding_id=row.id, run_id=run.id))
+    s.flush()
+    s.add_all(db.Sighting(finding_id=i, run_id=run.id) for i in {rows[k].id for k in seen})
+    unseen = F.unseen(report)
+
+    @functools.lru_cache(maxsize=None)
+    def came(run_id):
+        """그 점검에는 없던 발견. 바로 앞이 아니라 이 발견이 마지막으로 나온 점검과 견준다. 옮겨진 자리는 다음 점검부터 '전에도 있던 것'이 되기 때문이다."""
+        return F.fresh(findings, set(s.scalars(select(db.Finding.key).join(db.Sighting, db.Sighting.finding_id == db.Finding.id).where(db.Sighting.run_id == run_id))))
     for row in rows.values():
-        if row.key in seen or row.status not in ("open", "fixed", "fp_review", "incomparable") or report["areas"].get(row.area, {}).get("status") != "ok":
+        if row.key in seen or row.status not in ("open", "fixed", "fp_review", "incomparable") or not F.measured(report["areas"].get(row.area, {})):
             continue
-        last = s.get(db.ScanRun, row.last_run_id)
-        sig = area_sig(report, row.area)
-        same = sig and last and last.report and area_sig(last.report, row.area) == sig
+        last = runs(row.last_run_id)
+        was = last.report if last else None
+        blind, off = unseen(row.data, was, came(row.last_run_id)), row.data.get("aside") and row.status_by in (None, "Prism")
+        same = not blind and was and F.same_place(was, report, row.area)
+        if off and not same:
+            continue  # 열린 문제가 아니던 것이다. 다시 보지 못했다고 열린 것으로 세지 않는다
         row.status = "verified" if same else "incomparable"
-        row.status_reason = "같은 점검기·규칙으로 다시 점검해 사라짐" if same else "점검기·규칙 버전이나 점검한 저장소·이미지가 달라 비교 불가"
+        row.status_reason = F.NOT_FIXED if off else "같은 점검기·규칙으로 다시 점검해 사라짐" if same else blind or "점검기·규칙 버전이나 점검한 저장소·이미지가 달라 비교 불가"
         row.status_by, row.status_at = "Prism", now()
     src = source_id(s, project, "prism-scan")
     for o in S.observations({**report, "findings": findings}, f"scan:{run.uuid[:8]}", project.uuid):
@@ -286,8 +331,9 @@ def check_image(image):
     raise Problem("이미지 식별자 형식이 틀림: config·manifest·index 중 하나와 sha256: 뒤 64자리 전체가 필요")
 
 
-def check_types(record):
-    """판정 함수가 믿고 쓰는 필드의 형식을 저장하기 전에 확인한다. 한 행이 프로젝트 전체 판정을 멈추지 않게 한다."""
+def check_types(record, most=1000):
+    """판정 함수가 믿고 쓰는 필드의 형식을 저장하기 전에 확인한다. 한 행이 프로젝트 전체 판정을 멈추지 않게 한다. most: 목록 하나의 개수.
+    사람이 넣는 기록에는 1000개면 넉넉하지만, 점검은 저장소에서 찾은 만큼 적어야 한다. 넘었다고 버리면 가장 나쁜 저장소의 결과가 통째로 사라진다."""
     for k in ("instance", "secret", "status", "by", "reason", "check", "subject", "result", "version", "commit", "revision", "dismiss", "decision", "detail",
               "container", "container_id", "image_ref", "started_at"):
         v = record.get(k)
@@ -295,7 +341,7 @@ def check_types(record):
             raise Problem(f"{k}은(는) 글자여야 함")
     for k in ("refs", "secrets", "critical", "masked"):
         v = record.get(k)
-        if v is not None and not (isinstance(v, list) and len(v) <= 1000 and all(isinstance(x, str) and len(x) <= 300 for x in v)):
+        if v is not None and not (isinstance(v, list) and len(v) <= most and all(isinstance(x, str) and len(x) <= 300 for x in v)):
             raise Problem(f"{k}는 글자 목록이어야 함")
     if not isinstance(record.get("running"), (bool, type(None))):
         raise Problem("running은 true나 false여야 함")
@@ -303,9 +349,12 @@ def check_types(record):
         check_image(record["image"])
 
 
-def normalize(record, grade):
+OWN = 100_000  # Prism의 점검이 한 번에 적는 비밀값의 수
+
+
+def normalize(record, grade, most=1000):
     """판정 입력 한 건을 저장 형태로. 시각은 UTC로 정규화해 같은 시각의 다른 표기를 같게 만든다."""
-    check_types(record)
+    check_types(record, most)
     rid = str(record.get("id") or "").strip()
     if not rid or len(rid) > 160 or S.bad_name(rid.replace("/", "_")):
         raise Problem("기록 ID가 없거나 형식이 틀림")
@@ -334,7 +383,7 @@ def current_env(s, project):
 
 def add_observation(s, project, src_id, record, user, location, import_id=None, run_id=None, environment=None):
     """반환: new | dup | conflict. 같은 키·같은 내용은 출처만 더하고, 다른 내용은 따로 남겨 충돌로 격리한다."""
-    rid, kind, grade, at, body = normalize(record, record.get("grade", "statement"))
+    rid, kind, grade, at, body = normalize(record, record.get("grade", "statement"), OWN if run_id else 1000)
     env = environment or record.get("environment") or current_env(s, project)
     h = _canon(kind, grade, at, body)
     same = s.scalars(select(db.Observation).where(db.Observation.project_id == project.id, db.Observation.environment == env,
@@ -528,6 +577,8 @@ def set_status(s, project, user, finding_id, status, reason, until=None):
     if status == "accepted":
         if not until or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until) or until <= now()[:10]:
             raise Problem("위험 수용은 오늘 뒤의 만료일(YYYY-MM-DD)이 필요합니다")
+    if status == "open" and f.category == "secret" and finding_view(f)["status"] == "aside":
+        raise Problem("파일의 해시나 코드의 식이라고 확인된 값이라 비밀값으로 세지 않습니다")
     targets, tag = [f], value_of(f)
     if tag:  # 같은 값은 한 번에 처리한다: 같은 태그의 발견을 함께 바꾼다
         same = same_value(s, project, tag)
@@ -543,6 +594,8 @@ def set_status(s, project, user, finding_id, status, reason, until=None):
                     s.add(db.Withdrawal(observation_id=o.id, by=user.username, reason=f"오탐 처리를 거둠: {reason or status}"))
     for x in targets:
         x.status, x.status_reason, x.status_by, x.status_at = status, reason or None, user.username, now()
+        if status == "open" and x.data.get("aside") and x.category == "secret":
+            x.status_by = "Prism"  # 되돌리면 비밀값이 아니라고 확인된 상태로 돌아간다(finding_view). 누가 되돌렸는지는 활동 기록에 남는다
         x.accept_until = until if status == "accepted" else None
     audit(s, project, user, "finding.status", finding=f.id, status=status, reason=reason, count=len(targets))
     sync_dismissed(s, project)
@@ -602,14 +655,16 @@ def review_dismissal(s, project, user, obs_id, decision, reason):
 def finding_view(f):
     d = dict(f.data)
     expired = f.status == "accepted" and f.accept_until and f.accept_until < now()[:10]
+    off = bool(d.get("aside")) and f.status == "open" and f.status_by in (None, "Prism")  # 사람이 다시 연 것은 열린 채로 둔다
+    status = "open" if expired else "aside" if off else f.status
     return {"id": f.id, **{k: d.get(k) for k in ("tool", "rule", "area", "category", "severity", "severity_raw", "file", "line", "commit",
                                                   "layer", "step", "package", "installed", "fixed", "title", "resource", "critical",
-                                                  "identity", "target", "grade", "message")},
+                                                  "identity", "target", "grade", "message", "test", "dev", "aside")},
             "secret": d.get("secret")[:8] + "…" if d.get("secret") else None,  # 화면에는 태그 앞부분만
             "area_label": F.AREAS.get(f.area, f.area), "target_label": F.TARGET.get(d.get("target"), ""),
-            "status_label": F.STATE["open" if expired else f.status],
-            "grade_label": F.GRADE.get(d.get("grade"), ""), "status": "open" if expired else f.status,
-            "status_reason": "위험 수용 만료" if expired else f.status_reason, "status_by": f.status_by, "status_at": f.status_at,
+            "status_label": F.STATE[status],
+            "grade_label": F.GRADE.get(d.get("grade"), ""), "status": status,
+            "status_reason": "위험 수용 만료" if expired else d["aside"] if off else f.status_reason, "status_by": f.status_by, "status_at": f.status_at,
             "accept_until": f.accept_until, "explain": F.explain(d), "learn": learn.for_finding(d), "class": F.klass(d), "class_label": F.CLASS[F.klass(d)]}
 
 

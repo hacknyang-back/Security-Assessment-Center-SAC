@@ -46,7 +46,8 @@ def give(page, name, d):
 
 def test_outside_results(shop):
     page, evil = shop, "<img src=x onerror=\"document.title='뚫림'\">"
-    give(page, "a.sarif", doc(result(title=evil), result("injection", "Raw SQL", "src/db.py", 7, "critical")))
+    here = {"originalUriBaseIds": {"%SRCROOT%": {"uri": "file:///home/dev/shop/"}}}  # 도구가 적은, 돌린 폴더
+    give(page, "a.sarif", doc(result(title=evil), result("injection", "Raw SQL", "src/db.py", 7, "critical"), **here))
     look = panel(page, "저장하기 전에 확인")
     expect(look).to_contain_text("결과 2건을 같은 문제끼리 묶어 2건으로 봅니다. 이 도구의 첫 결과입니다.")
     expect(look).to_contain_text("AI가 만든 결과")
@@ -63,7 +64,10 @@ def test_outside_results(shop):
     rows.get_by_role("button", name="저장", exact=True).click()
     expect(rows.locator("tbody tr").first).to_contain_text("실제 문제로 확인함")
     fits(page, "outside")
-    give(page, "b.sarif", doc(result("xss", "Raw HTML", "page.py")))
+    give(page, "b.sarif", doc(result("xss", "Raw HTML", "page.py")))  # 어디서 돌렸는지 적혀 있지 않고 겹치는 문제도 없으면, 앞의 것이 없어졌다고 하지 않는다
+    expect(panel(page, "저장하기 전에 확인")).to_contain_text("처음 나옴 1건, 이번에 확인 못 함 2건")
+    panel(page, "저장하기 전에 확인").get_by_role("button", name="버리기").click()
+    give(page, "b.sarif", doc(result("xss", "Raw HTML", "page.py"), **here))
     expect(panel(page, "저장하기 전에 확인")).to_contain_text("처음 나옴 1건, 이번 결과에 없음 2건")
     panel(page, "저장하기 전에 확인").get_by_role("button", name="이 결과 저장").click()
     expect(rows.locator("tbody tr")).to_have_count(3)

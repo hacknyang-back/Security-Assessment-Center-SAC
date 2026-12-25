@@ -210,17 +210,17 @@ def test_one_original_file_is_written_once(web, P):
 
 def test_other_people_can_save_while_a_backup_is_checked(web, P, monkeypatch):
     """검사하는 동안에는 실제 DB의 쓰기 잠금을 잡지 않는다."""
-    raw, real, saved = web("GET", f"{P}/backup").content, backup.views.report_html, []
+    raw, real, saved = web("GET", f"{P}/backup").content, backup._trial, []
 
-    def slow(s, p):
+    def slow(*a):
         c = sqlite3.connect(config.path("prism.db"), timeout=0.2)
         with c:
             c.execute("UPDATE projects SET name = 'saved meanwhile' WHERE id = 1")
         c.close()
         saved.append(1)
-        return real(s, p)
+        return real(*a)
 
-    monkeypatch.setattr(backup.views, "report_html", slow)
+    monkeypatch.setattr(backup, "_trial", slow)
     bring(web, raw)
     assert saved == [1] and "saved meanwhile" in {p["name"] for p in web("GET", "/api/projects")}
 

@@ -72,7 +72,7 @@ def knowledge(b, url, state, stat):
               Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, q); e.dispatchEvent(new Event('input', { bubbles: true }))
               const look = () => (n() === was ? requestAnimationFrame(look) : done(performance.now() - t)); look() })""", q))
         page.context.close()
-    print(f"\n지식센터 화면\n  첫 표시, 새 창에서 바로 열기: {stat(cold)}\n  첫 표시, 다른 화면에서 이동: {stat(warm)}\n  1,893개에서 찾기: {stat(find)}")
+    print(f"\n지식센터 화면\n  첫 표시, 새 창에서 바로 열기: {stat(cold)}\n  첫 표시, 다른 화면에서 이동: {stat(warm)}\n  1,897개에서 찾기: {stat(find)}")
     page = b.new_context(viewport={"width": 1440, "height": 900}, storage_state=state).new_page()
     cdp = page.context.new_cdp_session(page)
     cdp.send("Performance.enable")

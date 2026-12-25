@@ -80,7 +80,7 @@ def list_findings(s, project, **a):
         rows = [_outside(x) for x in outside.rows(s, project)]
     else:
         vs = [svc.finding_view(f) for f in s.scalars(select(db.Finding).where(db.Finding.project_id == project.id).order_by(db.Finding.id))]
-        rows = [_finding(v) for v in sorted(vs, key=lambda v: (v["class"], -F.SEV.get(v["severity"], 0))) if a.get("status") in (None, v["status"])]
+        rows = [_finding(v) for v in sorted(vs, key=F.rank) if a.get("status") in (None, v["status"])]
     return {"total": len(rows), "page": a.get("page", 1), "rows": rows[start: start + PAGE]}
 
 
@@ -217,6 +217,12 @@ def revoke(s, project, user, link_id):
         svc.audit(s, project, user, "ai.disconnect", client=link.client)
 
 
+def close(s, project):
+    """이 프로젝트의 열린 연결을 모두 끊는다."""
+    for x in s.scalars(select(db.AiLink).where(db.AiLink.project_id == project.id, db.AiLink.revoked_at.is_(None))):
+        x.revoked_at = svc.now()
+
+
 def links(s, project):
     out = []
     for x in s.scalars(select(db.AiLink).where(db.AiLink.project_id == project.id).order_by(db.AiLink.id.desc()).limit(20)):
@@ -259,7 +265,11 @@ def _tools(link):
 def _call(s, project, link, name, args):
     """도구 하나를 부르고 기록한다. 거부한 것도 이유와 함께 남긴다. 반환: (결과 글, 오류인가)."""
     def log(refused=None):
-        s.add(db.AiCall(link_id=link.id, what=mask(visible(name))[:80], target=mask(visible(json.dumps(args, ensure_ascii=False, default=str)))[:200], refused=refused and mask(refused)[:200]))
+        try:
+            said = json.dumps(clean(args), ensure_ascii=False, default=str)
+        except RecursionError:  # 받지 않은 요청도 적고 세어야 한다
+            said = "(너무 깊이 겹친 인자)"
+        s.add(db.AiCall(link_id=link.id, what=mask(visible(name))[:80], target=mask(visible(said))[:200], refused=refused and mask(refused)[:200]))
         s.commit()
 
     if s.scalar(select(func.count()).select_from(db.AiCall).where(db.AiCall.link_id == link.id)) >= MAX_CALLS:

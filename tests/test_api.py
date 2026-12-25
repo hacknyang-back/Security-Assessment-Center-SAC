@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -953,3 +954,26 @@ def test_text_that_cannot_be_read_back_is_not_stored(web):
     for part in ('"instances":["z"],"not_applicable":{"C6":{"reason":"\\ud800x"}}', '"instances":["\\ud800"]', '"instances":["z"],"note":"\\ud800"'):
         web("POST", f"{P}/scopes", 400, content=('{"commit":"%s",%s}' % ("3" * 40, part)).encode(), headers={"content-type": "application/json"})
         assert web("GET", f"{P}/scopes") == before
+
+
+def test_screen_files_are_safe_and_fresh_after_an_upgrade(web, tmp_path, monkeypatch):
+    """화면 파일은 정해진 폴더의 것만 준다. 이름이 그대로인 파일은 늘 새것인지 물어보게 해서, 올린 뒤에 옛 화면이 남지 않게 한다."""
+    app_ = tmp_path / "app"
+    (app_ / "assets").mkdir(parents=True)
+    (tmp_path / "secret.txt").write_text("TOP-SECRET")
+    (app_ / "index.html").write_text("<p>1</p>")
+    (app_ / "assets/index-a1.js").write_text("1")
+    monkeypatch.setattr(api, "STATIC", tmp_path)
+    get = lambda p, **h: web.c.get(p, headers=h)  # noqa: E731
+    r = get("/")
+    assert r.text == "<p>1</p>" and r.headers["cache-control"] == "no-cache" and "script-src 'self'" in r.headers["content-security-policy"] and r.headers["x-content-type-options"] == "nosniff"
+    same = get("/", **{"If-None-Match": r.headers["etag"]})
+    assert same.status_code == 304 and same.content == b"" and "content-security-policy" in same.headers
+    js = get("/assets/index-a1.js")
+    assert "immutable" in js.headers["cache-control"] and js.headers["content-type"].startswith("text/javascript")
+    (app_ / "index.html").write_text("<p>22</p>")
+    os.utime(app_ / "index.html", ns=(1, 1))
+    assert get("/", **{"If-None-Match": r.headers["etag"]}).text == "<p>22</p>"
+    for bad in ("/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt", "/a%00b", "/assets"):
+        assert "TOP-SECRET" not in get(bad).text and get(bad).status_code == 200
+    assert get("/api/nothing").status_code == 404 and get("/api/nothing").headers["cache-control"] == "no-store"

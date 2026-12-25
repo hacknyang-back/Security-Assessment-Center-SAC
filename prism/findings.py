@@ -1,6 +1,10 @@
 """점검 결과를 사람이 쓰는 형태로: 먼저 할 일 다섯 개(고정 순서), 한국어 설명, 확인하지 못한 영역, 전후 비교.
 종합 점수는 만들지 않는다. 직접 측정한 결과와 가져온 결과를 섞어 세지 않는다."""
+import re
 from collections import defaultdict
+from pathlib import PurePosixPath
+
+from . import deps, places
 
 AREAS = {  # 화면·보고서·그래프가 같은 이름을 쓴다
     "source": "현재 소스", "uncommitted": "커밋하지 않은 파일", "history": "Git 이력", "image": "이미지 층",
@@ -22,17 +26,19 @@ OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-
                "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open", "k8s-service-open"}
 KEYED = ("source", "uncommitted", "history", "image")  # 발견의 이름에 프로젝트 키로 만든 비밀값 지문이 든 영역
 SEV = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
-CLOSED = {"false_positive", "accepted", "verified"}
-STATE = {"open": "열림", "fp_review": "오탐 검토 대기", "false_positive": "오탐", "accepted": "위험 수용", "fixed": "조치함",
+NOT_FIXED = "'이 자리에는 해당 없음'이던 것이 사라짐. 고친 것으로 세지 않음"
+CLOSED = {"false_positive", "accepted", "verified", "aside"}
+STATE = {"open": "열림", "aside": "이 자리에는 해당 없음", "fp_review": "오탐 검토 대기", "false_positive": "오탐", "accepted": "위험 수용", "fixed": "조치함",
          "verified": "재점검으로 확인됨", "incomparable": "비교 불가"}
 
 # 고정 언어별 지원 범위(4.1). 결과 화면에 항상 보인다.
 SUPPORT = [
-    ("Python", "확인", "확인", "확인(Bandit)"),
-    ("JavaScript·TypeScript", "확인", "잠금 파일이 있으면 확인", "확인하지 않음"),
+    ("Python", "확인", "requirements 파일과 잠금 파일에 버전이 정해진 것만", "확인(Bandit)"),
+    ("JavaScript·TypeScript", "확인", "잠금 파일이 있으면 확인(개발용 패키지 포함)", "확인하지 않음"),
     ("그 밖의 언어", "확인", "Trivy가 지원하는 파일만", "확인하지 않음"),
     ("Dockerfile, Terraform, Kubernetes YAML", "확인", "해당 없음", "설정 확인(Trivy)"),
     ("Compose", "확인", "해당 없음", "Prism 규칙"),
+    ("GitHub Actions, 셸 스크립트", "확인", "해당 없음", "확인하지 않음"),
 ]
 
 EXPLAIN = {
@@ -87,14 +93,29 @@ def klass(f):
     return 4
 
 
+def aside(f):
+    """그 자리에는 맞지 않음이 증명된 발견인가. 사람이 다시 연 것(status가 open)은 발견으로 센다."""
+    return bool(f.get("aside")) and f.get("status") in (None, "aside")
+
+
+def later(f):
+    """같은 순서 안에서 뒤로 미루는가: 시험 코드의 발견과 개발할 때만 쓰는 패키지. 지우거나 닫지 않는다."""
+    return bool(f.get("dev") or f.get("test") and f["category"] == "code")
+
+
+def rank(f):
+    """목록의 순서. 해당 없음은 맨 뒤, 시험 코드와 개발용은 같은 종류의 뒤."""
+    return (aside(f), klass(f), later(f), -SEV.get(f.get("severity"), 0), f.get("rule") or "")
+
+
 def tasks(findings, limit=5):
     """먼저 할 일. 고정 규칙: 노출된 비밀값 → 인터넷에 열린 DB·관리 기능 → 수정 버전이 있는 심각한 취약점 → 나머지."""
     groups = defaultdict(list)
     for f in findings:
-        if f.get("status") in CLOSED:
+        if f.get("status") in CLOSED or aside(f):
             continue
         k = klass(f)
-        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"]) if k == 3 else (k, f["tool"], f["rule"])
+        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 else (k, f["tool"], f["rule"], later(f))
         groups[key].append(f)
     out = []
     for key, fs in groups.items():
@@ -105,6 +126,8 @@ def tasks(findings, limit=5):
             masked = [f for f in fs if not f.get("secret")]
             where = sorted({AREAS[f["area"]] for f in fs})
             title = f"노출된 비밀값 {len(known)}개의 값 교체" + (f" (원문이 가려진 다른 도구 결과 {len(masked)}건 포함)" if masked else "")
+            if all(f.get("test") for f in fs):
+                title += ". 모두 시험 코드에 있음: 지어낸 값이면 오탐으로 처리하세요"
         elif k == 3:
             fixed = sorted({f["fixed"] for f in fs})
             title = f"{f0['package']} {f0['installed']} → {fixed[-1]} 이상으로 올리기 (취약점 {len(fs)}건)"
@@ -112,9 +135,11 @@ def tasks(findings, limit=5):
         else:
             title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과를 사람이 확인함" if f0["category"] == "outside" else "")
             where = sorted({f"{f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in fs if f.get("file")})
-        out.append({"class": k, "reason": f"고정 순서 {k}: {CLASS[k]}", "title": title, "count": len(fs), "where": where[:6],
+        if late := later(f0):
+            title += ", 개발할 때만 쓰는 패키지" if f0.get("dev") else ", 시험 코드"
+        out.append({"class": k, "reason": f"고정 순서 {k}: {CLASS[k]}", "title": title, "later": late, "count": len(fs), "where": where[:6],
                     "severity": sev, "explain": explain(f0), "keys": [f["key"] for f in fs]})
-    out.sort(key=lambda t: (t["class"], -t["severity"], -t["count"], t["title"]))
+    out.sort(key=lambda t: (t["class"], t["later"], -t["severity"], -t["count"], t["title"]))
     return out[:limit]
 
 
@@ -124,6 +149,12 @@ def unchecked(report):
     for area, a in report["areas"].items():
         if a["status"] not in ("ok", "not_applicable"):
             items.append({"area": AREAS.get(area, area), "status": STATUS.get(a["status"], a["status"]), "reason": a.get("reason")})
+    for g in report["areas"].get("deps", {}).get("gaps") or []:
+        items.append({"area": "의존성", "status": "확인 못 함", "where": g["file"],
+                      "reason": g["why"] + (": " + ", ".join(g["names"][:8]) + (f" 외 {len(g['names']) - 8}개" if len(g["names"]) > 8 else "") if g.get("names") else "")})
+    if spots := vague(report):
+        names = list(dict.fromkeys(f"{f}: {MARK.sub('', n)}" for _, f, n, _ in spots))
+        items.append({"area": "설정과 코드", "status": "일부 확인", "reason": f"읽었지만 값이나 내용을 알 수 없는 곳 {len(names)}곳: " + "; ".join(names[:5]) + (" 등" if len(names) > 5 else "")})
     for r in report.get("review", []):
         items.append({"area": "접근 제어", "status": "도구로 알 수 없음", "reason": r["text"] + " → AI 검토나 사람 검토가 필요합니다.",
                       "where": r["where"]})
@@ -133,6 +164,8 @@ def unchecked(report):
                       + ("" if report["input"]["languages"].get("js_lockfile") else " 잠금 파일이 없어 의존성도 확인하지 못했습니다.")})
     if langs.get("그 밖의 언어"):
         items.append({"area": "그 밖의 언어 코드", "status": "확인하지 않음", "reason": "비밀값만 확인합니다. 의존성은 Trivy가 지원하는 파일만 봅니다."})
+    if langs.get("GitHub Actions"):
+        items.append({"area": "GitHub Actions", "status": "확인하지 않음", "reason": "자동 실행 파일의 권한과 바깥 입력을 쓰는 방법은 점검하지 않습니다."})
     return items
 
 
@@ -141,28 +174,200 @@ def counts(report):
     out = {}
     for area in ("source", "uncommitted", "history", "image"):
         a = report["areas"].get(area)
-        if a:
+        if a and not (area == "uncommitted" and a["status"] == "not_applicable"):  # 커밋하지 않은 파일이 없는 것은 확인 못 함이 아니다
             out[area] = len(report["secrets"].get(area, [])) if a["status"] == "ok" else None
     return out
 
 
-def compare(before, after):
-    """같은 점검기·규칙 버전으로 같은 영역을 다시 점검했을 때만 '재점검으로 확인됨'을 붙인다."""
-    def sig(rep, area):
-        a = rep["areas"].get(area, {})
-        return (a.get("tool"), a.get("version"), rep.get("rules_version"), rep.get("restored") if area in KEYED else None) if a.get("status") == "ok" else None
+def measured(area):
+    """끝까지 본 영역인가. 볼 파일이 없음을 점검기가 확인한 것도 본 것이다."""
+    return area.get("status") == "ok" or area.get("status") == "not_applicable" and bool(area.get("tool"))
 
+
+def fresh(findings, known):
+    """이번에 새로 나온 발견: (영역, 규칙)마다 {파일: 그 자리의 이름들}. known: 앞에 있던 발견의 이름. '이 자리에는 해당 없음'은 문제가 옮겨진 것이 아니다."""
+    out = {}
+    for f in findings:
+        if f["key"] not in known and f["category"] != "secret" and not f.get("aside"):
+            out.setdefault((f["area"], f["rule"]), {}).setdefault(f.get("file"), set()).add(spot(f))
+    return out
+
+
+def spot(f):
+    """다른 파일로 옮겨도 남는 것. 의존성은 패키지다. 코드와 설정은 옮기며 이름과 문장을 함께 바꾸는 일이 많아(메서드를 함수로, Pod를 Deployment로) 규칙만 본다."""
+    return f.get("package") or ""
+
+
+COMMON = {"instance", "group", "cluster", "policy", "rule", "configuration", "attachment", "association"}  # 상관없는 자원끼리도 함께 쓰는 낱말
+ALIAS = {"rds": "db", "alb": "lb", "elb": "lb", "asg": "autoscaling"}
+
+
+def family(words):
+    """자원의 종류를 이루는 낱말. aws_security_group과 aws_vpc_security_group_ingress_rule은 security가 같다."""
+    words = {ALIAS.get(x, x) for x in words if x}
+    return words - COMMON or words
+
+
+def block_of(f):
+    """발견이 있던 자원이나 서비스의 이름. 0.4.0의 발견에는 없어 점검기가 적은 이름으로 짐작한다. 모듈까지만 적었으면 알 수 없다."""
+    if f.get("block") or f.get("area") == "rules" and kind_of(f.get("file") or "") == "compose":
+        return f.get("block") or re.split(r"[:.]", f.get("resource") or "")[0]
+    name = re.sub(r"\[[^\]]*\]", "", re.sub(r"^(?:module\.[^.]+\.)+", "", f.get("resource") or ""))
+    return "" if name.startswith("module.") or "." not in name else name
+
+
+MARK = re.compile(r" #[0-9a-f]{8}$")  # 배포할 때 다른 값을 쓰는 자리의 기본값 표시(places.swapped). 사람에게는 보이지 않는다
+
+
+class Doubt:
+    """값을 알 수 없는 자리 가운데 앞 점검보다 늘어난 것에서, 사라진 발견이 옮겨 갔을 수 있는 자리를 찾는다.
+    발견이 있던 자원(서비스, 파일)이 그대로 있으면 문제는 그 안에서 고친 것이다. 그 자원과 이어진 자리만 의심한다. 상관없는 곳에 변수가 하나 늘었다고 정말 고친 것까지 '비교 불가'로 두지 않는다.
+    자원이 사라졌으면 어디로 옮겼는지 모르므로 넓게 의심한다. 발견과 자리가 모두 몇천 개일 수 있어, 견줄 이름마다 미리 나누어 둔다.
+    dark: 지금 포트나 주소를 읽지 못한 보안 그룹 {(파일, 자원)}. 세지 못했으면 None."""
+
+    def __init__(self, spots, kept, dark=None):
+        self.at, self.kept, self.dark = {}, kept, dark
+        for s in spots:
+            kind, file, _, about = s
+            here, how, rest = str(PurePosixPath(file).parent), *about.partition(":")[::2]
+            keys = [(kind,)]
+            if kind == "tf" and how == "is":
+                words = family(rest.partition(".")[0].split("_")[1:])
+                keys += [("set", file, rest)] * bool(MARK.search(s[2])) + [("block", file, rest), ("folder", here), *(("word", w) for w in words), *(("kin", here, w) for w in words)]
+            elif kind == "tf":
+                keys += [("open",), *(("to", x) for x in rest.split(",") if how == "to"), *(("made", here, w) for w in family(rest.split(",") if how == "from" else [x[1:] for x in rest.split(",") if x[:1] == "~"])), *([("loose", here)] if not how else [])]
+            else:
+                about = "" if how == "has" else about  # 이름이 다른 Compose 파일. 그 안에 있는 서비스마다 찾을 수 있게 한다
+                keys += [(kind, file, "" if how == "has" else rest or how), (kind, "folder", here, about), (kind, "stem", PurePosixPath(file).stem), *([(kind, "about", x) for x in rest.split(",")] if how == "has" else [(kind, "about", about)])]
+            for k in keys:
+                if len(found := self.at.setdefault(k, [])) < 2 and (k[0] != "kin" or all(x[3].partition(".")[0] != about.partition(".")[0] for x in found)):
+                    found.append(s)
+
+    def where(self, f):
+        """이 발견이 옮겨 갔을 수 있는 자리 (종류, 파일, 이름, 쓰임) 또는 None."""
+        file = str(f.get("file") or "")
+        block = (f.get("block") or "") if kind_of(file) == "yaml" else block_of(f)  # YAML의 이름은 0.4.0의 발견에 없다. 없으면 파일만 본다
+        here, kind = PurePosixPath(file), "code" if f.get("area") == "code" else kind_of(file)
+        folder, stays = str(here.parent), places.note(file, block if kind in ("tf", "compose", "yaml") else "") in self.kept and bool(block or kind not in ("tf", "compose"))
+        if kind == "tf":
+            mine = block.partition(".")[0]
+            words = family(mine.split("_")[1:])
+            ports = f.get("area") == "rules" or f.get("rule") == "AWS-0107"  # 보안 그룹의 규칙은 rules.py가 자원마다 따로 센다. 위험한 포트가 아님을 아는 것은 세지 않는다. .tofu와 JSON은 자원마다 세지 않는다
+            clear = ports and self.dark is not None and file.endswith(".tf") and (file, block) not in self.dark
+            keys = [("set", file, block)] + [("sg",)] * ports + ([*(("made", folder, w) for w in words), ("to", places.note(folder)), *([] if clear else [("block", file, block), ("loose", folder), *(("kin", folder, w) for w in words)])] if stays
+                                        else [("open",), ("folder", folder), *(("word", w) for w in words)] if mine else [("tf",)])
+        elif kind == "code":
+            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem)] if stays else [("code",)]
+        elif kind == "compose":
+            keys = [("compose", file, block), ("compose", "folder", folder, ""), ("compose", "about", block)] if stays else [("compose",)]
+        elif kind == "docker":
+            keys = [("docker", file, "")] if stays else [("docker",)]
+        else:
+            keys = [("yaml", "about", ""), ("yaml", file, "ref")] if stays else [("yaml",)]
+        return next((s for k in keys for s in self.at.get(k, ()) if k[0] != "kin" or not s[3].startswith(f"is:{mine}.")), None)
+
+
+def kind_of(path):
+    """설정 파일의 종류. 값을 다른 곳에 맡겼을 때, 같은 종류의 발견만 의심한다."""
+    name = PurePosixPath(path).name
+    return "tf" if name.endswith(places.TF) else "compose" if name.startswith(("docker-compose", "compose")) and name.endswith((".yml", ".yaml")) else "docker" if places.DOCKERFILE.fullmatch(name) else "yaml"
+
+
+def vague(report):
+    """읽었지만 값을 알 수 없는 자리 {(종류, 파일, 이름, 쓰임): 수}. 끝까지 세지 못했으면 None. 0.4.0의 점검은 세지 않았다."""
+    rows = ((report or {}).get("input") or {}).get("vague", "")
+    cut = [x.split("\t") for x in rows.split("\n") if x] if isinstance(rows, str) else None
+    return cut if cut is None else {(*x[:3], x[4]): int(x[3]) for x in cut if len(x) == 5 and re.fullmatch(r"[0-9]{1,9}", x[3])}
+
+
+def unseen(report):
+    """앞의 발견이 있던 곳을 이번에도 정말 보았는지 답하는 함수를 만든다. 보지 못했으면 그 까닭, 보았으면 None.
+    읽지 못한 폴더, 빼고 본 폴더로 옮겨진 파일, 버전을 지운 의존성, 값을 모르는 변수로 바꾼 설정을 고친 것으로 읽지 않는다."""
+    names_of = lambda v, k: {x for x in (v.get(k) or "").split("\n") if x}  # noqa: E731
+    lost_in = {k: (names_of(v, "paths"), names_of(v, "names"), v.get("more")) for k, v in (report["input"].get("blind") or {}).items()}
+    package, now, past, kept = deps.unread(report["areas"].get("deps") or {}), vague(report), {}, set((report["input"].get("kept") or "").split("\n"))
+    held = {a: set(x) for a, x in report["secrets"].items()}
+
+    def why(f, was=None, new=None):
+        """was: 이 발견이 마지막으로 나온 점검. new: 이번에 새로 나온 발견(fresh)."""
+        path, area = str(f.get("file") or ""), f.get("area")
+        if area in ("source", "uncommitted", "deps", "config", "code", "rules") and path:
+            lost, names, more = lost_in.get("work" if area == "uncommitted" else "tree") or (set(), set(), False)
+            here = PurePosixPath(path)
+            if hit := next((str(d) for d in (here, *here.parents) if str(d) in lost), None):
+                return f"이번에는 이 파일을 읽지 못했거나 빼고 봄({hit})"
+            if here.name in names:
+                return "빼고 본 폴더(build, dist 등)에 같은 이름의 파일이 있어 옮겨졌는지 알 수 없음"
+            if more:
+                return "빼거나 건너뛴 파일이 너무 많아 옮겨졌는지 알 수 없음. Git 저장소로 점검하면 커밋한 파일을 모두 봅니다"
+        if came := (new or {}).get((area, f.get("rule"))):
+            if f.get("file") in came:
+                return "같은 파일에 같은 규칙의 발견이 새로 나와, 고친 것인지 모양만 바뀐 것인지 알 수 없음"
+            if to := next((str(k) for k, xs in came.items() if spot(f) in xs), None):
+                return f"같은 규칙의 발견이 다른 파일에 새로 나와 옮겨진 것으로 보임({to})"
+        if hit := next((a for a in {"source": ("source", "uncommitted"), "uncommitted": ("uncommitted", "source", "history")}.get(area, (area,)) if f.get("secret") in held.get(a, ())), None):  # 커밋하지 않은 파일을 그대로 커밋한 것은 고친 것이 아니다
+            return f"같은 값이 {'이번 결과의 다른 자리' if hit == area else AREAS[hit]}에 남아 있음. 고친 것이 아님"
+        if area in ("config", "rules", "code"):
+            if id(was) not in past:  # 발견마다 다시 풀지 않는다
+                before = vague(was) or {}
+                past[id(was)] = (was, Doubt([k for k, n in (now or {}).items() if n > before.get(k, 0)], kept, {k[1:3] for k in now or () if k[0] == "sg"} if measured(report["areas"].get("rules") or {}) else None))
+            if now is None:
+                return "값을 알 수 없는 설정을 끝까지 세지 못함"
+            if hit := past[id(was)][1].where(f):
+                return f"값을 알 수 없는 곳이 {'새로 생겨' if 'vague' in ((was or {}).get('input') or {}) else '있는데 0.4.0의 점검은 이런 곳을 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
+        if area == "image_vuln" and (ids := (report["input"].get("image") or {}).get("ids")) and ids == (((was or {}).get("input") or {}).get("image") or {}).get("ids"):
+            return "같은 이미지인데 취약점 자료에서 빠짐. 고친 것이 아님"
+        return package(f) if area == "deps" else None
+    return why
+
+
+def alike(a, b):
+    """이름만 적힌 두 자료(zip, Git이 아닌 폴더)가 같은 프로젝트인가. 파일 목록의 견본(scan.sketch)이 절반 넘게 겹치고, 폴더 이름이 같거나 내용까지 같은 파일이 있어야 한다.
+    app.zip이라는 이름만 같은 다른 프로젝트에 없는 발견을 고친 것으로 읽지 않는다."""
+    one, two = (x.get("sketch") or {} for x in (a, b))
+    folder = a.get("kind") == b.get("kind") == "folder" and a.get("name") == b.get("name")
+    if not one or not two:
+        return folder  # 0.4.0의 점검에는 견본이 없다
+
+    def shared(k):
+        x, y = set(one[k].split()), set(two[k].split())
+        low = set(sorted(x | y)[:max(len(x), len(y))])  # 가장 작은 값만 남긴 견본이라, 합친 것에서도 가장 작은 만큼만 견준다
+        return len(low & x & y) / max(1, min(len(low & x), len(low & y)))
+    return shared("paths") > .5 and (folder or shared("same") > 0)
+
+
+def same_place(before, after, area):
+    """같은 점검기와 규칙으로, 같은 저장소(이미지)의 같은 영역을 끝까지 본 두 점검인가."""
+    a, b = before["areas"].get(area, {}), after["areas"].get(area, {})
+    if not measured(a) or not measured(b) or any(a.get(k) != b.get(k) for k in ("tool", "version")) or before.get("rules_version") != after.get("rules_version") \
+            or area in KEYED and before.get("restored") != after.get("restored"):  # 복원한 프로젝트는 비밀값 지문의 키가 달라, 같은 값도 다른 이름이 된다
+        return False
+    if area in ("image", "image_vuln"):
+        return bool(image_identity(after)) and image_identity(before) == image_identity(after)
+    one, two = (r["input"].get("source") or {} for r in (before, after))
+    return one["root"] == two["root"] if one.get("root") and two.get("root") else not one.get("root") and not two.get("root") and alike(one, two)
+
+
+def image_identity(report):
+    """이미지 이름(태그의 앞부분). 이름이 없으면 같은 이미지를 다시 만든 것인지 알 수 없다."""
+    return sorted({t.rpartition(":")[0] for t in (report["input"].get("image") or {}).get("tags") or []}) or None
+
+
+def compare(before, after):
+    """같은 점검기·규칙 버전으로 같은 저장소(이미지)의 같은 영역을 다시 점검했을 때만 '재점검으로 확인됨'을 붙인다."""
     old = {f["key"]: f for f in before["findings"]}
     new = {f["key"]: f for f in after["findings"]}
-    rows = []
+    rows, blind, came = [], unseen(after), fresh(new.values(), old)
     for k, f in old.items():
         if k in new:
             rows.append({"key": k, "change": "remains", "finding": new[k]})
-        elif sig(before, f["area"]) and sig(before, f["area"]) == sig(after, f["area"]):
+        elif why := blind(f, before, came) or (NOT_FIXED if f.get("aside") else None):
+            rows.append({"key": k, "change": "incomparable", "finding": f, "why": why})
+        elif same_place(before, after, f["area"]):
             rows.append({"key": k, "change": "verified", "finding": f})
         else:
             rows.append({"key": k, "change": "incomparable", "finding": f,
-                         "why": "점검기·규칙 버전이 다르거나 이번에 그 영역을 확인하지 못함"})
+                         "why": "점검기·규칙 버전이나 점검한 저장소·이미지가 다르거나, 이번에 그 영역을 확인하지 못함"})
     rows += [{"key": k, "change": "new", "finding": f} for k, f in new.items() if k not in old]
     return rows
 
@@ -179,19 +384,25 @@ def scan_table(report, judgment):
         n = c.get(area)
         return "확인 못 함" if n is None else "찾은 노출 없음(0건)" if n == 0 else f"비밀값 {n}건"
 
-    fs = report["findings"]
-    hist = report["input"].get("source", {}).get("commits")
+    off = [f for f in report["findings"] if aside(f)]
+    fs = [f for f in report["findings"] if not aside(f)]
+    code, read = [f for f in fs if f["area"] == "code"], report["areas"].get("deps", {}).get("read") or []
+    some = {"partial": "(일부만 확인)", "stale": "(취약점 DB가 오래됨)"}
+    none = lambda area, text: {"not_applicable": "파일 없음", "ok": text, **{k: text + v for k, v in some.items()}}.get(report["areas"].get(area, {}).get("status"), "확인 못 함")  # noqa: E731
+    hist = (report["input"].get("source") or {}).get("commits")
     layers = sorted({f["layer"] for f in fs if f["area"] == "image" and f.get("layer") is not None})
     rows = [
-        ("현재 소스", sec("source"), f"C1 {st.get(chk.get('C1', {}).get('state'), '-')}. " + ("소스에서는 지워졌다" if c.get("source") == 0 else "")),
+        ("현재 소스", sec("source"), f"C1 {st.get(chk.get('C1', {}).get('state'), '-')}. " + ("소스에서는 지워졌다" if c.get("source") == 0 and c.get("history") else "")),
         ("Git 이력", sec("history") + (f"(커밋 {hist}개 점검)" if hist else ""),
          f"C3 {st.get(chk.get('C3', {}).get('state'), '-')}. 저장소를 받은 사람은 예전 값을 볼 수 있다. 노출 범위를 기록하고 값을 교체해야 한다" if c.get("history") else ""),
         ("이미지", sec("image") + (f"({', '.join(str(n + 1) + '층' for n in layers)})" if layers else ""),
          f"C4 {st.get(chk.get('C4', {}).get('state'), '-')}. " + ("지운 파일이 이미지 안에 남아 있다" if c.get("image") else "")),
-        ("의존성·Dockerfile·Terraform", f"취약점 {sum(f['category'] == 'vuln' for f in fs)}건, 설정 {sum(f['area'] == 'config' for f in fs)}건",
-         "먼저 고칠 순서로 묶어 표시"),
-        ("Python 코드", ", ".join(sorted({f['rule'] for f in fs if f['area'] == 'code'})) or "찾은 것 없음", "코드 위치와 고치는 방법 표시"),
-        ("Compose·보안 그룹", ", ".join(sorted({f['rule'] for f in fs if f['area'] == 'rules'})) or "찾은 것 없음", "Prism 자체 규칙으로 찾음"),
+        ("의존성·Dockerfile·Terraform", ", ".join((none("deps", f"취약점 {sum(f['category'] == 'vuln' for f in fs)}건"), none("config", f"설정 {sum(f['area'] == 'config' for f in fs)}건"))),
+         (f"의존성 파일 {len(read)}개에서 패키지 {sum(r['packages'] for r in read)}개를 읽음(개발용 {sum(r['dev'] for r in read)}개). " if read else "") + "먼저 고칠 순서로 묶어 표시"),
+        ("Python 코드", none("code", ", ".join(sorted({f['rule'] for f in code})) or "찾은 것 없음"),
+         (f"제품 코드 {sum(not f.get('test') for f in code)}건, 시험 코드 {sum(bool(f.get('test')) for f in code)}건. " if code else "") + "코드 위치와 고치는 방법 표시"),
+        ("Compose·보안 그룹", none("rules", ", ".join(sorted({f['rule'] for f in fs if f['area'] == 'rules'})) or "찾은 것 없음"), "Prism 자체 규칙으로 찾음"),
+        *([("이 자리에는 해당 없음", f"{len(off)}건", "점검기가 적었지만 앞뒤를 다시 읽어 맞지 않음을 확인한 것. 발견마다 까닭을 보이고, 할 일에서는 뺌")] if off else []),
         ("확인하지 못한 것", "; ".join(r["route"] for r in report.get("review", [])) or "-", "도구로 알 수 없음. AI 검토나 사람 검토 필요"),
     ]
     return [{"where": a, "result": b, "note": n.strip()} for a, b, n in rows]

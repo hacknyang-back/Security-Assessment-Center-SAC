@@ -23,12 +23,14 @@ def _findings(s, project):
 
 def _area(report, areas, fs, unchecked_extra=False, note=""):
     sts = [report["areas"][a]["status"] for a in areas if report and a in report["areas"]]
-    if not report or not any(st in ("ok", "partial", "stale") for st in sts):
+    empty = bool(sts) and all(st == "not_applicable" for st in sts)
+    if not report or not empty and not any(st in ("ok", "partial", "stale") for st in sts):
         return {"state": "unchecked", "note": note or "아직 점검하지 않음"}
     open_ = [f for f in fs if f["status"] in OPEN]
-    done = [f for f in fs if f["status"] in ("fixed", "verified")]
+    done = [f for f in fs if f["status"] in ("fixed", "verified") and f["status_reason"] != F.NOT_FIXED]
     lost = sum(f["status"] == "incomparable" for f in fs)
     count = f"{len(open_)}건" + (f"(지난 점검에서 나왔고 이번 점검으로는 비교할 수 없는 {lost}건 포함)" if lost else "")
+    off = sum(f["status"] == "aside" for f in fs)
     gaps = [F.AREAS.get(a, a) for a in areas if a in report["areas"] and report["areas"][a]["status"] not in ("ok", "not_applicable")]
     if open_ and done:
         return {"state": "progress", "note": f"열림 {count}, 조치·확인 {len(done)}건"}
@@ -36,9 +38,11 @@ def _area(report, areas, fs, unchecked_extra=False, note=""):
         return {"state": "action", "note": f"열린 발견 {count}" + (f" · 확인 못 한 곳: {', '.join(gaps)}" if gaps else "")}
     if any(f["status"] == "fixed" for f in fs):
         return {"state": "progress", "note": "조치함으로 표시됨: 재점검으로 확인하세요"}
+    if empty:
+        return {"state": "unchecked", "note": note if unchecked_extra else "이 저장소에는 점검할 파일이 없음"}
     if gaps or unchecked_extra:
         return {"state": "partial", "note": "발견은 없지만 확인하지 못한 곳이 있음: " + (", ".join(gaps) or note)}
-    return {"state": "ready", "note": "열린 발견 없음(점검한 범위 안에서)"}
+    return {"state": "ready", "note": "열린 발견 없음(점검한 범위 안에서)" + (f". 이 자리에는 해당 없다고 확인한 {off}건은 발견 목록에 따로 있음" if off else "")}
 
 
 def trust(s, project):
@@ -64,7 +68,8 @@ def trust(s, project):
             areas["credential"] = {"state": "unchecked", "note": "측정한 근거 없음"}
     areas["code"] = _area(rep, ["code"], [f for f in fs if f["area"] == "code"], bool(lang.get("JavaScript·TypeScript") or lang.get("그 밖의 언어")),
                           "JavaScript·그 밖의 언어 코드는 확인하지 않음")
-    areas["deps"] = _area(rep, ["deps"], [f for f in fs if f["area"] == "deps"])
+    blind = ((rep or {}).get("areas") or {}).get("deps", {}).get("gaps") or []
+    areas["deps"] = _area(rep, ["deps"], [f for f in fs if f["area"] == "deps"], bool(blind), f"버전을 알 수 없는 의존성 파일 {len(blind)}개")
     areas["container"] = _area(rep, ["image", "image_vuln", "config", "rules"],
                                [f for f in fs if f["area"] == "image_vuln" or (f["area"] == "config" and (f["rule"] or "").startswith("DS"))
                                 or (f["rule"] or "").startswith("compose-")])
@@ -98,7 +103,7 @@ def secret_values(s, project):
     """찾은 값마다 어디에 있었고 교체·노출 범위 기록이 있는지. 판정은 하지 않고 기록 유무만 보인다."""
     out = {}
     for f in s.scalars(select(db.Finding).where(db.Finding.project_id == project.id, db.Finding.category == "secret")):
-        if tag := f.data.get("secret"):
+        if (tag := f.data.get("secret")) and svc.finding_view(f)["status"] != "aside":
             v = out.setdefault(tag, {"tag": tag[:8], "rules": set(), "where": set(), "status": svc.finding_view(f)["status_label"]})
             v["rules"].add(f.rule)
             v["where"].add(F.AREAS.get(f.area, f.area))
@@ -294,7 +299,7 @@ def report_html(s, project):
     e = lambda v: html.escape(mask(str(v if v is not None else "")))  # noqa: E731
     t, run = trust(s, project), latest_run(s, project)
     j, rep = t["judgment"], run.report if run else {}
-    fs = sorted(_findings(s, project), key=lambda f: (f["class"], f["status"] != "open", f["rule"] or ""))
+    fs = sorted(_findings(s, project), key=lambda f: (f["status"] == "aside", f["class"], f["status"] != "open", F.rank(f)))
     sc = svc.latest_scope(s, project)
     rows = []
     rows.append(f"<h1>{e(project.name)} 점검 보고서</h1><p class=muted>HackNyang SAC Prism · 작성 {e(svc.now()[:16].replace("T", " "))} UTC · "

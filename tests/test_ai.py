@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from prism import ai, api, auth, sarif, service as svc
+from prism import ai, api, auth, db, sarif, service as svc
 
 from .test_api import BASE, C2, Web, home, project, report, run_scan, web  # noqa: F401
 from .test_outside import doc, put, result
@@ -242,3 +242,23 @@ def test_hidden_characters_never_reach_the_ai():
     plain = "가나다 abc\n\t한자 漢字 ≤ € “따옴표” 🙂 é"
     assert ai.clean(plain) == plain == sarif.text(plain, 200)
     assert ai.clean("a\u00a0b\u3000c\u2028d") == "a b c d"
+
+
+def test_a_quoted_password_does_not_reach_the_call_log(web, P):
+    """AI가 설정 한 줄을 인용해 보내도, 부른 기록에 비밀번호가 남지 않는다. 거부한 부름도 같다."""
+    a = Agent(connect(web, P)["token"])
+    a.tool("save_opinion", kind="triage", claim='config has "password": "hunter2-Zq9"', evidence=["f1"])
+    a.tool("list_findings", nope='{"password": "hunter2-Zq9"}')
+    calls = web("GET", f"{P}/ai")
+    assert "hunter2" not in json.dumps(calls)
+    s = db.SessionLocal()
+    assert s.query(db.AiCall).count() == 2 and not any("hunter2" in c.target for c in s.query(db.AiCall))
+    s.close()
+
+
+def test_archiving_ends_the_link_for_good(web, P):
+    a = Agent(connect(web, P)["token"])
+    a.data("overview")
+    web("POST", f"{P}/archive")
+    web("POST", f"{P}/archive")  # 보관을 풀어도 예전 토큰은 다시 살아나지 않는다
+    a.rpc("tools/list", want=401)
