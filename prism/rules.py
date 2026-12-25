@@ -1,12 +1,14 @@
 """Prism 자체 규칙: 점검기 기본 규칙이 놓치는 Compose·보안 그룹의 흔한 실수. 파일을 읽기만 한다.
 참고: tests/fixtures/scan/reference_rules.py (네 규칙). 여기서는 열 개로 넓히고 입력 크기를 제한한다."""
 import ast
+import functools
 import ipaddress
 import json
 import os
 import re
 import resource
 import sys
+from collections import Counter
 from pathlib import Path
 
 import hcl2
@@ -86,29 +88,29 @@ def compose(path, rel):
         if not isinstance(svc, dict):
             continue
         if svc.get("privileged") is True:
-            yield "compose-privileged", name
+            yield "compose-privileged", name, "", name
         for spec in svc.get("ports") or []:
             rng, public = _port(spec)
             if public and _hits(rng, DB):
-                yield "compose-db-port-published", f"{name}:{rng}"
+                yield "compose-db-port-published", f"{name}:{rng}", str(spec), name  # 받아들인 주소와 다른 주소로 열면 다시 묻는다
             if public and _hits(rng, ADMIN):
-                yield "compose-admin-port-published", f"{name}:{rng}"
+                yield "compose-admin-port-published", f"{name}:{rng}", str(spec), name
         env = svc.get("environment") or {}
         env = env if isinstance(env, dict) else dict(str(e).split("=", 1) for e in env if "=" in str(e))
         for k, v in env.items():
-            if any(w in k.upper() for w in ("PASSWORD", "PASSWD", "PWD")) and v and not str(v).startswith("${") \
+            if any(w in k.upper() for w in ("PASSWORD", "PASSWD", "PWD")) and v and not str(v).startswith("${") and not (k.upper().endswith("_FILE") and str(v).startswith(("/", "./"))) \
                     and any(w in str(v).lower() for w in WEAK):
-                yield "compose-default-password", f"{name}.{k}"  # 값은 남기지 않는다
+                yield "compose-default-password", f"{name}.{k}", str(v), name  # 값은 남기지 않는다. 바뀐 것만 알 수 있게 부른 쪽이 키로 가린다
         for vol in svc.get("volumes") or []:
             if "docker.sock" in str(vol if not isinstance(vol, dict) else vol.get("source", "")):
-                yield "compose-docker-socket", name
+                yield "compose-docker-socket", name, str(vol), name
         if svc.get("network_mode") == "host" or svc.get("pid") == "host":
-            yield "compose-host-namespace", name
-        if risky_caps(svc.get("cap_add")):
-            yield "compose-dangerous-capability", name
+            yield "compose-host-namespace", name, f"{svc.get('network_mode') == 'host'} {svc.get('pid') == 'host'}", name
+        if caps := risky_caps(svc.get("cap_add")):
+            yield "compose-dangerous-capability", name, " ".join(sorted(map(str, caps))), name
 
 
-def _ingress(rule, name):
+def _ingress(rule, name, kind):
     cidrs = str(rule.get("cidr_blocks")) + str(rule.get("ipv6_cidr_blocks")) + str(rule.get("cidr_ipv4")) + str(rule.get("cidr_ipv6"))
     if not any(w in cidrs for w in WORLD):
         return
@@ -116,16 +118,51 @@ def _ingress(rule, name):
         lo, hi = int(_u(rule.get("from_port", 0))), int(_u(rule.get("to_port", 0)))
     except (TypeError, ValueError):
         return
+    what = f"{kind} {_s(rule.get('protocol', rule.get('ip_protocol', '')))} {lo}-{hi} {cidrs}"  # 받아들인 것과 다른 포트를 열면 다시 묻는다
     if _s(rule.get("protocol", rule.get("ip_protocol", ""))) == "-1" or (lo, hi) in ((0, 0), (0, 65535)):
-        yield "sg-all-ports-open-to-world", name
+        yield "sg-all-ports-open-to-world", name, what, f"{kind}.{name}"
     elif any(lo <= p <= hi for p in DB):
-        yield "sg-db-open-to-world", name
+        yield "sg-db-open-to-world", name, what, f"{kind}.{name}"
     elif any(lo <= p <= hi for p in ADMIN):
-        yield "sg-admin-open-to-world", name
+        yield "sg-admin-open-to-world", name, what, f"{kind}.{name}"
+
+
+@functools.lru_cache(maxsize=200)
+def _hcl(path):
+    return hcl2.loads(path.read_text(errors="replace"))
+
+
+OWN_NET = re.compile(r"\$\{(?:data\.)?aws_(?:default_)?(?:vpc|subnet)\.[^{}]*cidr[^{}]*\}")  # VPC나 서브넷의 주소는 전 세계가 아니다
+
+
+def _harmless(rule):
+    """포트가 숫자로 적혀 있고 DB나 관리 포트가 아니다. 주소를 몰라도 위험하지 않다."""
+    try:
+        lo, hi = int(_u(rule.get("from_port"))), int(_u(rule.get("to_port")))
+    except (TypeError, ValueError):
+        return False
+    return _s(rule.get("protocol", rule.get("ip_protocol", ""))).lower() in ("tcp", "udp", "6", "17") and (lo, hi) not in ((0, 0), (0, 65535)) and not any(lo <= p <= hi for p in DB | ADMIN)
+
+
+def _unclear(path):
+    """보안 그룹의 규칙 가운데 주소나 포트를 읽지 못한 것 {자원: 수}. 변수의 기본값과 locals, dynamic은 풀지 않으므로, 여기로 옮긴 것을 고친 것으로 읽으면 안 된다."""
+    if path.name.endswith(".tf.json"):
+        return {"보안 그룹(.tf.json)": path.read_text(errors="replace").count("aws_security_group")}
+    out, odd = {}, lambda v: "${" in OWN_NET.sub("", str(v))
+    for block in _hcl(path).get("resource", []):
+        for kind, body in block.items():
+            for name, conf in body.items() if _s(kind) in ("aws_security_group", "aws_security_group_rule", "aws_vpc_security_group_ingress_rule") else ():
+                rules = [conf] if _s(kind) != "aws_security_group" else conf.get("ingress") or [] if isinstance(conf.get("ingress") or [], list) else [None]
+                if _s(kind) == "aws_security_group_rule" and _s(conf.get("type", "")) == "egress":
+                    continue
+                n = sum("ingress" in str(x) for x in conf.get("dynamic") or []) + sum(not isinstance(r, dict) or not _harmless(r) and any(odd(r.get(k)) for k in (
+                    "cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6", "from_port", "to_port", "protocol", "ip_protocol", "type")) for r in rules)
+                out[f"{_s(kind)}.{_s(name)}"] = out.get(f"{_s(kind)}.{_s(name)}", 0) + n
+    return out
 
 
 def terraform(path, rel):
-    doc = hcl2.loads(path.read_text(errors="replace"))
+    doc = _hcl(path)
     for block in doc.get("resource", []):
         for kind, body in block.items():
             kind = _s(kind)
@@ -133,17 +170,18 @@ def terraform(path, rel):
                 name = _s(name)
                 if kind == "aws_security_group":
                     for rule in conf.get("ingress", []) or []:
-                        yield from _ingress(rule, name)
+                        if isinstance(rule, dict):
+                            yield from _ingress(rule, name, kind)
                 elif kind == "aws_security_group_rule" and _s(conf.get("type", "")) == "ingress":
-                    yield from _ingress(conf, name)
+                    yield from _ingress(conf, name, kind)
                 elif kind == "aws_vpc_security_group_ingress_rule":
-                    yield from _ingress(conf, name)
+                    yield from _ingress(conf, name, kind)
 
 
 def run(root):
-    """root 아래의 Compose와 Terraform 파일을 읽는다. 반환: (발견 목록, 읽지 못한 파일)."""
+    """root 아래의 Compose와 Terraform 파일을 읽는다. 반환: (발견 목록, 읽지 못한 파일, 본 파일의 수)."""
     root = Path(root)
-    found, errors = [], []
+    found, errors, files = [], [], 0
     for dirpath, _, names in os.walk(root):
         for n in sorted(names):
             p = Path(dirpath, n)
@@ -152,16 +190,17 @@ def run(root):
                 terraform if n.endswith(".tf") else None
             if not fn:
                 continue
+            files += 1
             if p.stat().st_size > MAX_BYTES:
                 errors.append(f"{rel}: 1MB보다 커서 읽지 않음")
                 continue
             try:
-                for rule, resource in fn(p, rel):
+                for rule, resource, detail, block in fn(p, rel):
                     cat, sev, title = RULES[rule]
-                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title})
+                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title, "detail": detail, "block": block})
             except Exception as e:  # 잘못된 YAML·HCL은 그 파일만 '확인 못 함'
                 errors.append(f"{rel}: 읽지 못함({type(e).__name__})")
-    return found, errors
+    return found, errors, files
 
 
 MAX_ITEMS = 500
@@ -209,6 +248,41 @@ def _compose_items(path, rel):
                "docker_socket": "docker.sock" in str(svc.get("volumes") or ""), "built": "build" in svc, "vague": [k for k, v in vague.items() if v or "extends" in svc]}
 
 
+def vague(root):
+    """다른 파일이나 변수에 맡겨, 읽었지만 알 수 없는 Compose의 설정과 보안 그룹의 규칙([종류, 파일, 이름, 수, 서비스])과, 있는 서비스([파일, 이름]). 발견이 사라졌을 때 이리로 옮겨진 것인지 가린다(findings.unseen)."""
+    root, out, kept = Path(root), [], []
+    named = lambda k: any(w in str(k).upper() for w in ("PASSWORD", "PASSWD", "PWD"))  # noqa: E731
+    weak = lambda v: any(w in v.lower() for w in WEAK)  # noqa: E731
+    for p in sorted(x for x in root.rglob("*") if x.name.startswith(("docker-compose", "compose")) and x.name.endswith((".yml", ".yaml"))):
+        many, used = Counter(), set()
+        try:
+            if not p.is_file() or p.stat().st_size > MAX_BYTES:
+                continue
+            doc = _load_yaml(p.read_text(errors="replace"))
+            many["", "다른 파일(include)"] += bool(doc.get("include"))
+            for name, svc in doc["services"].items():
+                kept.append([p.relative_to(root).as_posix(), str(name)])
+                far, var, base = ((str(name)[:200], f"서비스 {str(name)[:100]}: {x}") for x in ("다른 파일(extends, env_file)", "변수로 적은 설정", "변수의 기본 비밀번호"))
+                many[far] += sum(bool(svc.get(k)) for k in ("extends", "env_file"))
+                many[var] += sum("$" in str(svc.get(k) or "") for k in ("privileged", "cap_add", "network_mode", "pid")) + sum("$" in _port(x)[0] for x in svc.get("ports") or []) \
+                    + sum(bool(re.fullmatch(r"\$\w+|\$\{[^}]*\}.*", str(v.get("source") if isinstance(v, dict) else v))) for v in svc.get("volumes") or [])
+                pairs = svc.get("environment") or {}
+                many[base] += sum(named(k) and str(v).startswith("${") and weak(str(v).partition("-")[2]) for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs]))
+                used |= {x for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs]) if named(k) for x in re.findall(r"\$\{?(\w+)", str(v))}
+            if (near := p.with_name(".env")).is_file() and near.stat().st_size <= MAX_BYTES:
+                many["", "옆의 .env에 적은 쉬운 비밀번호"] += sum((named(k) or k.strip() in used) and weak(v) for k, _, v in (x.partition("=") for x in near.read_text(errors="replace").splitlines()))
+        except Exception:  # 읽지 못한 파일은 run()이 '확인 못 함'으로 적는다
+            continue
+        out += [["compose", p.relative_to(root).as_posix(), k, n, svc] for (svc, k), n in many.items() if n]
+    for p in sorted(x for x in root.rglob("*") if x.name.endswith((".tf", ".tf.json"))):
+        try:
+            if p.is_file() and p.stat().st_size <= MAX_BYTES:
+                out += [["sg", p.relative_to(root).as_posix(), k[:200], n, ""] for k, n in _unclear(p).items() if n]
+        except Exception:  # 읽지 못한 파일은 run()이나 점검기가 '확인 못 함'으로 적는다
+            continue
+    return out, kept
+
+
 def _flat(v):
     return [x for y in v for x in _flat(y)] if isinstance(v, list) else [_s(v)]
 
@@ -219,7 +293,7 @@ def _literal(v):
 
 
 def _tf_items(path, rel):
-    doc = hcl2.loads(path.read_text(errors="replace"))
+    doc = _hcl(path)
     for block in doc.get("resource", []):
         for kind, body in block.items():
             kind = _s(kind)
@@ -341,5 +415,6 @@ def routes(root):
 
 if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세스에서 읽는다. 큰 입력이 서버의 메모리와 시간을 쓰지 못하게 한다
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
-    found_, errors_ = run(sys.argv[1])
-    json.dump({"found": found_, "errors": errors_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1])}, sys.stdout)
+    resource.setrlimit(resource.RLIMIT_CPU, (125, 125))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
+    (found_, errors_, files_), (vague_, kept_) = run(sys.argv[1]), vague(sys.argv[1])
+    json.dump({"found": found_, "errors": errors_, "files": files_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1]), "vague": vague_, "kept": kept_}, sys.stdout)

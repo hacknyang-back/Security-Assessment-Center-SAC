@@ -6,14 +6,14 @@
 
 | 자료 | 받은 곳과 시점 | 이용 조건 | 우리가 쓴 것 |
 |---|---|---|---|
-| CISA KEV(실제 공격에 쓰인 취약점 목록) | github.com/cisagov/kev-data, 목록 버전 2026.12.22(1,863개) | CC0 1.0. 자유롭게 쓸 수 있음. CISA 로고와 DHS 문장은 쓰지 않고, 보증받은 것처럼 보이지 않게 함 | 기본 카드 전체(제품, 설명, 올라온 날, 기한, 조치, 링크), 해설 카드의 KEV 표시. 영어 설명에 공격 문자열이 들어 있던 2개(CVE-2019-9082, CVE-2024-0769)는 그 부분을 가림 |
+| CISA KEV(실제 공격에 쓰인 취약점 목록) | cisa.gov와 github.com/cisagov/kev-data, 목록 버전 2026.12.23(1,867개) | CC0 1.0. 자유롭게 쓸 수 있음. CISA 로고와 DHS 문장은 쓰지 않고, 보증받은 것처럼 보이지 않게 함 | 기본 카드 전체(제품, 설명, 올라온 날, 기한, 조치, 링크), 해설 카드의 KEV 표시. 영어 설명에 공격 문자열이 들어 있던 2개(CVE-2019-9082, CVE-2024-0769)는 그 부분을 가림 |
 | CVE List V5 | github.com/CVEProject/cvelistV5, 2026-12-23 | CVE 이용 약관. 복사본에 MITRE의 저작권 표시와 아래 허가문을 함께 넣어야 함 | 공개일, CVSS, CWE, 영향받는 버전 |
 | NVD(미국 NIST) | 거울 저장소 github.com/fkie-cad/nvd-json-data-feeds, 2026-12-23 | 미국 정부 자료. NVD API를 쓰는 제품은 아래 문구를 넣어야 함. 고친 내용을 NVD의 것으로 적지 않음 | NVD에 실린 CVSS와 벡터, 공개일, CWE |
 | MITRE CWE | 영어 이름은 PyPI의 cwe2 꾸러미(CWE 4.14)에서 옮김 | 연구, 개발, 상업 목적으로 무료. 복사본에 MITRE의 저작권 표시와 허가 내용을 함께 넣어야 함 | 약점 번호와 영어 이름. 한국어 이름과 설명은 새로 씀 |
 | MITRE ATT&CK | github.com/mitre-attack/attack-stix-data, 2026-11-05 | 저작권 표시와 허가문을 함께 넣으면 상업적으로도 쓸 수 있음 | 어떤 조직이 어떤 취약점을 썼는지 |
 | GitHub Advisory Database | github.com/github/advisory-database | CC BY 4.0. 출처 표시 | 일부 카드의 영향 버전 확인 |
 
-NVD는 이 작업 환경에서 직접 접속할 수 없어 거울 저장소를 썼습니다. `tools/update.py`는 NVD API를 먼저 쓰고, 안 되면 거울 저장소를 씁니다.
+처음 만들 때는 NVD에 직접 접속할 수 없어 거울 저장소를 썼습니다. 2026-12-25에 더한 카드 4개는 NVD API에서 바로 받아 대조했습니다. `tools/update.py`는 NVD API를 먼저 쓰고, 안 되면 거울 저장소를 씁니다.
 
 ## 화면에 꼭 넣을 문구
 

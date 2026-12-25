@@ -1,6 +1,8 @@
 """HTTP API와 화면 제공. 127.0.0.1에서만 연다. 모든 프로젝트 요청에서 멤버십을 서버가 검사한다."""
 import csv
+import hashlib
 import io
+import mimetypes
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,7 +12,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import StatementError
+from sqlalchemy.orm import defer
 from starlette.background import BackgroundTask
+from starlette.datastructures import MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__, ai, auth, backup, cloud, collect_cloud, collect_host, config, db, deploy, findings as F, importer, judge as J, learn, outside, service as svc, tools, views
@@ -36,16 +40,34 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'")
 
 
-@app.middleware("http")
-async def headers(request: Request, call_next):
-    resp = await call_next(request)
-    resp.headers.setdefault("Content-Security-Policy", CSP)
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    if request.url.path.startswith("/api/"):
-        resp.headers.setdefault("Cache-Control", "no-store")
-    return resp
+class SafeHeaders:
+    """모든 응답에 보안 헤더를 붙인다. @app.middleware("http")는 요청마다 작업을 하나씩 더 만들어, 화면 하나에 열 번 넘게 부르는 이 앱에서는 느리다."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def add(message):
+            if message["type"] == "http.response.start":
+                head = MutableHeaders(scope=message)
+                head.setdefault("Content-Security-Policy", CSP)
+                head["X-Content-Type-Options"] = "nosniff"
+                head["Referrer-Policy"] = "no-referrer"
+                head.setdefault("X-Frame-Options", "SAMEORIGIN")
+                if scope["path"].startswith("/api/"):
+                    head.setdefault("Cache-Control", "no-store")
+            await send(message)
+        await self.app(scope, receive, add if scope["type"] == "http" else send)
+
+
+app.add_middleware(SafeHeaders)
+
+
+@app.exception_handler(Exception)
+async def broken(request, exc):
+    """예상하지 못한 오류. 이 답은 SafeHeaders보다 바깥에서 나가므로 헤더를 여기서 붙인다. 오류의 내용은 서버의 기록에만 남는다."""
+    return JSONResponse({"detail": "서버 오류. 서버의 기록을 확인하세요"}, status_code=500, headers={"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                                                                                 "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store"})
 
 
 @app.exception_handler(svc.Problem)
@@ -254,6 +276,7 @@ def archive(pid: str, s=Db, user=User):
         raise HTTPException(403, "읽기 전용 사용자는 바꿀 수 없습니다")
     p.archived_at = None if p.archived_at else svc.now()
     deploy.stop_runs(s, p)
+    ai.close(s, p)  # 보관을 풀었을 때 예전 토큰이 다시 살아나지 않게 한다
     svc.audit(s, p, user, "project.archive", archived=bool(p.archived_at))
     s.commit()
     return project_json(s, p, role)
@@ -369,9 +392,10 @@ def run_json(run, full=False):
            "progress": run.progress, "error": run.error}
     if full and run.report:
         rep = run.report
-        out["input"] = {k: v for k, v in rep["input"].items() if k != "image"} | {
+        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague")} | {
+            "source": rep["input"].get("source") and {k: v for k, v in rep["input"]["source"].items() if k != "sketch"},
             "image": {k: v for k, v in (rep["input"].get("image") or {}).items()} or None}
-        out["areas"] = {a: {**v, "label": F.AREAS.get(a, a), "status_label": F.STATUS.get(v["status"], v["status"])} for a, v in rep["areas"].items()}
+        out["areas"] = {a: {**v, **({"read": [{x: y for x, y in r.items() if x != "names"} for r in v["read"]]} if v.get("read") else {}), "label": F.AREAS.get(a, a), "status_label": F.STATUS.get(v["status"], v["status"])} for a, v in rep["areas"].items()}
         out["review"] = rep["review"]
     return out
 
@@ -379,7 +403,7 @@ def run_json(run, full=False):
 @app.get("/api/projects/{pid}/scans")
 def scans(pid: str, s=Db, user=User):
     p = proj(s, user, pid)
-    return [run_json(r) for r in s.scalars(select(db.ScanRun).where(db.ScanRun.project_id == p.id).order_by(db.ScanRun.id.desc()).limit(50))]
+    return [run_json(r) for r in s.scalars(select(db.ScanRun).where(db.ScanRun.project_id == p.id).order_by(db.ScanRun.id.desc()).limit(50).options(defer(db.ScanRun.report)))]  # 점검마다 수십 MB일 수 있다
 
 
 def get_run(s, p, rid):
@@ -410,7 +434,7 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     run = get_run(s, p, rid)
     if not run.report:
         raise HTTPException(409, "점검이 아직 끝나지 않았습니다")
-    rows = [svc.finding_view(f) for f in run_findings(s, run)]
+    rows = sorted((svc.finding_view(f) for f in run_findings(s, run)), key=F.rank)
     data = [{**f.data, "status": svc.finding_view(f)["status"]} for f in run_findings(s, run)]
     rep = {**run.report, "findings": data}
     inp = rep["input"]
@@ -446,7 +470,7 @@ def list_findings(pid: str, s=Db, user=User, status: str = "", area: str = "", q
     rows = [svc.finding_view(f) for f in s.scalars(select(db.Finding).where(db.Finding.project_id == p.id).order_by(db.Finding.id))]
     rows = [r for r in rows if (not status or r["status"] == status) and (not area or r["area"] == area)
             and (not exploited or (r["learn"] or {}).get("exploited")) and (not q or q.lower() in f"{r['rule']} {r.get('file')} {r.get('title')} {r.get('package')}".lower())]
-    rows.sort(key=lambda r: (r["class"], -F.SEV.get(r["severity"], 0), r["rule"] or ""))
+    rows.sort(key=F.rank)
     size = max(1, min(size, 200))
     return {"total": len(rows), "page": page, "rows": rows[(page - 1) * size: page * size]}
 
@@ -524,7 +548,7 @@ def add_outside(pid: str, s=Db, user=User, file: UploadFile | None = File(None),
     p = proj(s, user, pid, write=True)
     if not file:
         raise HTTPException(400, "SARIF 파일을 고르세요")
-    out = outside.add(s, p, user, file.file.read(outside.LIMIT + 1), Path(file.filename or "").name, made_by_ai, commit, save)
+    out = outside.add(s, p, user, file.file, Path(file.filename or "").name, made_by_ai, commit, save, lambda: proj(s, user, pid, write=True))
     s.commit()
     return out
 
@@ -1067,15 +1091,30 @@ def audit_log(pid: str, s=Db, user=User):
 
 
 # ---------------- 화면(같은 출처)
+_files = {}  # 화면 파일(모두 3MB쯤)은 한 번 읽어 둔다. 파일 → (바뀐 시각, 내용, 지문)
+
+
 @app.get("/{path:path}", include_in_schema=False)
-def spa(path: str):
-    app_dir = STATIC / "app"
-    target = (app_dir / path).resolve()
-    if path and app_dir.resolve() in target.parents and target.is_file():
-        return FileResponse(target)
-    if path.startswith("api/"):
-        raise HTTPException(404, "없는 API")
-    index = app_dir / "index.html"
-    if not index.exists():
-        return HTMLResponse("<p>화면이 빌드되지 않았습니다: cd web && npm ci && npm run build</p>", status_code=503)
-    return FileResponse(index)
+async def spa(path: str, request: Request):
+    root = (STATIC / "app").resolve()
+    try:
+        target = (root / path).resolve()
+        there = root in target.parents and target.is_file()
+    except (OSError, ValueError):  # 너무 긴 이름, NUL
+        there = False
+    if not there:
+        if path.startswith("api/"):
+            raise HTTPException(404, "없는 API")
+        target = root / "index.html"
+        if not target.is_file():
+            return HTMLResponse("<p>화면이 빌드되지 않았습니다: cd web && npm ci && npm run build</p>", status_code=503)
+    stamp = target.stat().st_mtime_ns
+    if target not in _files or _files[target][0] != stamp:
+        body = target.read_bytes()
+        _files[target] = stamp, body, f'"{hashlib.sha256(body).hexdigest()[:32]}"'
+    _, body, tag = _files[target]
+    # assets의 이름에는 내용의 지문이 들어 있어 바뀌지 않는다. 나머지는 올린 뒤에 옛것을 쓰지 않도록 늘 물어보게 한다
+    head = {"ETag": tag, "Cache-Control": "public, max-age=31536000, immutable" if target.parent == root / "assets" else "no-cache"}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=head)
+    return Response(body, media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream", headers=head)

@@ -1,8 +1,10 @@
 """점검기의 고정 버전, 설치, 실행. 버전과 SHA-256이 다르면 실행하지 않는다(GHSA-69fq-xp46-6x23: 2026년 3월 Trivy 배포본 변조).
 설치와 DB 갱신은 사용자가 요청할 때만 한다. 점검 중에는 네트워크를 쓰지 않는다."""
+import functools
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -11,6 +13,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -37,6 +40,7 @@ BANDIT = "1.9.4"  # requirements.lock에 해시로 고정
 DB_MB = 1900  # Trivy 취약점 DB를 푼 크기의 대략값. Java DB는 받지 않는다(docs/DECISIONS.md D-T2)
 DB_STALE_DAYS = 7
 _SLOTS = threading.BoundedSemaphore(2)  # 동시에 도는 점검기 프로세스 수
+MEMORY = min(3 << 30, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") * 35 // 100)  # 점검기 하나가 쓰는 메모리의 한도. 둘이 함께 돌아도 컴퓨터를 다 쓰지 않는다
 
 
 def tool_path(name):
@@ -66,6 +70,21 @@ def check(name):
     got = sha256(p)
     return {"name": name, "status": "ok" if got == t["sha256"] else "hash_mismatch", "version": t["version"],
             "sha256": got, "path": str(p), "license": t["license"]}
+
+
+@functools.lru_cache(maxsize=1)
+def secret_rules(path, _sha256):
+    """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록만 뺀 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
+    그 자리에 넣은 비밀값도 커밋된 것이다. 규칙은 해시를 확인한 실행 파일 안에 글로 들어 있어 거기서 꺼낸다. 규칙이 온전하지 않으면 점검하지 않는다."""
+    data = Path(path).read_bytes()
+    text = data[data.rindex(b"# Allowlists instruct gitleaks", 0, data.index(b'title = "gitleaks config"')):]
+    text = text[:re.search(rb"[^\t\n\x20-\x7e\x80-\xff]", text).start()].decode()
+    paths = r"paths = \[\n(?:[ \t]+[^\n]*\n)+\]\n"
+    out = re.sub(rf"\[\[rules\.allowlists\]\]\n{paths}(?=\n|\[|$)", "", re.sub(rf"(\[allowlist\]\n(?:\w+ = \"[^\n]*\n)?){paths}", r"\1", text, count=1))
+    doc = tomllib.loads(out)
+    if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
+        raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
+    return out
 
 
 def trivy_db():
@@ -162,7 +181,20 @@ def clean_env(home):
     """점검기에 넘기는 최소 환경. 사용자의 Git·점검기 설정과 비밀 환경 변수를 넘기지 않는다."""
     return {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8", "TMPDIR": str(home),
             "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_TERMINAL_PROMPT": "0",
-            "GIT_ALLOW_PROTOCOL": "file", "TRIVY_DISABLE_TELEMETRY": "true"}
+            "GIT_ALLOW_PROTOCOL": "file", "TRIVY_DISABLE_TELEMETRY": "true", "GOMEMLIMIT": str(MEMORY * 3 // 4)}
+
+
+def _used(pid):
+    """프로세스와 그 자식이 쓰는 메모리. 파일을 비춘 것은 언제든 비울 수 있어 빼고, 스왑으로 밀려난 것은 넣는다."""
+    total, todo = 0, [str(pid)]
+    while todo:
+        p = Path("/proc", todo.pop())
+        try:
+            total += sum(int(n) for n in re.findall(r"(?m)^(?:RssAnon|VmSwap):\s*(\d+) kB", (p / "status").read_text())) << 10
+            todo += [x for t in (p / "task").iterdir() for x in (t / "children").read_text().split()]  # Go 프로그램은 어느 스레드에서나 자식을 만든다
+        except OSError:  # 그 사이에 끝남
+            pass
+    return total
 
 
 def _kill(p):
@@ -178,14 +210,14 @@ def _kill(p):
             pass
 
 
-def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20):
-    """셸 없이 고정된 인자 배열로 실행한다. 시간·출력 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
+def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None):
+    """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
     cancel = cancel or threading.Event()
     with _SLOTS:
         t0 = time.monotonic()
         try:
-            p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 cwd=cwd, env=env, start_new_session=True)
+            with open(given or os.devnull, "rb") as stdin:
+                p = subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env, start_new_session=True)
         except OSError as e:
             return Run("error", None, err=str(e).encode(), note="실행할 수 없음")
         bufs, over = [bytearray(), bytearray()], threading.Event()
@@ -208,6 +240,8 @@ def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20)
                 state, note = "timeout", f"{timeout}초 한도 초과"
             elif over.is_set():
                 state, note = "error", "출력 한도 초과"
+            elif _used(p.pid) > MEMORY:  # 작은 파일 하나로도 점검기가 몇 GB를 쓰게 할 수 있다. 그대로 두면 같은 컴퓨터의 다른 서비스가 죽는다
+                state, note = "error", f"메모리 한도({MEMORY >> 20:,}MB) 초과"
         _kill(p)
         for t in threads:
             t.join(5)

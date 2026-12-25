@@ -1,16 +1,23 @@
 """프로젝트 하나의 백업과 복원. 백업은 형식 버전과 파일마다의 해시 목록이 있는 zip이고, 복원은 언제나 새 프로젝트를 만든다.
 계정, 로그인, 비밀값 지문의 키, AI 연결, 사이트 소유 확인 값은 넣지 않는다. 백업 파일은 신뢰하지 않는다: 칸마다 형식을 보고, 복원한 뒤 화면이 쓰는 계산을 모두 돌려 본다.
 복원은 메모리 안의 빈 DB에 먼저 해 본다. 검사하는 동안 다른 사람의 저장을 막지 않고, 미리보기는 실제 DB에 아무것도 쓰지 않는다.
+해 보는 일은 서버 밖의 프로세스에서 한다. 작은 파일도 계산을 아주 오래 시킬 수 있어 시간과 메모리에 한도를 둔다.
 해시는 손상을 찾을 뿐이다. 누가 고쳐서 다시 만든 백업인지는 알 수 없으므로 복원한 프로젝트에 그 표시를 남긴다."""
 import hashlib
 import json
+import os
 import re
+import resource
 import secrets
+import subprocess
+import sys
 import threading
 import uuid as uuidlib
 import zipfile
 import zlib
 from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy import JSON, Boolean, Integer, create_engine, event, func, select
 from sqlalchemy.orm import Session
@@ -20,6 +27,7 @@ from . import __version__, ai, cloud, config, db, deploy, findings as F, judge a
 FORMAT = "prism.backup/1"
 MAX_DATA, MAX_TOTAL, MAX_FILES = 32 << 20, 200 << 20, 2000
 MAX_NODES, MAX_ROWS = 2_000_000, 100_000  # 압축하면 아주 작은 파일도 펼치면 값이 수백만 개일 수 있다. 값 하나가 메모리를 100바이트쯤 쓴다
+SECONDS, MEMORY = 60, 3 << 30  # 해 보는 데 쓸 수 있는 시간과 메모리
 ONE = threading.Lock()  # 한 번에 하나만 복원한다
 # 부모가 먼저 온다. 두 번째 값은 프로젝트 번호가 없는 표가 기대는 표
 TABLES = ((db.Scope, None), (db.Asset, None), (db.ScanRun, None), (db.Finding, None), (db.Sighting, db.Finding), (db.Source, None), (db.Import, None), (db.Observation, None),
@@ -31,18 +39,18 @@ KEPT = {db.SiteApproval: "token", db.Import: "raw_path"}  # 백업에 넣지 않
 SHAPE = {"instances": list, "image": (dict, str)}  # JSON 칸의 모양. 적지 않은 것은 dict
 S, N = (None, str), (None, int)
 CHECKED = {"state": tuple(F.CHECK_STATE), "reason": str, "stale": bool, "need": S, "evidence": [str], "covered": S, "limits": S}
-AREA = {"status": str, "tool": S, "version": S, "reason": S}
+AREA = {"status": str, "tool": S, "version": S, "reason": S, "gaps": (None, [{"file": str, "why": str, "names": (None, [str])}]), "read": (None, [{"file": S, "packages": int, "dev": int, "names": S}])}
 # 화면과 계산이 쓰는 칸의 형식(like). 적지 않은 칸은 보지 않는다. 복원한 뒤 한 화면이 계속 열리지 않는 일을 막는다
 INSIDE = {
-    "findings.data": {**dict.fromkeys(("severity", "severity_raw", "file", "commit", "step", "package", "installed", "fixed", "title", "resource", "identity", "target", "grade", "message", "secret", "confidence"), S),
-                      **dict.fromkeys(("tool", "rule", "area", "category"), str), "line": N, "layer": N, "critical": (None, bool)},
+    "findings.data": {**dict.fromkeys(("severity", "severity_raw", "file", "commit", "step", "package", "installed", "fixed", "title", "resource", "identity", "target", "grade", "message", "secret", "confidence", "aside", "at"), S),
+                      **dict.fromkeys(("tool", "rule", "category", "key"), str), "detail": S, "block": S, "area": tuple(F.AREAS), "line": N, "layer": N, "twins": N, **dict.fromkeys(("critical", "test", "dev"), (None, bool))},
     "judgments.result": {"eligible": bool, "conflict": bool, "scope": S, "scope_label": S, "as_of": str, "outcome": S, "rule": S, "checks": {c: CHECKED for c in J.CHECKS}, "conflicts": (None, [str]),
                          "invalid": (None, [{"id": S, "reason": str}]), "excluded": (None, [{"id": S, "reason": S}]), "dismissed": N,
                          "dismissals": (None, [{"id": str, "secret": S, "reason": S, "by": S, "at": str, "critical": bool, "effective": bool, "note": S, "reviewed_by": S}])},
     "scan_runs.request": {"source": S, "name": S, "image": S}, "scan_runs.progress": {...: str},
-    "scan_runs.report": {"areas": {...: AREA}, "input": {"commit": S, "languages": (None, {"files": (None, {...: int})}), "image": (None, {"name": S, "ids": (None, {...: (str, [str])})})},
+    "scan_runs.report": {"areas": {...: AREA}, "secrets": (None, {...: [str]}), "input": {"commit": S, "vague": S, "kept": S, "source": (None, {"kind": S, "name": S, "root": S, "sketch": (None, {"paths": str, "same": str})}), "blind": (None, {...: {"paths": S, "names": S, "more": (None, bool)}}), "languages": (None, {"files": (None, {...: int})}), "image": (None, {"name": S, "ids": (None, {...: (str, [str])})})},
                          "review": [{"text": str, "where": S, "route": S}]},
-    "scopes.image": (str, {...: (str, [str])}), "scopes.not_applicable": {...: {"reason": str, "by": S}}, "imports.counts": {...: int}, "ext_runs.skipped": {...: int},
+    "scopes.image": (str, {...: (str, [str])}), "scopes.not_applicable": {...: {"reason": str, "by": S}}, "imports.counts": {...: int}, "ext_runs.skipped": {...: int}, "ext_runs.blind": {...: str},
     "site_approvals.data": {**dict.fromkeys(("url", "owner", "approved_by", "contact", "valid_from", "valid_until", "provider", "provider_service", "provider_record", "proof", "private_ip"), S), "checks": [str], "max_requests": N},
     "site_runs.report": {"url": S, "ip": S, "network": S, "limit": N, "requests": N, "gates": (None, {g: {"state": str, "detail": str} for g in site.GATES}),
                          "results": (None, [{"check": str, "state": str, "text": str, "detail": S, "tier": S}])},
@@ -118,11 +126,11 @@ def like(v, spec):
     return type(v) is spec if isinstance(spec, type) else v is None if spec is None else v == spec
 
 
-def _short(v):
+def _short(v, most=100_000):
     """JSON 안의 글도 다른 칸과 같은 길이까지만 받는다."""
     if isinstance(v, str):
-        return len(v) <= 100_000
-    return all(map(_short, v if isinstance(v, list) else [*v, *v.values()])) if isinstance(v, (list, dict)) else True
+        return len(v) <= most
+    return all(_short(x, most) for x in (v if isinstance(v, list) else [*v, *v.values()])) if isinstance(v, (list, dict)) else True
 
 
 def _json(raw):
@@ -180,7 +188,8 @@ def _value(col, v):
     if v is None:
         ok = col.nullable
     elif isinstance(col.type, JSON):
-        ok = isinstance(v, SHAPE.get(col.name, dict)) and CHECK.get(col.name, lambda x: True)(v) and like(v, INSIDE.get(f"{col.table.name}.{col.name}", (dict, list, str))) and _short(v)
+        ok = isinstance(v, SHAPE.get(col.name, dict)) and CHECK.get(col.name, lambda x: True)(v) and like(v, INSIDE.get(f"{col.table.name}.{col.name}", (dict, list, str))) \
+            and _short(v, 700_000 if (col.table.name, col.name) == ("scan_runs", "report") else 100_000)  # 점검 결과에는 읽은 패키지의 이름이 60만 글자까지 들어간다(scan.py의 room). 스스로 만든 백업을 거부하지 않는다
     elif isinstance(col.type, Boolean):
         ok = isinstance(v, bool)
     elif isinstance(col.type, Integer):
@@ -201,12 +210,29 @@ def restore(s, user, path, name, save):
     if not ONE.acquire(blocking=False):
         raise Problem("다른 백업을 복원하는 중입니다. 끝난 뒤에 다시 하세요")
     try:
-        return _restore(s, user, path, name, save)
+        who = SimpleNamespace(id=user.id, username=user.username)
+        s.commit()  # 해 보는 동안 DB 연결을 쥐고 있지 않는다
+        view = _trial(who, path, name)
+        return view | (_restore(s, user, path, name, view["same_judgment"]) if save else {})
     finally:
         ONE.release()
 
 
-def _restore(s, user, path, name, save):
+def _trial(user, path, name):
+    """서버 밖의 프로세스에서 메모리에 복원해 보고, 화면이 쓰는 계산을 모두 돌려 본다. 모양이 틀리거나 너무 무거운 자료가 나중에 화면을 멈추지 않게 한다."""
+    try:
+        r = subprocess.run([sys.executable, "-m", "prism.backup", str(path)], input=json.dumps({"id": user.id, "username": user.username, "name": name}).encode(), capture_output=True, timeout=SECONDS,
+                           cwd=Path(__file__).resolve().parents[1], env=os.environ | {"PRISM_HOME": str(config.HOME)})
+        out = json.loads(r.stdout)
+    except (subprocess.TimeoutExpired, ValueError) as e:
+        raise Problem("백업이 너무 크거나 복잡해서 정해진 시간 안에 확인하지 못했습니다. 복원하지 않았습니다") from e
+    if "error" in out:
+        raise Problem(out["error"])
+    return out
+
+
+def _restore(s, user, path, name, same=None):
+    """same이 None이면 해 보기만 한다(_trial). 아니면 s에 저장한다."""
     head, data, raws = read(path)
     src = data["project"]
     made, by, was = (str(head.get(k) or "")[:64] for k in ("made_at", "made_by", "app"))
@@ -217,7 +243,7 @@ def _restore(s, user, path, name, save):
         raise Problem("백업의 내용이 정해진 모양이 아닙니다")
     if sum(map(len, rows.values())) > MAX_ROWS:
         raise Problem("백업에 든 자료가 한도보다 많습니다")
-    view = {"name": src["name"][:120], "kind": src["kind"], "made_at": made, "made_by": by, "app": was, "counts": {k: len(v) for k, v in rows.items()}, "saved": bool(save)}
+    view = {"name": src["name"][:120], "kind": src["kind"], "made_at": made, "made_by": by, "app": was, "counts": {k: len(v) for k, v in rows.items()}, "saved": same is not None}
     env = _value(db.Project.__table__.c.environment, src.get("environment"))
 
     def fill(s, raws, written):
@@ -236,17 +262,16 @@ def _restore(s, user, path, name, save):
 
     written = []
     try:
-        with _empty(user) as t:
-            p = fill(t, {}, [])
-            same = _states(t, p, made) == head.get("judgment")
-            # 화면이 쓰는 계산을 모두 돌려 본다. 모양이 틀린 자료가 나중에 화면을 멈추지 않게 한다
-            views.trust(t, p), views.graph(t, p), views.report_html(t, p), deploy.tiers(t, p), cloud.page(t, p), outside.page(t, p), ai.opinions(t, p), views.secret_values(t, p)
-        if not save:
-            return view | {"same_judgment": same}
+        if same is None:
+            with _empty(user) as t:
+                p = fill(t, {}, [])
+                views.trust(t, p), views.graph(t, p), views.report_html(t, p), deploy.tiers(t, p), cloud.page(t, p), outside.page(t, p), ai.opinions(t, p), views.secret_values(t, p)
+                return view | {"same_judgment": _states(t, p, made) == head.get("judgment")}
         p = fill(s, raws, written)
         s.commit()
     except BaseException as e:
-        s.rollback()
+        if s is not None:
+            s.rollback()
         for f in written:
             f.unlink(missing_ok=True)
         if isinstance(e, Exception) and not isinstance(e, Problem):
@@ -305,7 +330,9 @@ def _load(s, p, user, model, rows, ids, raws, written):
         if model in (db.ScanRun, db.SiteRun) and out["status"] in ("queued", "running"):
             out |= {"status": "aborted", "error": "백업할 때 끝나지 않은 실행"}
         if model is db.ScanRun and out.get("report"):
-            out["report"] = out["report"] | {"restored": True}  # 비밀값 지문의 키가 달라졌다(findings.KEYED)
+            # 비밀값 지문의 키가 달라졌다(findings.KEYED). 복원마다 다른 이름을 붙이고, 앞에서 붙인 이름은 남긴다: 두 번 복원하면 키가 셋이 된다
+            before = out["report"].get("restored") if isinstance(out["report"], dict) else None
+            out["report"] = out["report"] | {"restored": before if before is True or before and isinstance(before, str) else p.uuid}
         if model is db.SiteApproval:  # 복원한 승인으로는 사이트를 점검하지 못한다. 소유 확인도 다시 해야 한다
             out |= {"token": secrets.token_hex(16)} | ({} if out.get("revoked_at") else {"revoked_at": svc.now(), "revoked_by": "복원"})
         if model in (db.HostReport, db.CloudReport):  # 화면에서 올릴 때와 같은 검사를 지난다: 모르는 칸, 미래의 시각, 이름
@@ -313,9 +340,11 @@ def _load(s, p, user, model, rows, ids, raws, written):
             if not isinstance(out.get("data"), dict) or not re.fullmatch(deploy.LABEL, name or ""):
                 raise Problem("백업의 서버나 클라우드 자료가 정해진 모양이 아닙니다")
             got = check(json.dumps({**out["data"], **head, "at": out.get("at"), "commands": []}).encode())
-            if got[-1] != out["data"]:  # 검사하려고 덮어쓴 칸(at, commands 등)이 자료 안에 따로 들어 있었다
+            if got[-1] != (out["data"] if model is db.HostReport else cloud.tidied(out["data"])):  # 검사하려고 덮어쓴 칸(at, commands 등)이 자료 안에 따로 들어 있었다
                 raise Problem("백업의 서버나 클라우드 자료에 모르는 칸이 있습니다")
             out["at"] = got[0]
+        if model is db.Observation:
+            svc.check_types(out.get("body") or {}, svc.OWN if out.get("run_id") else 1000)
         if model in (db.ExtFinding, db.ExtSighting) and not (cloud.fits(out.get("data"), outside.DATA) and cloud.fits(out.get("was"), (None, outside.WAS))):
             raise Problem("백업에 든 다른 도구의 결과가 정해진 모양이 아닙니다")
         if model is db.Judgment and isinstance(out.get("result"), dict):
@@ -327,3 +356,16 @@ def _load(s, p, user, model, rows, ids, raws, written):
     s.flush()
     if "id" in table.columns:
         ids[table.name] = {old: x.id for old, x in made}
+
+
+if __name__ == "__main__":  # _trial이 부른다
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    resource.setrlimit(resource.RLIMIT_CPU, (SECONDS + 5, SECONDS + 5))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
+    who = json.load(sys.stdin)
+    try:
+        result = _restore(None, SimpleNamespace(id=who["id"], username=who["username"]), Path(sys.argv[1]), who["name"])
+    except Problem as e:
+        result = {"error": str(e)}
+    except MemoryError:
+        result = {"error": "백업이 너무 크거나 복잡해서 확인하지 못했습니다. 복원하지 않았습니다"}
+    json.dump(result, sys.stdout)

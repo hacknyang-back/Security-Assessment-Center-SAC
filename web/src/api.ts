@@ -25,7 +25,7 @@ export type Finding = {
   id: number; tool: string; rule: string; area: string; area_label: string; category: string; severity: string; severity_raw?: string; file?: string; line?: number
   commit?: string; layer?: number; step?: string; package?: string; installed?: string; fixed?: string; title?: string; message?: string; resource?: string
   critical?: boolean; secret: string | null; status: string; status_label: string; status_reason?: string; status_by?: string; status_at?: string
-  accept_until?: string; grade_label: string; target_label: string; class: number; class_label: string; explain: Explain; learn: Learn | null
+  accept_until?: string; test?: boolean; dev?: boolean; aside?: string; grade_label: string; target_label: string; class: number; class_label: string; explain: Explain; learn: Learn | null
 }
 /** 발견의 CVE에 이어진 지식센터 카드. core 해설 카드, kev 기본 카드, related 해설 카드에서 함께 다룬 CVE */
 export type Learn = { cve: string; kind: 'core' | 'kev' | 'related'; card: string | null; name: string; exploited: boolean; ransomware: boolean }
@@ -41,18 +41,29 @@ export type Me = { name: string; admin: boolean }
 let csrf = ''
 export const setCsrf = (v: string) => { csrf = v }
 
-/** 화면이 곧 물어볼 것을 미리 묻는다. 로그인 확인, 목록, 화면 자료를 차례로 기다리지 않게 한다. 한 번만 쓰고, 성공하지 않은 답은 버리고 다시 묻는다. */
-const early = new Map<string, Promise<Response | null>>()
-export const ask = (paths: string[]) => { for (const p of paths) early.set(p, fetch(`/api${p}`, { credentials: 'same-origin' }).catch(() => null)); setTimeout(forget, 10_000) }
-export const forget = () => early.clear()
+/** public/prism.early.js가 앱보다 먼저 물은 것. 로그인 확인, 목록, 화면 자료를 차례로 기다리지 않게 한다. 한 번만 쓰고, 성공하지 않은 답(null)은 버리고 다시 묻는다. */
+const early = (window as { prismEarly?: Map<string, Promise<unknown>> }).prismEarly ?? new Map<string, Promise<unknown>>()
+const here = new Map<string, unknown>() // 그 가운데 이미 온 답
+for (const [path, answer] of early) void answer.then(d => { if (d !== null && early.has(path)) here.set(path, d) })
+export const forget = () => { early.clear(); here.clear() }
+setTimeout(forget, 10_000)
+/** 이미 온 답이 있으면 꺼낸다. 첫 화면을 '불러오는 중'부터 그렸다가 다시 그리지 않게 한다. */
+export function take<T>(path: string) {
+  const data = here.get(path) as T | undefined
+  if (data !== undefined) { early.delete(path); here.delete(path) }
+  return data
+}
+/** 미리 물은 답과 more가 모두 올 때까지 기다린다. 하나가 늦으면 거기서 그만 기다리고, 온 것부터 그린다. */
+export const settled = (more: Promise<unknown>) => Promise.race([Promise.all([...early.values(), more]), new Promise(done => setTimeout(done, 500))])
 
 export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData
   let res: Response
   const ready = method === 'GET' ? early.get(path) : undefined
-  early.delete(path)
+  if (method !== 'GET') forget() // 무엇인가 바뀌므로 미리 물은 답은 옛것이다
+  early.delete(path); here.delete(path)
   const first = await ready
-  if (first?.ok) return first.json() as Promise<T>
+  if (first != null) return first as T
   try {
     res = await fetch(`/api${path}`, {
       method, credentials: 'same-origin', body: form ? body : body === undefined ? undefined : JSON.stringify(body),

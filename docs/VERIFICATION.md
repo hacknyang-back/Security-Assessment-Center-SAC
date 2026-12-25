@@ -1,7 +1,8 @@
 # 검증 기록
 
-v0.4.0, 2026-12-24, 개발 VM(Ubuntu 24.04.5, Python 3.12.3, Node 24.24.0), Gitleaks 8.30.1, Trivy 0.77.0, Bandit 1.9.4.
-시험 자료는 모두 가짜 값이고 외부 시스템은 점검하지 않았습니다. 사이트 외부 확인은 같은 컴퓨터의 루프백에 띄운 가상 3티어에만 했습니다.
+v0.5.0, 2026-12-25~26, 개발 VM(Ubuntu 22.04.5, Python 3.12, Node 24.24.0, Git 2.34.1), Gitleaks 8.30.1, Trivy 0.77.0, Bandit 1.9.4.
+v0.4.0까지는 다른 VM(Ubuntu 24.04.5)에서 확인했습니다. 따로 적지 않은 결과는 v0.5.0에서 다시 실행한 것입니다.
+시험 자료의 비밀값은 모두 가짜이고 외부 시스템은 점검하지 않았습니다. 사이트 외부 확인은 같은 컴퓨터의 루프백에 띄운 가상 3티어에만 했습니다.
 진짜 클라우드 계정과 클러스터, 유료 API에는 연결하지 않았습니다. 공식 명령을 이 컴퓨터 안의 가짜 서버에 붙여 확인했습니다.
 
 ## 다시 실행하는 방법
@@ -19,14 +20,199 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 
 | 시험 | 결과 |
 |---|---|
-| `pytest tests` | 767개 모두 통과(49분 9초. 다른 작업이 함께 돌아 평소보다 오래 걸림). v0.3.0의 513개와 새 시험 254개. 앞의 시험은 그래프를 새로 그리면서 화면에서 노드를 찾는 방법과, 크기를 확인하는 화면 세 개를 더한 것만 바꿨습니다 |
+| `pytest tests` | 1,171개 모두 통과(44분 26초). v0.4.0의 767개와 새 시험 404개. Git 2.56.1로도 점검 시험 154개 모두 통과. 처음 돌렸을 때 실패한 4개는 "다섯 번째 검토"의 끝에 적음 |
 | `run_chain_product.py` | 24개 모두 PASS(3.3의 18개 상황, 망가뜨린 판정기 5개, 원문 비밀값 없음) |
-| 인터넷을 막은 실행(`offline.py`) | 4개 모두 통과(4분 35초). 지식센터도 포함 |
-| `validate.py` | 해설 카드 100개, 기본 카드 1,793개, 오류 0개, 주의 0개 |
+| 인터넷을 막은 실행(`offline.py`) | 4개 모두 통과(73초). 지식센터도 포함 |
+| `validate.py` | 해설 카드 100개, 기본 카드 1,797개, 오류 0개, 주의 0개 |
 
-전체 시험은 두 번 끝까지 했습니다. 첫 번째에서 `test_stop_ends_a_running_scan_and_leaves_no_copy` 하나가 실패했습니다. 서버는 1초 안에 멈췄지만, 멈추라는 명령이 쓰지도 않는 부품까지 불러오느라 바쁜 VM에서 15.6초가 걸렸습니다(기준 10초). 기준은 그대로 두고, 명령이 필요한 것만 불러오게 고쳤습니다. 표의 결과는 검토에서 나온 것까지 모두 고친 뒤(`a94e711`) 처음부터 다시 한 것입니다.
+전체 시험 뒤에는 다시 묻는 까닭의 문구 두 개와 문서만 고쳤고, 결정에 관한 시험 28개를 다시 돌려 모두 통과했습니다. 배포 파일로 새로 설치하는 것과 0.4.0에서 올리는 것을 끝까지 해 보았습니다. 올린 직후의 발견은 0.4.0과 같았고, 같은 커밋을 다시 점검하면 "받아들임"이 이어졌고, 고친 셋(비밀값, Terraform, 코드)은 "고쳐짐", 변수로 옮긴 하나는 다시 물었습니다. 이때 0.4.0은 이 VM의 Git에서 저장소를 점검하지 못해 Git 2.56.1로 돌렸습니다.
 
-모든 버전에서 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤습니다. v0.4.0에서 찾고 고친 것은 아래 "고친 약점"에 있습니다. v0.3.0(지식센터)은 독립 검토를 받지 않았습니다.
+모든 버전에서 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤습니다. v0.5.0에서 찾고 고친 것은 바로 아래와 "보안 검토(v0.5.0)"에, v0.4.0의 것은 "고친 약점(v0.4.0)"에 있습니다.
+
+## 진짜 자료로 확인한 것(v0.5.0)
+
+v0.4.0까지의 시험은 모두 통과했지만, 자료가 전부 우리가 만든 견본이었습니다. 이번에는 우리가 만든 공개 저장소 셋(Python, TypeScript, Rust)을 새로 받아 읽기만 했고, 나온 것을 하나씩 코드와 대조했습니다. 그 저장소에서 나온 문제는 여기에 적지 않고 주인에게만 알렸습니다.
+
+### 견본과 진짜 자료에서 달랐던 것
+
+| 무엇 | 견본에서는 | 진짜 자료에서는 | 어떻게 고쳤나 |
+|---|---|---|---|
+| Git | 새 Git(2.43)으로 만들고 새 Git으로 시험 | Ubuntu 22.04의 Git 2.34에는 우리가 쓰던 옵션 두 개가 없음. 하나 때문에 점검이 모두 실패했고, 다른 하나는 이력을 못 읽고도 "0건"으로 끝남 | 옛 Git에서도 되는 방법으로 읽음. Git이 오류를 내면 "일부 확인". `test_git_error_inside_gitleaks_is_not_zero` |
+| 비밀값처럼 보이는 글자 | 넣어 둔 가짜 비밀값뿐 | 저장소에 든 파일의 SHA-256을 적어 둔 잠금 파일, 압축한 JavaScript의 코드 | 파일의 해시를 직접 계산해 같을 때만 "비밀값이 아님". `test_checksums_of_files_in_the_repo_are_not_secrets`, `test_minified_javascript_code_is_not_a_secret` |
+| 코드 점검의 오탐 | 심어 둔 문제만 있어 0건 | 시험 코드의 `assert`가 1,265건. 상수만 넣는 명령, 글자를 견주기만 하는 줄도 문제로 나옴 | 발견마다 그 자리의 앞뒤를 다시 읽고, 증명되는 것만 까닭을 붙여 따로 둠. `test_code_context_only_says_what_the_file_proves` |
+| 의존성 | 모두 버전이 적혀 있음 | 버전이 없는 줄과 개발용 패키지가 많음. 말없이 건너뛰고 "확인함"이라고 함 | 읽지 못한 것을 이름으로 적고 "확인 못 함". 개발용도 봄. `test_dependencies_that_were_not_read_are_named` |
+| Dockerfile, Compose | 언제나 있음 | 없는 저장소에서 "확인함, 0건" | "볼 파일이 없음"으로 구분. `test_no_files_to_look_at_is_not_a_clean_result` |
+| Semgrep의 SARIF | 문서를 보고 만든 파일. 제목과 심각도가 다 적혀 있음 | 규칙 이름이 곧 제목이고, 무시 주석으로 숨긴 것이 함께 들어 있고, 읽지 못한 파일이 따로 적혀 있음. 부르는 폴더에 따라 파일 위치가 달라짐 | 제목을 설명에서 만듦. 보지 못한 것은 "확인 못 함". 위치의 앞부분을 맞춤. `test_missing_is_not_gone_when_the_tool_could_not_see_it`, `test_running_the_tool_from_another_folder_is_the_same_problem` |
+
+### 오탐이 얼마나 줄었나
+
+| | v0.4.0 | v0.5.0 |
+|---|---|---|
+| 열린 발견 가운데 오탐(저장소 셋의 합) | 1,614건 | 281건 |
+
+- 옮겨진 1,333건은 지우지 않고 "이 자리에는 해당 없음"에 까닭과 함께 남습니다. 사람이 다시 열 수 있습니다.
+- 맞는 발견은 하나도 옮겨지지 않았습니다. 하나씩 이름으로 대조했습니다.
+- 규칙을 끄거나 기대값을 낮추지 않았습니다. 0.4.0에 있던 시험 가운데 바꾼 것은 셋입니다. 둘은 더 엄격해졌습니다. 읽지 못한 폴더가 있는 자료는 "확인함"이 아니라 "일부 확인"입니다(`test_release.py`). 어디서 돌렸는지 적지 않은 SARIF가 앞 결과와 하나도 겹치지 않으면 앞의 문제는 "없어짐"이 아니라 "확인 못 함"이고, 같은 폴더라고 적혀 있을 때만 "없어짐"입니다(`test_browser_more.py`). 복원 시험 하나는 확인하는 자리가 다른 프로세스로 옮겨져 끼어드는 방법만 바꿨습니다.
+- 남은 281건은 다른 파일까지 봐야 알 수 있거나 짐작이 섞이는 것이라 열어 두었습니다. 절반쯤은 "시험 코드" 표시가 붙어 뒤에 보입니다.
+- 대조는 이 코드를 만든 AI가 했습니다. 사람이 다시 대조하지는 않았습니다.
+- 놓친 것도 찾아봤습니다. 비밀값은 이력 전체에서 다른 방법으로 찾아 놓친 것이 없었고, 패키지 1,122개를 GitHub의 취약점 자료와 견줘 놓친 취약점이 없었습니다. 놓치고 있던 것은 위 표의 읽지 않은 의존성입니다.
+
+### 진짜 Semgrep
+
+Semgrep을 가상환경에 설치해 저장소마다 실제로 돌리고, 나온 파일을 넣고, 조건을 바꿔 다시 넣었습니다.
+
+| 다시 돌린 조건 | 기대 | 결과 |
+|---|---|---|
+| 같은 조건으로 다시 | 남아 있음 | 남아 있음 |
+| 무시 주석을 단 뒤 | 확인 못 함 | 확인 못 함과 까닭 |
+| 다른 규칙 묶음으로 | 확인 못 함 | 모두 확인 못 함 |
+| 저장소의 위 폴더에서, 절대 경로로 | 남아 있음 | 남아 있음 |
+| 저장소의 위 폴더나 절대 경로로, 이어진 문제가 하나뿐일 때 | 확인 못 함 | 남은 하나는 남아 있음, 나머지는 확인 못 함. 이름만 같은 다른 파일일 수 있어서임 |
+| 저장소의 맨 위에서 일부 폴더만 골라, 또는 파일 크기 한도를 낮춰 | 확인 못 함 | **없어짐**. SARIF에 흔적이 남지 않아 구분할 수 없음([TO_VERIFY.md](TO_VERIFY.md)의 한계) |
+
+CodeQL은 디스크가 모자라 하지 않았습니다.
+
+### 공식 기록과 대조한 지식센터
+
+`update.py --check`를 CISA 누리집과 NVD에 직접 대고 실행했습니다(전에는 막혀 있었음). 새 취약점 4개를 넣었습니다. 기본 카드 1,797개의 날짜, 조치 기한, 랜섬웨어 표시, 약점 종류를 CISA의 파일과 스크립트로 견줘 모두 같았고, 새 카드 4개는 점수와 계산식까지 NVD와 같았습니다. 새 카드의 한국어 요약은 AI가 썼습니다.
+
+### Git 두 가지
+
+이 VM의 Git 2.34.1과, 따로 받아 둔 Git 2.56.1에서 점검 시험을 각각 돌려 모두 통과했습니다. 병합 커밋을 읽는 방법이 둘에서 다르기 때문입니다.
+
+## 보안 검토(v0.5.0)
+
+v0.4.0을 낼 때 내용을 받지 못한 자동 보안 검토 2건이 있었습니다. 같은 범위를 다시 검토해 나온 것을 고쳤습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험 |
+|---|---|---|
+| 다른 저장소를 점검하거나, 지문의 키가 다른(복원한) 프로젝트의 점검과 견주면 앞의 비밀값이 "고쳐짐"으로 보일 수 있었음 | 저장소와 키가 같을 때만 견줌 | `test_comparison_needs_the_same_repository_and_key` |
+| 같은 백업을 두 번 복원하면 두 프로젝트의 키를 구분하지 못했음 | 복원마다 다른 이름을 붙임 | `test_restoring_twice_keeps_the_keys_apart` |
+| 일부러 무겁게 만든 백업 하나로 서버가 오래 멈췄음 | 해 보는 일을 따로 띄운 프로세스에서 60초, 3GB 안에서 함. 넘으면 거부 | `test_restore_checks_every_record_and_has_a_time_limit`, `test_heavy_but_valid_records_are_quick` |
+| AI가 잘못 부른 요청의 글이 기록에 그대로 남아, 그 안의 비밀번호가 보일 수 있었음 | 가린 뒤에 기록. 앞 버전의 기록도 올릴 때 가림 | `test_a_quoted_password_does_not_reach_the_call_log`, `test_upgrade_masks_what_the_ai_log_kept` |
+| 프로젝트를 보관해도 AI 연결이 살아 있었음 | 보관할 때 끊음 | `test_archiving_ends_the_link_for_good` |
+| 가린 뒤 이름이 같아진 두 자원 가운데 뒤의 것만 남아, 앞의 문제가 사라졌음 | 가장 나쁜 답을 남김 | `test_names_that_look_the_same_after_masking_keep_the_worst_answer` |
+| 이름이 특이한 RBAC 바인딩을 버리고, 클러스터 전체의 `admin`과 `edit`를 세지 않았음 | 모두 셈 | `test_a_binding_with_an_unusual_name_is_not_dropped`, `test_who_has_the_whole_cluster` |
+| 주소 몇 개만 뺀 네트워크 정책을 막는 정책으로 셌음 | 남은 주소가 넓으면 막는 정책이 아님 | `test_a_policy_with_a_small_hole_is_not_a_guard` |
+| DB가 3306, 5432가 아닌 포트에서 돌면 열린 것을 놓쳤음 | DB가 실제로 쓰는 포트로 봄 | `test_the_port_a_database_really_uses_counts` |
+| 다른 리전의 읽지 못한 자료가 공개된 S3 버킷과 루트 계정의 문제를 가렸음 | 읽은 자료의 답을 남김 | `test_a_later_region_that_read_nothing_does_not_hide_an_open_bucket` |
+| 계정을 구별할 값이 없는 자료끼리 섞여 앞 계정의 문제가 사라졌음 | 겹치는 자원이 없으면 따로 보임 | `test_another_account_keeps_the_first_ones_problems` |
+| 모르는 모양의 네이버 클라우드 규칙을 문제없음으로 셌음 | "확인 못 함" | `test_a_naver_rule_in_an_unknown_shape_is_not_called_fine` |
+| 자원의 종류에 따라 이름 속의 IP와 토큰이 남았음 | 종류와 상관없이 모두 가림 | `test_every_kind_of_name_is_masked` |
+| Docker 소켓이 든 폴더를 통째로 연결한 컨테이너를 놓쳤음 | 폴더도 봄 | `test_a_folder_that_holds_the_docker_socket_counts` |
+
+## 독립 검토(v0.5.0)
+
+다 만든 뒤에 이 코드를 처음 보는 검토자 둘(정확성, 보안. 둘 다 AI)이 저마다 재현하며 살폈습니다. 중요한 것만 정확성 10건, 보안 6건이 나왔고 서로 겹치는 것이 많았습니다. 대부분 v0.5.0에서 오탐과 "없어짐"을 고치며 새로 만든 결함이었습니다. **오탐을 줄이려고 "문제 아님"이라고 말하는 자리를 늘리면, 거기서 틀릴 자리도 함께 늘어납니다.** 그래서 "고쳐짐"은 그 자리를 이번에 정말 읽었을 때만 쓰도록 바꿨습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험 |
+|---|---|---|
+| 코드의 앞뒤를 보고 "이 자리에는 해당 없음"이라고 한 까닭이 옆 줄의 다른 호출의 것이거나, 바깥에서 받은 값이 든 명령에도 붙었음 | 규칙이 적은 바로 그 호출에서만 증명하고, 이름이 다시 정해지거나 바깥 값이 하나라도 들어가면 붙이지 않음 | `test_code_context_only_says_what_the_file_proves` |
+| 버전을 지우거나, 패키지를 읽지 못하는 파일로 옮기면 취약점이 "고쳐짐"이 되었음 | 의존성을 적는 파일을 직접 읽어 점검기가 읽은 이름과 견줌 | `test_requirement_lines`, `test_a_package_that_disappeared_is_fixed_only_if_it_was_looked_for` |
+| 열 수 없는 폴더, 빼고 본 폴더로 옮긴 파일, 하위 모듈, 깨진 Terraform·Kubernetes 파일의 발견이 "고쳐짐"이 되었음 | 읽지 못한 곳을 모두 남겨 두고 견줌 | `test_places_that_were_not_read_this_time_are_not_fixed`, `test_a_broken_config_file_is_not_fixed` |
+| 도구를 다른 폴더에서 돌린 결과를 잇다가, 이름만 같은 다른 파일의 문제를 합치거나 보지 않은 폴더의 문제를 "없어짐"으로 셌음 | 가장 잘 맞는 자리가 하나뿐일 때만 잇고, 나머지는 "확인 못 함" | `test_another_folder_with_the_same_file_name_is_not_the_same_problem`, `test_a_run_in_one_folder_does_not_clear_the_others` |
+| 알림이 많거나, 돌린 규칙이 모두 결과에 나오면 보지 못한 것을 알아채지 못했음 | 알림을 끝까지 읽고, 앞에서 돌린 규칙과 견줌 | `test_unknown_reasons_that_real_files_can_have` |
+| DB의 포트를 읽지 못하면, 모두에게 연 DB 포트가 "고쳐짐"이 되었음. 사설망 하나만 뺀 네트워크 정책을 막는 것으로 보았음 | 알 수 없으면 "확인 못 함". 정책은 파드가 실제로 쓰는 주소로 봄 | `test_an_open_port_is_not_safe_when_the_database_was_not_read`, `test_whether_a_policy_lets_other_pods_in_is_seen_from_their_addresses` |
+| 비밀값이 1,000개가 넘으면 점검 전체가 저장되지 않았음(0.4.0에도 있음) | Prism의 점검에는 그 한도를 쓰지 않음 | `test_a_repo_with_very_many_secrets_is_still_recorded` |
+| 두 리전의 S3 자료가 어긋나게 읽히면 클라우드 화면이 열리지 않았음(0.4.0에도 있음) | 이 자료의 답으로 판단 | `test_the_other_region_that_answers_half_does_not_break_the_page` |
+| 버전 없는 의존성의 줄을 그대로 적어, 주소 속의 비밀번호가 결과에 남았음 | 이름만 적음 | `test_requirement_lines` |
+| 의존성 파일 한 줄, SARIF 파일 하나로 서버 전체가 수십 초 멈췄음 | 서버 밖의 프로세스에서 한도를 두고 읽음. 저장 잠금을 쥔 채로 풀지 않음 | `test_a_file_that_makes_the_check_slow_does_not_stop_the_server`, `test_many_results_and_long_notices_stay_quick` |
+| 백업의 칸 하나를 비우면 다른 키의 지문끼리 견주어 "고쳐짐"이 되었음 | 빈 칸이면 복원한 프로젝트의 이름을 씀 | `test_a_backup_cannot_say_that_the_key_is_the_same` |
+| 클라우드 자료에 메일 주소와 홈 폴더의 사용자 이름이 남았음 | 가림. 예전 수집기의 파일도 올릴 때 가림 | `test_names_of_people_are_not_written_down` |
+| 파일을 읽는 동안 멤버에서 빠진 사람의 결과가 저장되었음 | 저장하기 바로 전에 다시 확인 | `test_someone_removed_while_the_file_is_read_cannot_save_it` |
+| 그 밖의 작은 것: 거부한 AI 호출이 기록되지 않음, 예상하지 못한 오류의 답에 보안 헤더가 없음, 다른 따옴표가 든 비밀번호를 반만 가림, 잘못 누른 오탐 처리를 되돌리지 못함, 일부만 본 영역을 0건이라고 적음, `#/constructor` 주소에서 빈 화면 | 모두 고침 | `test_a_refused_deep_call_is_recorded`, `test_errors_carry_the_same_headers`, `test_a_password_with_the_other_quote_is_masked_whole`, `test_a_wrong_dismissal_of_a_checksum_can_be_taken_back`, `test_the_table_says_when_only_a_part_was_read` |
+
+### 고친 뒤의 두 번째 검토
+
+고친 코드를 새 검토자 둘(정확성, 보안. 둘 다 AI)에게 다시 보였습니다. 첫 검토에서 막은 길은 막혀 있었지만, 같은 뿌리의 결함이 더 나왔습니다. **사라진 발견을 "고쳐짐"이라고 하려면 그 자리를 정말 읽었다는 증거가 있어야 하는데, 점검기가 읽지 않은 것을 말해 주지 않는 경우가 생각보다 많았습니다.** 하나씩 막지 않고, 읽은 증거가 있을 때만 "고쳐짐"이라고 하도록 바꿨습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험(`tests/test_seen.py`) |
+|---|---|---|
+| 문제가 든 파일을 점검기가 말없이 건너뛰는 폴더(`dev`, `.github`)나 이름(`Dockerfile-prod`, `reqs.txt`, `.py`가 없는 실행 파일)으로 옮기면 "고쳐짐"이 되었음 | 그 폴더와 파일도 읽음. 읽지 못하면 까닭을 적고 "확인 못 함" | `test_moving_it_is_not_fixing_it`, `test_the_first_scan_reads_folders_that_tools_skip` |
+| 값을 변수, 받지 않은 모듈, 이어 쓴 Compose 파일로 옮기면 "고쳐짐"이 되었음 | 값을 알 수 없는 자리가 새로 생겼으면 "확인 못 함" | `test_moving_it_is_not_fixing_it` |
+| 앞의 발견을 고치면, 사람이 "오탐"이라고 한 것이 옆의 다른 발견으로 옮겨 갔음 | 이름을 함수, 문장의 모양, 자원으로 지음. 개수가 달라지면 다시 물음 | `test_a_decision_does_not_move_to_the_next_finding`, `test_a_line_above_changes_nothing` |
+| 이름만 같은 다른 ZIP을 넣으면 앞의 발견이 모두 "고쳐짐"이 되었음 | 내용이 겹칠 때만 같은 프로젝트로 봄 | `test_two_zips_are_compared_by_what_is_in_them` |
+| 읽을 권한이 없는 `.env`가 있어도 "확인함, 0건"이었음 | "일부 확인"과 파일 이름 | `test_files_without_permission_are_not_zero` |
+| 모양이 비슷한 두 서비스의 SARIF를 차례로 넣으면 앞 서비스의 결정이 뒤 서비스로 넘어갔음. 이름에 괄호나 빈칸이 든 파일의 읽기 실패를 알아채지 못했음 | 확실하지 않으면 결정을 다시 물음. 이름의 모양과 상관없이 찾음 | `test_services_that_look_alike_do_not_share_decisions`, `test_unread_files_with_odd_names_are_not_gone` |
+| 커밋된 비밀값이 `node_modules`, `package-lock.json`, `.svg` 같은 이름의 파일에 있으면 찾지 못하고 통과했음(0.4.0에도 있음) | Gitleaks의 기본 경로 예외를 뺌 | `test_no_path_is_left_out_of_the_secret_scan` |
+| `requirements` 폴더에 든 계정 목록을 의존성 파일로 읽어, 그 낱말들이 결과와 보고서에 남았음 | 버전이 하나도 없는 글은 줄의 개수만 적음 | `test_a_list_of_words_is_not_copied_into_the_results` |
+| 이름을 UTF-8로 적을 수 없는 파일이나 따옴표가 든 이름 하나로 점검이 실패했음. 비밀값이 4만 개면 정리에 8분이 걸렸음 | 이름을 바꿔 적음. 정리가 1초 안에 끝남 | `test_odd_file_names_do_not_lose_the_scan`, `test_many_secrets_are_removed_quickly` |
+| 그 밖의 작은 것: 가리지 못하던 비밀번호 모양 다섯 가지, 네트워크 정책이 많은 클러스터에서 수집기가 1분, 망가진 백업으로 복원한 프로젝트의 결과 화면 오류 | 모두 고침 | `test_more_shapes_are_masked`, `test_many_network_policies_are_read_quickly` |
+
+이 시험들은 고치기 전 코드에서 실패하는 것을 확인했습니다. 정말 고친 것까지 "확인 못 함"이 되지 않는지도 함께 시험합니다(`test_what_was_really_fixed_is_confirmed`).
+
+### 세 번째 검토
+
+두 번째로 고친 부분을 다시 새 검토자 둘에게 보였습니다. 중요한 것이 정확성 11건, 보안 4건 나왔습니다. 셋은 두 번째에서 고치며 새로 만든 것이고, 나머지는 같은 생각을 끝까지 밀고 가지 않아 남은 것이었습니다. **"이름이 같으면 같은 문제"라고만 보면, 같은 이름으로 더 나빠진 것을 놓칩니다.** 그리고 점검기는 폴더와 이름뿐 아니라 파일의 첫 글자를 보고도 말없이 건너뛰었습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험(`tests/test_moved.py`) |
+|---|---|---|
+| 이름에 `.zip`이 들었거나 `%PDF`로 시작하거나 UTF-16으로 적은 글 파일의 비밀값, 링크였다가 파일이 된 것을 말없이 놓쳤음(0.4.0에도 있음) | 따로 찾아 바꿔 적고 다시 봄 | `test_files_that_the_scanner_skips_are_read`, `test_a_link_that_became_a_file_is_read` |
+| 비밀값을 규칙에 걸리지 않는 모양으로 바꾸거나 다른 파일로 옮기면 "고쳐짐"이 되었음 | 값이 지금의 소스에 글자 그대로 남았는지 봄 | `test_a_value_that_is_still_there_is_not_gone` |
+| 인증서 파일(`.p12`) 하나를 오탐으로 하면 모든 인증서 파일이 오탐이 되었음(0.4.0에도 있음) | 파일의 내용으로 구별 | `test_two_certificates_are_two_findings` |
+| 받아들인 뒤에 포트, 권한, 비밀번호, 명령이 바뀌어도 결정이 그대로 붙어 있었음 | 내용이 바뀌면 다시 물음 | `test_a_decision_is_asked_again_when_it_gets_worse`, `test_a_decision_stays_when_nothing_that_matters_changed` |
+| 옮긴 발견이 세 번째 점검에서 "고쳐짐"이 되었음 | 마지막으로 나온 점검과 견줌 | `test_moved_stays_moved_at_the_third_scan` |
+| 변수의 기본값, `locals`, `dynamic`, 다른 폴더의 `.tfvars`, Terragrunt, 모듈, YAML로 옮긴 것과, 문장을 바꾸며 다른 파일로 옮긴 코드가 "고쳐짐"이 되었음 | 풀지 못하는 자리로 셈. 같은 규칙이 다른 파일에 새로 나오면 옮긴 것으로 봄 | `test_writing_it_another_way_is_not_fixing_it` |
+| 반대로 상관없는 파일에 변수가 하나 늘어도 정말 고친 것이 "확인 못 함"이 되었음 | 같은 폴더의 비슷한 자원, 같은 서비스만 봄 | `test_a_real_fix_next_to_other_changes_is_confirmed` |
+| Trivy가 돌릴 때마다 다른 순서로 적어, 사람의 결정이 옆의 파드로 옮겨 갔음(두 번째에서 새로 생김) | 파일에 나온 순서로 번호를 붙임 | `test_twins_are_numbered_by_where_they_are` |
+| `go.sum`의 체크섬을 비밀값으로 적었음(두 번째에서 새로 생김) | 파일 전체가 체크섬 목록일 때만 체크섬으로 봄 | `test_go_checksums_are_shown_as_checksums_only_in_a_real_list` |
+| 0.4.0의 결정이 같은 줄로 온 다른 함수에 붙었음 | 커밋이 같을 때만 그대로 이음 | `test_old_names_are_carried_only_when_the_code_is_the_same` |
+| 저장소의 위치를 다르게 적은 두 서비스의 SARIF에서 앞 서비스의 문제가 "없어짐"이 되었음 | 같은 폴더에서 돌린 결과끼리만 견줌 | `test_two_services_with_their_own_folder_do_not_close_each_other`, `test_an_empty_result_closes_only_when_the_place_is_known` |
+| 파일 하나로 점검기가 메모리를 6.8GB까지 썼음. SARIF가 크면 저장하는 동안 다른 사람이 기다렸음 | 점검기마다 메모리 한도. 견주는 일을 빠르게 | `test_a_scanner_that_eats_the_memory_is_stopped`, `test_many_moved_results_do_not_hold_the_lock` |
+| npm의 옛 잠금 파일에 적힌 주소 속 비밀번호와 `-r /home/이름/…`의 사용자 이름이 결과에 남았음 | 버전과 위치의 모양일 때만 적고 가림 | `test_the_home_folder_and_passwords_do_not_come_in_with_lock_files` |
+| 0.4.0에서 올리다 멈추면 다시 올릴 수 없었고, 가린 원문이 DB 파일의 빈 곳에 남았음 | 이어서 올림. 올린 뒤 파일을 새로 적음 | `test_the_upgrade_can_be_run_again` |
+| 그 밖의 작은 것: 커밋하지 않은 비밀값을 지워도 열려 있음, Dockerfile의 `RUN ["pip", …]`와 `uv add`를 읽지 못함, `*_FILE`로 적은 Docker secret을 쉬운 비밀번호로 봄, 낱말을 비밀번호로 가림 | 모두 고침 | `test_a_removed_file_that_was_never_committed_is_closed`, `test_packages_written_in_a_dockerfile`, `test_passwords_are_masked_and_plain_words_are_not` |
+
+### 네 번째 검토
+
+세 번째로 고친 부분을 다시 새 검토자 둘에게 보였습니다. 중요한 것이 정확성 8건, 보안 6건 나왔습니다. **문제가 있던 자리가 그대로 있는지, 사라졌는지를 나누지 않고 "가까운 곳"만 본 것이 가장 큰 까닭이었습니다.** 자리가 그대로면 그 안에서 고친 것이고, 사라졌으면 어디로든 옮겼을 수 있습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험(`tests/test_stays.py`) |
+|---|---|---|
+| Terraform의 값을 모듈이나 다른 폴더의 변수로 옮기면 "고쳐짐"이 되었음(세 번째에서 새로 생김). CloudFormation의 값을 파라미터로 옮겨도 같았음 | 자원이 사라졌으면 넓게, 그대로 있으면 그 자원과 이어진 자리만 의심 | `test_a_value_moved_far_away_is_not_fixed`, `test_a_fix_in_place_is_confirmed` |
+| 커밋하지 않은 비밀값을 그대로 커밋하면 앞의 발견이 "고쳐짐"이 되었음(세 번째에서 새로 생김) | 커밋하지 않은 파일, 소스, 이력을 함께 견줌 | `test_a_secret_that_was_only_committed_is_not_gone` |
+| Git이 없는 폴더와 ZIP에서는 비밀값의 모양만 바꿔도 "고쳐짐"이 되었음 | 파일에 든 낱말마다 지문을 만들어 앞의 지문과 견줌 | `test_a_value_without_history_is_looked_for`, `test_the_server_gives_the_scan_what_was_found_before` |
+| 0.4.0에서 받아들인 결정과, 값이 변수·`tfvars`·모듈·권한 문서·차트의 values에 적힌 자리의 결정이, 값이 나빠져도 그대로 붙어 있었음 | 가리킨 곳의 값까지 봄 | `test_a_decision_is_asked_again_when_the_value_elsewhere_gets_worse` |
+| 반대로 상태를 묻는 주소, 앱의 포트, 태그처럼 상관없는 것이 바뀌어도 결정이 무더기로 풀렸음 | 위험이 달라지는 칸만 봄 | `test_a_decision_stays_when_something_else_changed` |
+| SARIF에서 한 줄만 같아도 다른 서비스를 같은 자리로 보았음. 위치를 적지 않는 도구는 한 번 어긋나면 계속 "확인 못 함"에 갇혔음 | 폴더가 다르게 적혀 있으면 둘 이상이고 절반은 맞아야 같은 자리 | `test_one_shared_line_does_not_make_two_services_one`, `test_a_tool_run_in_the_same_folder_can_say_gone` |
+| 백업을 다른 컴퓨터에 복원하면 SARIF의 자리 이름이 겹쳐 "없어짐"이 되었음 | 자리의 이름을 무작위로 지음 | `test_places_do_not_meet_after_a_restore` |
+| `go.sum`이라는 이름의 파일에 모듈 이름처럼 적은 키를 체크섬으로 보았음. 체크섬이 500건을 넘으면 나머지는 비밀값으로 적었음(세 번째에서 새로 생김) | 찾은 값이 해시 칸의 글자와 같을 때만. 건수의 제한을 없앰 | `test_a_key_written_as_a_go_module_is_found` |
+| `postgres_pass`, `RABBITMQ_DEFAULT_PASS` 같은 이름의 비밀번호를 가리지 못했음(세 번째에서 새로 생김) | 앞의 낱말과 상관없이 가림 | `test_passwords_are_masked_whatever_comes_before` |
+| 커밋했다가 지운 UTF-16 `secret.yaml`을 이력에서 말없이 놓쳤음 | 이력의 파일도 원래 이름으로 봄 | `test_a_deleted_secret_file_is_found_in_history_by_its_name` |
+| 발견 1만 건이 한꺼번에 사라지면 저장하는 동안 다른 사람이 108초를 기다렸음(세 번째에서 새로 생김) | 견줄 것을 미리 나눠 둠. 발견 5만 건에서 5초 | `test_ten_thousand_vanished_findings_are_compared_quickly` |
+| 점검기의 메모리 한도가 Gitleaks가 띄운 `git`을 세지 않았음. `.bandit`이라는 이름의 파일은 크기 한도를 지나쳤음(둘 다 세 번째에서 새로 생김) | 모두 셈 | `test_memory_of_a_child_made_by_another_thread_is_counted`, `test_scanner_settings_count_toward_the_limits` |
+
+고친 것을 확인하려고 앞 검토자의 재현을 다시 돌리다가, 같은 뿌리의 것을 우리가 몇 가지 더 찾았습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험(`tests/test_stays.py`) |
+|---|---|---|
+| 변수의 기본값만 고치고 배포할 때 쓰는 `prod.tfvars`, `params.json`, `values-prod.yaml`은 그대로 두면 "고쳐짐"이 되었음(0.4.0에도 있음). 커밋하지 않은 `terraform.tfvars`도 같았음 | 기본값과 배포용 값이 다르면 "확인 못 함". 둘 다 고쳐야 "고쳐짐" | `test_changing_only_the_default_is_not_fixing_it`, `test_a_value_that_is_not_committed_is_noticed` |
+| 매니페스트를 차트로 옮기고 나쁜 값을 `values-prod.yaml`에 두면 "고쳐짐"이 되었음 | 위와 같음 | `test_a_chart_whose_real_values_are_elsewhere_is_not_a_fix` |
+| 취약한 패키지를 `requirements.txt`에서 설치 스크립트, 워크플로, `tox.ini`로 옮기면 "고쳐짐"이 되었음(0.4.0에도 있음) | 그 이름을 "확인 못 함"에 적음 | `test_a_dependency_moved_into_a_script_is_not_fixed` |
+| 모듈 안의 첫 DB를 지우면, 거기에 한 결정이 다음 DB로 옮겨 갔음 | 모듈 안의 자원 이름까지 봄 | `test_a_decision_inside_a_module_stays_with_its_resource` |
+| 컨테이너의 `/src`처럼 누구나 쓰는 위치가 적힌 두 서비스의 SARIF를 같은 폴더의 것으로 보았음 | 그런 위치는 증거로 치지 않음 | `test_a_place_everyone_uses_is_not_the_same_place` |
+
+새 시험 파일을 고치기 전 코드에서도 돌려, 결함을 재현하는 시험이 거기서 실패하는 것을 확인했습니다.
+
+### 다섯 번째 검토
+
+네 번째로 고친 부분만 새 검토자 둘에게 한 번 더 보였습니다. 발행을 막는 것은 셋으로 정해 두었습니다. 비밀값이 새는 것, 고쳐지지 않은 약점을 "고쳐짐"이라고 하는 것, 0.4.0에서 되던 일이 안 되는 것입니다. 여기에 드는 것은 모두 고치고 관련 시험을 다시 돌렸습니다. **값이 자원 안에 없고 `locals`, 모듈의 `output`, 차트의 도우미를 거쳐 올 때, 그 끝까지 따라가 보지 않은 것이 가장 많았습니다.**
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험(`tests/test_stays.py`) |
+|---|---|---|
+| 보안 그룹의 주소를 적은 변수에서 기본값만 지우면 "고쳐짐"이 되었음. `locals`, 모듈의 `output`, 모듈에 넘긴 값이 "모름"이 된 것도 같았음 | 자원이 쓰는 이름을 `locals`, `output`, 부르는 쪽까지 끝까지 따라가 그 자원의 자리로 셈 | `test_a_value_that_became_unknown_outside_the_resource_is_not_fixed`, `test_a_security_group_that_is_really_fixed_is_confirmed` |
+| Terraform의 heredoc 안에 `/*`가 있으면 그 뒤의 자원을 모두 놓쳤음(네 번째까지 고치면서 생김) | 문자열과 heredoc을 구분해 읽음 | `test_terraform_text_is_read_without_its_comments` |
+| 파일의 앞에 주석이 길면 발견에 다른 자원의 이름이 붙었음(네 번째까지 고치면서 생김) | 같은 글에서 줄을 셈 | `test_a_resource_is_named_right_below_long_comments` |
+| 여러 문서가 든 YAML에서 하나만 차트로 옮기거나, 포트만 다른 Compose 파일로 옮기면 "고쳐짐"이 되었음. CloudFormation의 표, Kustomize의 조각, 차트의 도우미도 같았음 | 문서와 자원마다 있는지 봄. 같은 이름의 서비스는 다른 파일에서도 봄 | `test_a_value_that_became_unknown_outside_the_resource_is_not_fixed` |
+| 설치 명령 옆에 적힌 비밀번호를 패키지 이름으로 알고 저장했음(네 번째까지 고치면서 생김) | 앞에서 패키지로 알려진 이름만 남기고 나머지는 개수만 적음 | `test_words_beside_an_install_command_are_never_kept` |
+| 한 파일에서 200줄까지만 찾아, 그 뒤에 남은 비밀값이 "고쳐짐"이 되었음(네 번째까지 고치면서 생김) | 줄 수의 제한을 없앰 | `test_every_leftover_value_in_one_file_is_found` |
+| Git이 없는 폴더에서 비밀값을 `${이름:-값}`이나 `-p값`으로 바꾸면 "고쳐짐"이 되었음 | 앞뒤에 붙은 글자를 뗀 것도 견줌 | `test_a_value_with_letters_around_it_is_still_there` |
+| Dockerfile에서 따옴표 안의 `#` 뒤를 주석으로 보아 설치 명령을 놓쳤음 | 따옴표를 구분함 | `test_a_hash_inside_quotes_is_not_a_comment` |
+| 빌드 서비스가 늘 쓰는 위치(`/home/vsts/work/1/s`)가 적힌 두 서비스의 SARIF를 같은 폴더의 것으로 보았음 | 그런 위치는 증거로 치지 않음 | `test_the_folder_of_a_build_service_is_not_the_same_place` |
+
+이 시험들도 고치기 전 코드에서 실패하는 것을 확인했습니다(정말 고친 것이 "고쳐짐"으로 남는지 보는 4개는 전에도 통과). 이 뒤로 새 검토는 하지 않았습니다. 고친 것은 검토자가 쓴 재현과 위의 시험, 마지막 전체 시험으로 확인했습니다.
+
+마지막 전체 시험도 처음에는 1,171개 가운데 4개가 실패했습니다. 하나는 진짜 결함이었습니다. 커밋하지 않은 파일이 없는 저장소에서 그 칸이 "해당 없음"이 아니라 "확인 못 함"으로 보였고, 고쳤습니다(`test_shop_full_story`). 하나는 위에 적은 SARIF의 시험입니다. 둘은 아무렇게나 만든 가짜 비밀값을 Gitleaks가 찾지 않아 까닭 없이 실패한 것이라, 규칙이 꼭 찾는 값만 만들게 했습니다. 고친 뒤에 전체를 다시 돌렸습니다.
 
 ## A01~A28
 
@@ -174,7 +360,7 @@ v0.3.0은 클라우드 컨테이너(RAM 16GB)에서 확인했고, v0.4.0에서 �
 | 배포 파일 v0.2.0으로 점검한 자료를 v0.3.0으로 열면 발견 180건이 그대로 있고 16건에 카드가 이어짐. 다시 v0.2.0으로 되돌려도 열림 | 직접 실행 |
 | `update.py --check`: GitHub의 KEV 목록 1,863개와 비교해 새것 0, 바뀐 것 0, 빠진 것 0 | 직접 실행 |
 
-확인하지 못한 것: `update.py`가 CISA 누리집과 NVD API에서 바로 받는 것(개발 환경에서 막힘). 카드의 한국어 요약은 AI가 옮기고 스크립트로 원본과 대조했으며, 사람이 모두 읽지는 않았습니다.
+v0.3.0에서 막혀 있던 CISA 누리집과 NVD에서 바로 받는 것은 v0.5.0에서 확인했습니다. 카드의 한국어 요약은 AI가 옮기고 스크립트로 원본과 대조했으며, 사람이 모두 읽지는 않았습니다.
 
 ## 브라우저
 
@@ -220,6 +406,22 @@ README의 명령을 임시 데이터 폴더에서 실행했습니다. 백업 뒤
 - 서버 메모리는 105MB였습니다. 같은 환경에서 v0.2.0은 재지 않았습니다.
 - 지식센터 화면의 코드는 이 화면을 열 때만 받습니다.
 
+### 그래프(v0.5.0)
+
+Ryzen 7 5800H의 가상 CPU 4개, RAM 7.7GB, GPU 없음. v0.4.0과 v0.5.0을 같은 컴퓨터에서 한 번씩 번갈아 열어 견줬습니다. 합성 자료이고, 새 창에서 주소로 바로 열어 앱과 글꼴까지 새로 받습니다. 값은 중앙 / 가장 느림(ms)입니다.
+
+| 조건 | 횟수 | 서버 | v0.4.0 | v0.5.0 |
+|---|---|---|---|---|
+| 한가할 때 | 20 | 60대 | 677 / 713 | **350 / 404** |
+| 한가할 때 | 20 | 150대 | 723 / 883 | **370 / 467** |
+| CPU 2개만 쓰게 | 12 | 60대 | 778 / 830 | **426 / 485** |
+| CPU 2개만 쓰게 | 12 | 150대 | 807 / 860 | **462 / 674** |
+| CPU 2개, 다른 일로 바쁨(부하 약 8) | 10 | 60대 | 1,033 / 1,143 | **819 / 850** |
+| CPU 2개, 다른 일로 바쁨(부하 약 8) | 10 | 150대 | 1,116 / 1,313 | **898 / 980** |
+
+- 목표 1초를 모든 조건에서 지켰습니다. **아래의 3.2초와 바로 비교하면 안 됩니다.** 그 값은 더 느린 다른 VM에서 잰 것이고, 이 VM에서는 v0.4.0도 가장 바쁠 때 1.0~1.1초였습니다. 줄어든 크기는 위 표의 같은 줄에서만 볼 수 있습니다.
+- 어디서 시간이 들었나: React가 "불러오는 중"을 한 번 보이면 다음 그림을 0.3초 뒤로 미루는 것(화면이 깜박이지 않게 하는 기능), 앱을 다 받은 뒤에야 자료를 묻던 것, 틀과 메뉴와 화면을 세 번에 나눠 그리던 것, 서버가 화면 파일을 하나씩 읽어 주던 것(한 번 열 때 CPU 약 240ms, 지금 90ms)이었습니다.
+
 ### 그래프(v0.4.0, 개발 VM)
 
 AMD Ryzen 5 3600의 가상 CPU 2개, RAM 3.8GB, GPU 없음. 다른 작업이 함께 돌아 VM이 바빴습니다(부하 8~9). 그래서 두 버전을 한 번씩 번갈아 20번 열어 견줬습니다. 서버 60대인 합성 자료이고, 새 창에서 주소로 바로 열어 앱과 글꼴까지 새로 받습니다.
@@ -229,7 +431,7 @@ AMD Ryzen 5 3600의 가상 CPU 2개, RAM 3.8GB, GPU 없음. 다른 작업이 함
 | v0.3.0 | 2,403ms | 4,237ms | 3,994ms | 5,645ms |
 | v0.4.0 | 1,638ms | 3,200ms | 2,909ms | 3,495ms |
 
-- 약 4분의 1이 줄었지만 **목표 1초에는 미치지 못합니다.** 그래프 라이브러리를 빼고, 앞의 답을 기다리지 않고 자료를 함께 받게 했습니다. 남은 시간은 앱과 글꼴(2MB)을 받아 처음 그리는 데 씁니다.
+- 약 4분의 1이 줄었지만 **목표 1초에는 미치지 못했습니다.** 그래프 라이브러리를 빼고, 앞의 답을 기다리지 않고 자료를 함께 받게 했습니다. 남은 시간은 앱과 글꼴(2MB)을 받아 처음 그리는 데 쓴다고 짐작했는데, v0.5.0에서 재 보니 다른 까닭이 더 컸습니다(위).
 - 한가한 VM에서는 재지 못했습니다. 아래 표의 v0.1.0 값(2,247ms)은 한가할 때의 것이라 위의 값과 바로 비교할 수 없습니다.
 - 같은 바쁜 상태에서 앱 안의 다른 화면에서 그래프로 옮겨 가는 데 평균 572ms(서버 60대), 1,019ms(서버 150대, 그리는 한도 300개를 채움)였습니다. 서버 메모리는 106MB였습니다.
 

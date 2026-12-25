@@ -535,3 +535,10 @@ def test_upgrade_from_v010_keeps_data(tmp_path, monkeypatch):
     assert compare_metadata(MigrationContext.configure(s.connection()), db.Base.metadata) == []
     s.close()
     db.reset()
+
+
+@pytest.mark.parametrize("source,want", [("/", True), ("/var/run/", True), ("/run", True), ("/var/run/docker.sock", True), ("/srv/shop", False), ("/runner", False)])
+def test_a_folder_that_holds_the_docker_socket_counts(source, want):
+    """소켓 파일을 바로 연결하지 않고 그것이 든 폴더를 통째로 연결해도 서버를 다룰 수 있다."""
+    for c in ({"HostConfig": {"Binds": [f"{source}:/host:ro"]}}, {"Mounts": [{"Type": "bind", "Source": source, "Destination": "/host"}]}):
+        assert collect_host.container(c, [])["docker_socket"] is want

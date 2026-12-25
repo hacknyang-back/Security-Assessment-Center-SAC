@@ -4,7 +4,7 @@ import { Btn, Empty, Fail, Field, Head, Note, Panel, ReadOnly, submit, Time, use
 
 type Row = {
   id: number; tool: string; ai: boolean; rule: string; severity: string | null; severity_raw: string; title: string; message: string; where: string; confidence: string; unsure: boolean; lines: number[]
-  state: string; state_label: string; review: string | null; review_label: string; review_reason: string | null; review_by: string | null; review_at: string | null
+  state: string; state_label: string; state_why: string; review: string | null; review_label: string; review_reason: string | null; review_by: string | null; review_at: string | null
   maybe: { kind: 'prism' | 'outside'; id: number; tool: string; rule: string; line: number }[]
 }
 type Counts = Record<'new' | 'remains' | 'back' | 'gone' | 'unknown', number>
@@ -15,7 +15,7 @@ type Overview = {
   labels: { state: Record<string, string>; review: Record<string, string> }
 }
 const TONE: Record<string, string> = { new: 'warn', back: 'warn', remains: 'warn', unknown: 'warn', confirmed: 'err', resolved: 'ok' }
-const SKIP: Record<string, string> = { suppressed: '도구에서 숨김 처리한 것', absent: '도구가 없어졌다고 적은 것', not_a_problem: '문제가 아니라고 적은 것' }
+const SKIP: Record<string, string> = { suppressed: '도구에서 숨김 처리한 것', absent: '도구가 없어졌다고 적은 것', not_a_problem: '문제가 아니라고 적은 것', unread: '도구가 끝까지 읽지 못했다고 적은 곳' }
 const Made = ({ ai }: { ai: boolean }) => (ai ? <span className="hn-badge">AI가 만든 결과</span> : null)
 const counts = (c: Counts, label: Record<string, string>) => Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${label[k]} ${n}건`).join(', ') || '없음'
 
@@ -65,6 +65,7 @@ function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
                 <p><b>{x.tool}의 설명</b> <Made ai={x.ai} /></p><p>{x.message || '설명이 없습니다.'}</p>
                 {x.confidence && <p>도구가 적은 확신 정도: {x.confidence}</p>}
                 {x.state === 'gone' && <Note>이번 결과에 없다고 해서 고쳐졌다는 뜻은 아닙니다. 도구가 이번에는 다른 범위를 봤거나, 같은 문제를 다르게 적었을 수 있습니다.</Note>}
+                {x.state_why && <Note tone="warn">이번 결과에 없지만 없어졌다고 볼 수 없습니다: {x.state_why}.</Note>}
                 {x.unsure && <Note>설명에서 비밀값을 가렸고 도구가 지문을 주지 않아, 앞 결과와 같은 문제인지 줄 번호로만 견줍니다.</Note>}
                 {x.maybe.length > 0 && <p>같은 문제일 수 있음(같은 파일의 가까운 줄): {x.maybe.map(m => m.kind === 'prism' ? <a key={`p${m.id}`} href={to('findings', { q: m.rule })}>{m.tool} {m.rule} {m.line}줄 </a> : <span key={`o${m.id}`}>{m.tool} {m.rule} {m.line}줄 </span>)}</p>}
                 {x.review_by && <p>{x.review_label}: {x.review_by}, <Time at={x.review_at} />{x.review_reason && `, ${x.review_reason}`}</p>}
@@ -88,7 +89,7 @@ export default function Outside() {
   if (p.kind === 'lesson') return <><Head title="다른 도구의 결과" /><Note>수업용 예제에는 실제 도구의 결과를 넣지 않습니다.</Note></>
   return (
     <>
-      <Head title="다른 도구의 결과" lead="다른 점검 도구가 만든 결과 파일(SARIF)을 넣어 함께 봅니다. 그 도구의 말이므로, 사람이 실제 문제라고 확인하기 전에는 판정과 '먼저 할 일'에 쓰지 않습니다." />
+      <Head title="다른 도구의 결과" lead="다른 점검 도구가 만든 결과 파일(SARIF)을 넣어 함께 봅니다. 앞 결과와 견주려면 저장소의 같은 폴더에서 같은 규칙으로 다시 돌리세요. 그 도구의 말이므로, 사람이 실제 문제라고 확인하기 전에는 판정과 '먼저 할 일'에 쓰지 않습니다." />
       {!canWrite ? <ReadOnly /> : (
         <Panel title="결과 파일 넣기">
           <form className="stackf" onSubmit={submit(f => act.run(async () => {
@@ -109,7 +110,7 @@ export default function Outside() {
             <section key={t.tool} className="stackf"><h4>{t.tool} {t.version} <Made ai={t.ai} /></h4>
               <p>결과 {t.results}건을 같은 문제끼리 묶어 {t.found}건으로 봅니다. {t.first ? '이 도구의 첫 결과입니다.' : `앞 결과와 비교하면 ${counts(t.counts, o?.labels.state ?? {})}입니다.`}</p>
               {!t.complete && <Note tone="warn">도구가 끝까지 실행되지 않았다고 적혀 있습니다. 여기에 없는 문제는 "확인 못 함"으로 둡니다.</Note>}
-              {Object.entries(t.skipped).some(([, n]) => n) && <p>넣지 않는 것: {Object.entries(t.skipped).filter(([, n]) => n).map(([k, n]) => `${SKIP[k]} ${n}건`).join(', ')}</p>}
+              {Object.entries(t.skipped).some(([, n]) => n) && <p>넣지 않거나 보지 못한 것: {Object.entries(t.skipped).filter(([, n]) => n).map(([k, n]) => `${SKIP[k]} ${n}건`).join(', ')}</p>}
               {t.rows.length > 0 && <div className="hn-table-wrap tall"><table className="hn-table stack"><thead><tr><th>무엇</th><th>위치</th><th>심각도</th></tr></thead><tbody>{t.rows.map((r, i) => <tr key={i}><td data-label="무엇">{r.title}<small>{r.rule}</small></td><td data-label="위치"><code>{r.where}</code></td><td data-label="심각도">{r.severity ?? '-'}</td></tr>)}</tbody></table></div>}
             </section>))}
           <div className="acts"><Btn className="primary" busy={act.busy} onClick={() => act.run(async () => { const r = await send(draft.body, true); setSaved(r.tools.map(t => t.tool).join(', ')); setDraft(undefined); await again() })}>이 결과 저장</Btn><Btn onClick={() => setDraft(undefined)}>버리기</Btn></div>

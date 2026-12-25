@@ -2,7 +2,8 @@
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, event)
+from sqlalchemy import (JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, event, inspect)
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from . import config
@@ -319,6 +320,10 @@ class ExtRun(Base):
     filename: Mapped[str] = mapped_column(String(200))
     sha256: Mapped[str] = mapped_column(String(64))
     skipped: Mapped[dict] = mapped_column(JSON)
+    blind: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")  # 이번 결과에 없지만 '없어짐'으로 볼 수 없는 것: 묶음의 키 → 까닭(outside.BLIND)
+    lists: Mapped[bool | None] = mapped_column(Boolean)  # 문제가 나오지 않은 규칙까지, 돌린 규칙을 모두 적었는가
+    root: Mapped[str | None] = mapped_column(String(32))  # 파일 위치에서 뗀 폴더(/home/…/shop)의 지문. 다음에 같은 폴더에서 돌렸는지 견준다. 폴더의 이름은 저장하지 않는다
+    home: Mapped[str | None] = mapped_column(String(32))  # 어느 자리에서 돌린 결과인가. 같은 폴더에서 돌린 것끼리 같다. '없어짐'은 같은 자리의 결과끼리만 말한다. 0.4.0의 것은 비어 있고 모두 한 자리로 본다
     imported_at: Mapped[str] = mapped_column(String(32), default=utcnow)
     by: Mapped[str] = mapped_column(String(64))
     withdrawn_at: Mapped[str | None] = mapped_column(String(32))
@@ -464,5 +469,13 @@ def migrate():
     cfg.set_main_option("sqlalchemy.url", f"sqlite:///{config.path('prism.db')}")
     engine()
     with _engine.begin() as conn:
+        old = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() if inspect(conn).has_table("alembic_version") else None
         cfg.attributes["connection"] = conn
         command.upgrade(cfg, "head")
+    with _engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        if old and conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() != old:  # 올리면서 가린 원문이 파일의 빈 곳이나 옆 파일(-wal)에 남지 않게 새로 적는다
+            try:
+                conn.exec_driver_sql("VACUUM")
+            except OperationalError:  # 디스크가 모자라면 그대로 쓴다. 자료는 바뀌지 않는다
+                pass
+            conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")

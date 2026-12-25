@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import io
 import json
+import random
 import subprocess
 import tarfile
 from pathlib import Path
@@ -73,3 +74,9 @@ def clean_image(repo, dest, oci=False):
     for rel in subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=True).stdout.split():
         files[f"srv/{rel}"] = (Path(repo) / rel).read_bytes()
     return make_image(dest, [files], revision=head, history=[{"created_by": "COPY . /srv"}], oci=oci), head
+
+
+def word():
+    """규칙이 꼭 찾는 가짜 비밀번호. Gitleaks는 글자가 되풀이되거나 자기 목록의 낱말(cat, md5 등)이 든 값을 비밀값으로 보지 않는다. 아무렇게나 만들면 100번에 한 번쯤 시험이 까닭 없이 실패한다."""
+    letters = iter(random.sample("abcdefghjknpqrstuvwxyz", 16))
+    return "".join(a + b + c for a, b, c in zip(letters, letters, random.sample("23456789", 8)))

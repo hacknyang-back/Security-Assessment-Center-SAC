@@ -42,7 +42,7 @@ function Change({ f, onChange }: { f: Finding; onChange: () => void }) {
   return (
     <form className="row" onSubmit={submit(v => act.run(async () => { await api('POST', `${base}/findings/${f.id}/status`, { status: to, reason: v.get('reason') ?? '', until: v.get('until') || null }); onChange() }))}>
       <Field label="상태 바꾸기"><select className="hn-input" value={to} onChange={e => setTo(e.target.value)} required>
-        <option value="" disabled>고르세요</option>{f.status !== 'open' && <option value="open">열림으로 되돌리기</option>}<option value="fixed">조치함(재점검으로 확인 예정)</option><option value="false_positive">오탐</option><option value="accepted">위험 수용</option></select></Field>
+        <option value="" disabled>고르세요</option>{f.status !== 'open' && !(f.status === 'aside' && f.category === 'secret') && <option value="open">{f.aside && f.category === 'secret' ? '되돌리기(이 자리에는 해당 없음)' : '열림으로 되돌리기'}</option>}<option value="fixed">조치함(재점검으로 확인 예정)</option><option value="false_positive">오탐</option><option value="accepted">위험 수용</option></select></Field>
       {to && <Field label={need ? '이유(필수)' : '메모'}><input className="hn-input" name="reason" required={need} maxLength={2000} /></Field>}
       {to === 'accepted' && <Field label="만료일"><input className="hn-input" type="date" name="until" required /></Field>}
       <Btn type="submit" busy={act.busy} disabled={!to}>저장</Btn>
@@ -67,14 +67,15 @@ export function FindingTable({ rows, onChange }: { rows: Finding[]; onChange: ()
             <tr>
               <td data-label="무엇"><button type="button" className="linky" aria-expanded={open === f.id} onClick={() => setOpen(open === f.id ? undefined : f.id)}>{f.package ? `${f.package} ${f.installed}: ${f.title ?? f.rule}` : f.title ?? f.rule}</button><small>{f.tool} {f.rule}{f.secret && <> 값 지문 <code>{f.secret}</code></>}</small>{f.learn && <LearnLink v={f.learn} />}</td>
               <td data-label="영역">{f.area_label}</td>
-              <td data-label="위치"><code>{place(f)}</code>{f.commit && <small>커밋 {f.commit.slice(0, 10)}</small>}{f.layer !== undefined && f.layer !== null && <small>{f.layer + 1}층</small>}</td>
+              <td data-label="위치"><code>{place(f)}</code>{f.test && <small>시험 코드</small>}{f.dev && <small>개발할 때만 쓰는 패키지</small>}{f.commit && <small>커밋 {f.commit.slice(0, 10)}</small>}{f.layer !== undefined && f.layer !== null && <small>{f.layer + 1}층</small>}</td>
               <td data-label="심각도">{f.severity_raw || f.severity || '-'}</td><td data-label="근거"><Grade grade={f.grade_label} target={f.target_label} /></td>
               <td data-label="상태"><FindingState status={f.status} label={f.status_label} /></td>
             </tr>
             {open === f.id && <tr className="more"><td colSpan={6}>
+              {f.status === 'aside' && <p>점검기가 적었지만 그 자리의 앞뒤를 다시 읽어 맞지 않음을 확인했습니다: <b>{f.aside}</b>. {f.category !== 'secret' && '생각이 다르면 열림으로 되돌리세요.'}</p>}
               {f.message && <p>{f.message}</p>}{f.step && <p>만든 단계: <code>{f.step}</code></p>}{f.fixed && <p>수정된 버전: <b>{f.fixed}</b></p>}
               <ExplainBox e={f.explain} />
-              {f.status_by && <p>{f.status_label}: {f.status_by}, <Time at={f.status_at} />{f.status_reason && `, 이유: ${f.status_reason}`}{f.accept_until && `, ${f.accept_until}까지`}</p>}
+              {f.status_by && f.status !== 'aside' && <p>{f.status_label}: {f.status_by}, <Time at={f.status_at} />{f.status_reason && `, 이유: ${f.status_reason}`}{f.accept_until && `, ${f.accept_until}까지`}</p>}
               {f.status === 'fp_review' && <Review f={f} onChange={onChange} />}
               {canWrite && <Change key={f.status} f={f} onChange={onChange} />}
             </td></tr>}

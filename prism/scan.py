@@ -1,6 +1,7 @@
 """점검 실행: 받은 소스, Git 이력, docker save 이미지 파일을 고정된 점검기로 읽기만 한다.
 대상은 신뢰하지 않는다. 대상의 코드를 실행·빌드하지 않고, 의존성을 설치하지 않으며, 대상의 점검 설정과 예외 주석을 따르지 않는다.
 비밀값 원문은 메모리에서 프로젝트별 키로 HMAC을 만든 뒤 버린다. 저장·출력·로그에 원문이 없다."""
+import functools
 import hashlib
 import hmac
 import json
@@ -14,14 +15,17 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from . import config, rules, tools
+from . import config, context, deps, odd, places, rules, tools
+from .mask import mask_path
 
 EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt", "target", ".tox",
                 ".mypy_cache", ".pytest_cache", ".gradle", ".cache"}
+MINE = {"dist", "build", "target", ".next", ".nuxt"}  # 그 가운데 내 코드가 옮겨질 수 있는 폴더
+MADE = (".d", ".o", ".so", ".a", ".rlib", ".rmeta", ".class", ".map", ".pyc", ".bin", ".pack")  # 빌드가 만드는 파일
 IGNORED_CONFIG = {".bandit"}  # 대상이 넣은 점검 설정. 따르지 않고 지운다
 MAX_FILES, MAX_TOTAL, MAX_FILE = 100_000, 2 << 30, 50 << 20
 MAX_META = 10 << 20
@@ -29,10 +33,15 @@ MAX_UPLOAD_RATIO = 200
 CRITICAL = ("aws", "gcp", "google", "azure", "private-key", "github", "gitlab", "slack", "stripe", "openai",
             "anthropic", "twilio", "sendgrid", "npm", "pypi", "heroku", "digitalocean", "hashicorp", "jwt")
 LANG = {".py": "Python", ".js": "JavaScript·TypeScript", ".jsx": "JavaScript·TypeScript", ".ts": "JavaScript·TypeScript",
-        ".tsx": "JavaScript·TypeScript", ".mjs": "JavaScript·TypeScript", ".go": "그 밖의 언어", ".java": "그 밖의 언어",
-        ".rb": "그 밖의 언어", ".php": "그 밖의 언어", ".cs": "그 밖의 언어", ".rs": "그 밖의 언어", ".kt": "그 밖의 언어"}
+        ".tsx": "JavaScript·TypeScript", **dict.fromkeys((".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"), "JavaScript·TypeScript"),
+        **dict.fromkeys((".go", ".java", ".rb", ".php", ".cs", ".rs", ".kt", ".c", ".cc", ".cpp", ".h", ".swift", ".scala", ".lua", ".ps1", ".sh", ".bash"), "그 밖의 언어")}
 JS_LOCKS = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml"}
-TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600}
+PIP_FILES = [x for p in deps.PATTERNS for x in ("--file-patterns", "pip:" + p)]
+HASHES = {32: "md5", 40: "sha1", 64: "sha256", 96: "sha384", 128: "sha512"}  # 16진수 글자 수로 본 해시의 종류
+JS_CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+=(?:void|function|new|typeof|null|this|class|async|true|false)")
+PROVE = 60  # 비밀값이 아님을 증명하는 데 쓰는 시간(초). 넘으면 비밀값으로 남긴다
+REMERGE = (2, 35)  # git log --diff-merges=remerge가 생긴 Git 버전. Ubuntu 22.04의 Git은 2.34다
+TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600, "context": 120, "deps": 60, "places": 60, "odd": 600}
 
 
 # 대상의 .gitattributes가 파일을 빼거나(export-ignore) 바꾸거나(filter 등) 이력에서 감추지(-diff) 못하게 덮는다. info/attributes가 가장 우선한다.
@@ -63,7 +72,7 @@ def now():
 
 
 def tag(key, value):
-    return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()[:16]
+    return hmac.new(key, value.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()[:16]
 
 
 IGNORE_KEY = re.compile(rb":ignore(?=:)")  # Trivy 0.77.0은 trivy:나 tfsec: 뒤의 키:값 쌍 어디에 있든 ignore를 받는다(pkg/iac/ignore/parse.go)
@@ -114,6 +123,22 @@ def bad_name(name):
             or "\\" in name or name in (".", "..") or any(0xD800 <= ord(c) <= 0xDFFF for c in name))
 
 
+GO_SUM = re.compile(rb"[^\s]+ v[^\s]+ h1:([A-Za-z0-9+/]{43}=)\r?")
+OF_GO = "파일 전체가 Go 모듈의 체크섬 목록(go.sum)이고 이 값은 그 SHA-256임. 비밀값이 아님"
+
+
+def go_sum(data):
+    """go.sum에 적힌 체크섬들. 줄마다 '모듈 버전 h1:해시'뿐이고, 다른 줄이 하나라도 있으면 Go가 읽지 않는다. 파일 전체가 그 모양이 아니면 없다고 답한다.
+    모듈의 이름과 버전 자리에 적은 값은 체크섬이 아니다."""
+    out = set()
+    for row in data.split(b"\n") if data and len(data) <= 5 << 20 else ():
+        if row.strip():
+            if not (m := GO_SUM.fullmatch(row)):
+                return set()
+            out.add(m[1].decode())
+    return out
+
+
 def outside_git(git):
     """.git이 폴더 밖을 읽게 하는가: 다른 저장소의 객체(alternates, commondir)나 링크. 훅은 읽지 않으므로 보지 않는다."""
     if os.path.islink(git):
@@ -129,19 +154,86 @@ def outside_git(git):
     return None
 
 
+def lines(names, most=90_000):
+    """이름 여럿을 글 하나로. 목록으로 두면 점검마다 쌓여 백업이 무거워진다. 너무 길면 None."""
+    text = "\n".join(sorted(names))
+    return text if len(text) <= most else None
+
+
+def sketch(tree, key):
+    """Git이 아닌 자료가 같은 프로젝트인지 견줄 견본: 파일 위치의 지문과 내용까지 넣은 지문에서 가장 작은 것들. 프로젝트의 키로 만들어, 비밀번호 한 줄뿐인 파일의 내용을 맞혀 볼 수 없다."""
+    mark = lambda data: hmac.new(key, b"sketch\0" + data, hashlib.sha256).hexdigest()[:10]  # noqa: E731
+    paths, same = [], []
+    for rel, p in tree.walk():
+        paths.append(mark(rel.encode("utf-8", "surrogateescape")))
+        if 0 < p.stat().st_size <= 1 << 20:
+            same.append(mark(rel.encode("utf-8", "surrogateescape") + b"\0" + p.read_bytes()))
+    return {"paths": " ".join(sorted(paths)[:200]), "same": " ".join(sorted(same)[:200])}
+
+
+def inside(top, path):
+    """점검한 폴더 안의 위치. 한 단계 위에서 부른 점검기는 앞에 그 폴더의 이름을 붙인다."""
+    return "." if path == top else str(path or "").removeprefix(f"{top}/")
+
+
+def unquoted(text):
+    """점검기가 기록에 적은 이름. 따옴표와 보이지 않는 글자는 \\를 붙여 적는다. 풀지 못하면 이름을 모르는 것으로 둔다."""
+    try:
+        return json.loads(f'"{text}"')
+    except ValueError:
+        return "?"
+
+
+def where(f):
+    """설정 발견이 가리키는 것의 이름. 줄 번호는 위에 주석 한 줄만 넣어도 바뀌고, 앞의 것을 지우면 뒤의 것이 그 줄에 온다."""
+    return f.get("resource") or re.sub(r"\s+", " ", f.get("message") or f.get("title") or "")
+
+
+def asked(tree, results):
+    """Bandit의 발견마다 [번호, 규칙, 파일, 줄, 칸]."""
+    return [[n, x["test_id"], Path(x["filename"]).relative_to(tree.root).as_posix(), x["line_number"], x["col_offset"]] for n, x in enumerate(results)]
+
+
+def number(found):
+    """이름이 같은 발견에 번호를 붙이고 모두 몇 개인지 적는다. 수가 달라지면 어느 것이 남았는지 알 수 없다(service.persist).
+    점검기가 적는 순서는 돌릴 때마다 다를 수 있어(Trivy의 쿠버네티스 규칙) 파일에 나온 순서로 붙인다."""
+    found = sorted(found, key=lambda f: (f["file"] or "", f["line"] or 0, f["key"], f["detail"] or ""))
+    many, seen = Counter(f["key"] for f in found), Counter()
+    for f in found:
+        key = f["key"]
+        seen[key] += 1
+        f["twins"], f["key"] = many[key], key + (f"|{seen[key]}" if seen[key] > 1 else "")
+    return found
+
+
 class Tree:
     """대상 파일을 새 폴더에 안전하게 옮긴다. 링크·장치 파일은 버리고, 뺀 것과 건너뛴 것을 남긴다."""
 
     def __init__(self, root, keep_git=False, drop=EXCLUDE_DIRS):
         self.root, self.files, self.total, self.keep_git, self.drop = Path(root), 0, 0, keep_git, drop
         self.excluded, self.skipped, self.ignored = [], [], []
+        self.blocked = []  # 열 수 없는 폴더와 파일. 그 안에 무엇이 있는지 모른다
+        self.lost, self.hidden, self.more = set(), set(), False  # 건너뛴 곳 모두, 빼고 본 폴더에 든 파일의 이름, 너무 많아 다 적지 못했는가
+        self.side = {}  # 사본에 넣지 않은 점검기 설정 파일(위치 → 따로 둔 사본). 비밀값은 여기서도 찾는다
         self.unseen = 0  # 내용을 보지 못한 파일 수(링크는 내용이 다른 곳에 있어 세지 않는다)
         self.root.mkdir(parents=True, exist_ok=True)
 
     def skip(self, rel, why):
         self.unseen += not why.startswith("링크")
+        self.lost.add(rel)
         if len(self.skipped) < 500:
             self.skipped.append({"path": rel, "why": why})
+
+    def hide(self, folder, name):
+        """빼고 본 폴더에 든 파일. 앞에서 문제가 있던 파일이 이리로 옮겨졌으면 고친 것이 아니다. 남의 코드가 드는 폴더(node_modules 등)는 세지 않는다."""
+        if folder in MINE and not name.endswith(MADE):
+            self.hidden.add(name[:200])
+            self.more |= len(self.hidden) > 5000
+
+    def blind(self):
+        """이번에 보지 못한 곳. 다음에 앞의 발견이 사라졌을 때, 정말 보고도 없었는지 가린다(findings.unseen)."""
+        paths, names = lines(self.lost | set(self.excluded)), lines(self.hidden)
+        return {"paths": paths or "", "names": names or "", "more": self.more or paths is None or names is None}
 
     def allow(self, rel, size):
         """이 파일을 넣어도 되는가. 개수·크기 한도를 넘으면 전체를 멈춘다."""
@@ -155,17 +247,22 @@ class Tree:
                 top = "/".join(parts[: i + 1])
                 if p != ".git" and top not in self.excluded:
                     self.excluded.append(top)
+                if p != ".git":
+                    self.hide(p, parts[-1])
                 return None
-        if parts[-1] in IGNORED_CONFIG and not in_git:
-            self.ignored.append(rel)
-            return None
         if size > MAX_FILE and not in_git:
             self.skip(rel, f"파일이 {MAX_FILE >> 20}MB보다 큼")
             return None
-        self.files += 1
+        aside = parts[-1] in IGNORED_CONFIG and not in_git
+        self.files += not aside
         self.total += size
-        if self.files > MAX_FILES or self.total > MAX_TOTAL:
+        if self.files + len(self.side) > MAX_FILES or self.total > MAX_TOTAL:
             raise Stop("파일 수나 전체 크기 한도를 넘어 중단함")
+        if aside:
+            self.ignored.append(rel)
+            self.side[rel] = self.root.parent.with_name(self.root.parent.name + "-side") / str(len(self.side))
+            self.side[rel].parent.mkdir(parents=True, exist_ok=True)
+            return self.side[rel]
         out = self.root.joinpath(*parts)
         out.parent.mkdir(parents=True, exist_ok=True)
         return out
@@ -182,6 +279,7 @@ class Tree:
                 if not rel_dir:
                     raise
                 self.skip(rel_dir, reason(e))
+                self.blocked.append(rel_dir)
                 continue
             with it:
                 for e in sorted(it, key=lambda e: e.name):
@@ -195,6 +293,12 @@ class Tree:
                             continue
                         if e.name in EXCLUDE_DIRS or os.path.exists(os.path.join(e.path, "pyvenv.cfg")):
                             self.excluded.append(rel)
+                            for n, (_, dirs, names) in enumerate(os.walk(e.path) if e.name in MINE else ()):
+                                for x in names:
+                                    self.hide(e.name, x)
+                                if n > 5000 or self.more:
+                                    self.more = True
+                                    break
                         else:
                             stack.append(rel)
                     elif e.is_file(follow_symlinks=False):
@@ -202,6 +306,7 @@ class Tree:
                             fd = os.open(e.path, os.O_RDONLY | os.O_NOFOLLOW)
                         except OSError as err:
                             self.skip(rel, reason(err))
+                            self.blocked.append(rel)
                             continue
                         with os.fdopen(fd, "rb") as f:
                             if out := self.allow(rel, e.stat(follow_symlinks=False).st_size):
@@ -274,8 +379,10 @@ class Tree:
 class Scan:
     """한 번의 점검. areas에 영역별 상태를, findings에 정규화한 발견을 모은다."""
 
-    def __init__(self, key, cancel=None, progress=None, work=None):
+    def __init__(self, key, cancel=None, progress=None, work=None, before=None, packages=None):
         self.key, self.cancel = key, cancel or threading.Event()
+        self.packages = packages  # 앞 점검에서 문제가 나온 패키지의 이름. None이면 모름
+        self.before, self.sha = before or {}, "sha1"  # 앞 점검에서 찾은 비밀값의 지문 → (규칙, 중요한가). 원문이 이력에 없는 자료에서 모양만 바뀐 것을 찾는다
         self.progress = progress or (lambda step, state: None)
         base = Path(work or config.path("tmp"))
         base.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -284,6 +391,11 @@ class Scan:
         self.empty.mkdir()
         self.env = tools.clean_env(self.ws)
         self.areas, self.findings, self.review, self.secrets, self.critical, self.declared = {}, [], [], {}, set(), None
+        self.trouble = ""  # Gitleaks가 끝까지 돌았지만 일부를 읽지 못했을 때의 이유
+        self.kept = set()  # 이번에도 있는 설정 파일, 자원, 서비스의 표시(places.note)
+        self.vague = []  # 읽었지만 값을 알 수 없는 설정(places.py, rules.py). 끝까지 세지 못했으면 None
+        self.known = {}  # 찾은 원문 → (규칙, 중요한가). 이력의 값이 지금의 소스에 다른 모양으로 남아 있는지 볼 때 쓰고 저장하지 않는다
+        self.remade = {}  # 바꿔 적은 파일이 든 폴더 → 원래 위치와 앞에 넣은 줄 수. 지금의 소스에 남은 값을 찾을 때 함께 본다
         self.raw = set()  # 찾은 원문. 다른 점검기의 설명에 섞인 것을 지우는 데만 쓰고 저장하지 않는다
         self.input = {}
 
@@ -298,15 +410,15 @@ class Scan:
             raise Stop({"missing": f"{name} 없음", "hash_mismatch": f"{name} 해시 불일치: 실행 거부"}[c["status"]])
         return c
 
-    def run(self, argv, kind, cwd=None):
+    def run(self, argv, kind, **more):
         if self.cancel.is_set():
             raise Stop("사용자가 취소함")
-        return tools.run(argv, timeout=TIMEOUT[kind], cancel=self.cancel, cwd=cwd or self.ws, env=self.env)
+        return tools.run(argv, timeout=TIMEOUT[kind], cancel=self.cancel, cwd=self.ws, env=self.env, **more)
 
-    def git(self, *args, git_dir=None):
+    def git(self, *args, git_dir=None, **more):
         base = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.file.allow=always",
                 "-c", "transfer.fsckObjects=true", "-c", "safe.directory=*"]
-        return self.run(base + (["--git-dir", str(git_dir)] if git_dir else []) + list(args), "git")
+        return self.run(base + (["--git-dir", str(git_dir)] if git_dir else []) + list(args), "git", **more)
 
     # ---- 입력 준비
     def prepare_source(self, kind, path):
@@ -324,8 +436,13 @@ class Scan:
             tops = [p for p in raw.root.iterdir()]
             root = tops[0] if len(tops) == 1 and tops[0].is_dir() else raw.root
             work.copy_folder(root)
-            work.skipped += raw.skipped
-            work.excluded += raw.excluded
+            top = "" if root == raw.root else root.name + "/"  # 찾은 위치는 zip의 맨 위 폴더를 뺀 것이다
+            work.skipped += [{**x, "path": x["path"].removeprefix(top)} for x in raw.skipped]
+            work.excluded += [x.removeprefix(top) for x in raw.excluded]
+            work.ignored += [x.removeprefix(top) for x in raw.ignored]
+            work.side |= {x.removeprefix(top): p for x, p in raw.side.items()}
+            work.lost |= {x.removeprefix(top) for x in raw.lost}
+            work.hidden, work.more = work.hidden | raw.hidden, work.more or raw.more
             work.unseen += raw.unseen
             if (root / ".git").is_dir():
                 origin = str(root)
@@ -355,13 +472,14 @@ class Scan:
                 self.input["refs_missing"] = rest.status != "ok" or rest.code != 0
                 count = self.git("rev-list", "--all", "--count", git_dir=bare)
                 self.input["commits"] = int(count.out or 0) if count.code == 0 else None
+                self.sha = self.git("rev-parse", "--show-object-format", git_dir=bare).out.decode().strip() or "sha1"
                 cut = self.git("rev-parse", "--is-shallow-repository", git_dir=bare)
                 self.input["shallow"] = cut.out.strip() != b"false"  # 확인하지 못했을 때도 잘린 것으로 본다
                 first = self.git("rev-list", "--max-parents=0", "HEAD", git_dir=bare)
                 self.input["root"] = first.out.decode().split()[-1] if first.code == 0 and first.out.strip() else None  # 같은 저장소인지 볼 때
         if bare:
-            sizes = self.git("ls-tree", "-r", "--format=%(objectsize)", "HEAD", git_dir=bare)
-            if sum(int(x) for x in sizes.out.split() if x.isdigit()) > MAX_TOTAL:
+            sizes = self.git("ls-tree", "-r", "-l", "-z", "HEAD", git_dir=bare)  # --format은 Git 2.36부터라 쓰지 않는다
+            if sum(int(x) for row in sizes.out.split(b"\0") for x in row.partition(b"\t")[0].split()[3:] if x.isdigit()) > MAX_TOTAL:
                 raise Stop(f"커밋의 파일 합계가 {MAX_TOTAL >> 30}GB 한도를 넘음")
             tar = self.ws / "commit.tar"
             arc = self.git("archive", "--format=tar", "-o", str(tar), "HEAD", git_dir=bare)
@@ -370,6 +488,9 @@ class Scan:
             tree = Tree(self.ws / "commit" / "t", drop=())  # 커밋된 파일은 dist·node_modules에 있어도 목표 소스다
             tree.add_tar(tar)
             tar.unlink()
+            for row in sizes.out.split(b"\0"):
+                if row.startswith(b"160000 "):
+                    tree.skip(row.partition(b"\t")[2].decode("utf-8", "replace"), "하위 저장소(submodule): 따로 점검하세요")
             if kind != "bundle":
                 self.uncommitted(work, tree)
         elif kind == "bundle":
@@ -378,21 +499,22 @@ class Scan:
             raise Stop("점검할 파일이 없음")
         else:
             tree = work
+        self.uncommitted_from, self.input["blind"] = work, {"tree": tree.blind(), "work": work.blind()}
         summary = tree.summary()
         if tree is not work:  # 커밋 트리를 점검해도 작업 폴더에서 뺀 것과 건너뛴 것을 보여 준다
             summary["skipped"] = work.skipped + summary["skipped"]
             summary["excluded"] = sorted(set(work.excluded + summary["excluded"]))
             summary["ignored_config"] = sorted(set(work.ignored + summary["ignored_config"]))
         self.input["source"] |= summary | {"commit": self.input.get("commit"), "commits": self.input.get("commits"), "root": self.input.get("root"),
-                                                  "git": bool(bare), "note": self.input.get("git_note")}
+                                                  "git": bool(bare), "note": self.input.get("git_note"), "sketch": None if bare else sketch(tree, self.key)}
         return tree, bare
 
     def uncommitted(self, work, tree):
         """작업 폴더에서 커밋과 다른 파일. 비밀값만 따로 점검하고 C1 판정에는 쓰지 않는다."""
-        committed = {rel: hashlib.sha256(p.read_bytes()).digest() for rel, p in tree.walk()}
+        committed = {rel: hashlib.sha256(p.read_bytes()).digest() for rel, p in (*tree.walk(), *tree.side.items())}
         extra = Tree(self.ws / "uncommitted" / "t")
         changed = []
-        for rel, p in work.walk():
+        for rel, p in (*work.walk(), *work.side.items()):
             if committed.get(rel) != hashlib.sha256(p.read_bytes()).digest():
                 changed.append(rel)
                 out = extra.allow(rel, p.stat().st_size)
@@ -402,13 +524,16 @@ class Scan:
         self.uncommitted_tree = extra if changed else None
 
     # ---- 비밀값
-    def gitleaks(self, mode, target, area):
-        """Gitleaks 결과를 표준 출력으로 받아 원문을 HMAC으로 바꾼다. 비밀값이 있으면 종료 코드 3(실행 실패 1과 구분)."""
+    def gitleaks(self, mode, target, merges="remerge"):
+        """Gitleaks 결과를 표준 출력으로 받아 원문을 HMAC으로 바꾼다. 비밀값이 있으면 종료 코드 3(실행 실패 1과 구분).
+        Gitleaks는 git이나 파일 읽기가 실패해도 오류를 글로만 적고 0건, 종료 코드 0으로 끝난다. 그래서 오류 글이 있으면 trouble을 남긴다."""
         gl = self.tool("gitleaks")
-        argv = [gl["path"], mode, str(target), "--no-banner", "--ignore-gitleaks-allow", "-i", str(self.empty),
-                "-f", "json", "-r", "-", "--exit-code", "3", "-l", "error", "--max-target-megabytes", str(MAX_FILE >> 20)]
+        rules_ = self.ws / "gitleaks.toml"
+        rules_.write_text(tools.secret_rules(gl["path"], gl["sha256"]))
+        argv = [gl["path"], mode, str(target), "-c", str(rules_), "--no-banner", "--ignore-gitleaks-allow", "-i", str(self.empty),
+                "-f", "json", "-r", "-", "--exit-code", "3", "-l", "error", "--max-target-megabytes", str(odd.BIG // 1_000_000 if mode == "git" else 300)]  # 폴더의 파일은 이미 크기를 보고 담았다
         if mode == "git":  # 기본값은 병합 커밋을 건너뛴다. 병합하면서 새로 넣은 값과 stash를 보려면 remerge가 필요하다
-            argv += ["--log-opts", "--full-history --all --diff-merges=remerge --diff-filter=tuxdb"]
+            argv += ["--log-opts", f"--full-history --all --diff-merges={merges} --diff-filter=uxdb"]  # 링크를 파일로 바꾼 것(t)도 본다
         r = self.run(argv, "gitleaks")
         info = {"tool": "gitleaks", "version": gl["version"], "sha256": gl["sha256"], "exit_code": r.code, "seconds": r.seconds}
         if r.status != "ok":
@@ -419,48 +544,205 @@ class Scan:
             found = None
         if r.code not in (0, 3) or found is None or (r.code == 3) != bool(found):
             return None, {**info, "status": "failed", "reason": f"Gitleaks 실행 실패(종료 코드 {r.code})"}
-        out = []
+        out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
-            secret = x.pop("Secret", "")
+            secret = x.pop("Secret", "") or blank[id(x)]
             self.raw.add(secret)
+            around = (x.get("Match") or "").replace(secret, "", 1)
             for k in ("Match", "Line", "Email", "Message", "Fingerprint"):
                 x.pop(k, None)
             t = tag(self.key, secret)
             crit = any(c in x.get("RuleID", "").lower() for c in CRITICAL)
             if crit:
                 self.critical.add(t)
+            self.known.setdefault(secret, (x.get("RuleID"), crit))
             out.append({"rule": x.get("RuleID"), "file": x.get("File"), "line": x.get("StartLine"),
-                        "commit": x.get("Commit") or None, "secret": t, "critical": crit})
+                        "commit": x.get("Commit") or None, "secret": t, "critical": crit, "aside": None,
+                        "raw": secret if len(secret) in HASHES and re.fullmatch(r"[0-9a-fA-F]+", secret) or PurePosixPath(str(x.get("File"))).name == "go.sum" else None})  # 해시와 견준 뒤 버린다
+            if str(x.get("File")).endswith((".js", ".mjs", ".cjs")) and JS_CODE.fullmatch(secret) and not re.search(r"[\"'`]", around):
+                out[-1]["aside"] = "따옴표 안의 글자가 아니라 JavaScript의 식(이름에 값을 넣는 코드)임"
+        self.trouble = "Gitleaks가 일부를 읽지 못함(찾은 것은 보이지만 '없음'은 말할 수 없음)" if r.err.strip() else ""
         return out, info
+
+    def wholes(self, mode, target, found):
+        """경로만 보는 규칙(.p12, .pfx)은 찾은 값을 비워 둔다. 그대로 두면 모든 인증서 파일이 같은 값이 되어, 하나를 오탐으로 하면 모두 오탐이 된다.
+        파일의 내용으로 만든 Git의 번호를 값으로 쓴다. 이력에서는 파일이 몇만 개여도 한 번에 묻는다."""
+        names = {}
+        if mode == "dir":
+            for x in found:
+                try:
+                    data = Path(x["File"]).read_bytes()
+                    names[id(x)] = hashlib.new(self.sha, b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+                except OSError:
+                    pass
+        elif found := [x for x in found if "\n" not in x["File"]]:
+            asks = self.ws / "asks"
+            asks.write_bytes(b"".join(f"{x['Commit']}:{x['File']}\n".encode("utf-8", "surrogateescape") for x in found))
+            rows = self.git("cat-file", "--batch-check=%(objectname)", git_dir=target, given=asks).out.decode("utf-8", "replace").splitlines()
+            names = {id(x): r for x, r in zip(found, rows) if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", r)} if len(rows) == len(found) else {}
+        return defaultdict(lambda: "파일:알 수 없음", {k: "파일:" + v for k, v in names.items()})
+
+    def gitleaks_odd(self, mode, target, found, extra=(), keep=False):
+        """Gitleaks가 이름, 첫 글자, UTF-16만 보고 말없이 건너뛴 글 파일을 바꿔 적어 다시 본다(odd.py). found에 없는 것만 답한다. extra: 따로 둔 파일 (위치, 사본). keep: 바꿔 적은 것을 남긴다."""
+        said, alt = self.trouble, self.ws / f"odd{len(list(self.ws.iterdir()))}"
+        alt.mkdir()
+        r = self.run([sys.executable, "-I", odd.__file__, mode, str(target), str(alt)], "odd")
+        try:
+            made = json.loads(r.out) if r.status == "ok" and r.code == 0 else None
+        except ValueError:
+            made = None
+        if made is None:
+            self.trouble = said or f"이름이나 글자의 모양이 특이한 파일을 끝까지 읽지 못함({r.note or '실행 실패'})"
+            return []
+        back = {n: [[None, str(Path(target, x[0])), x[1]]] if mode == "dir" else [[c, f, 0] for c, f in x] for n, x in made["files"].items()}
+        for n, (rel, p) in enumerate(extra):
+            (alt / f"x{n}").mkdir()
+            shutil.copyfile(p, alt / f"x{n}" / "a")
+            back[f"x{n}"] = [[None, rel, 0]]
+        more, info = self.gitleaks("dir", alt) if back else ([], {})
+        self.trouble = said or (f"이름이나 글자의 모양이 특이한 파일을 읽지 못함({info['reason']})" if more is None else back and self.trouble) or (f"너무 커서 보지 못한 글 파일 {made['left']}개" if made["left"] else "")
+        out, seen = [], {(x["rule"], x["file"], x["line"], x["secret"]) for x in found}
+        for x in more or []:
+            for commit, file, shift in back[Path(x["file"]).relative_to(alt).parts[0]]:
+                one = {**x, "file": file, "commit": commit, "line": max(1, (x["line"] or 1) - shift)}
+                key = (x["rule"], file, None if commit else one["line"], x["secret"])  # 이력에서는 파일이 바뀔 때마다 통째로 나온다. 처음 넣은 커밋만 적는다
+                if key not in seen:
+                    seen.add(key)
+                    out.append(one)
+        if keep:
+            self.remade[alt] = back
+        else:
+            shutil.rmtree(alt, ignore_errors=True)
+        return out
+
+    def named_hash(self, value, x, read, until):
+        """찾은 값이 저장소에 있는 파일의 해시인가(잠금 파일, 체크섬 목록). 값과 같은 줄에 이름이 적힌 파일을 읽어 직접 계산하고, 똑같을 때만 그 파일을 답한다."""
+        at = PurePosixPath(x["file"])
+        rows = [r for r in (read(x["file"]) or b"").split(b"\n") if value and value.encode() in r][:3]
+        for word in [w for r in rows for w in re.findall(r"[^\s\"'`,:=()*]+", r[:2000].decode("utf-8", "replace")) if w != value and "\0" not in w and len(w) <= 200][:12]:
+            for base in list(at.parents)[:8]:
+                if self.cancel.is_set() or time.monotonic() > until:
+                    return None
+                rel = os.path.normpath(base / word)
+                if not word.startswith("/") and not rel.startswith("..") and rel != x["file"] and (data := read(rel)) is not None \
+                        and hashlib.new(HASHES[len(value)], data, usedforsecurity=False).hexdigest() == value.lower():
+                    return f"저장소에 있는 파일 {rel}의 {HASHES[len(value)].upper()}와 같음(직접 계산해 확인함). 비밀값이 아님"
+        return None
+
+    def sort_out(self, found, reader):
+        """비밀값이 아님을 증명한 것에 까닭을 붙인다. 남은 값만 판정에 쓴다. reader(커밋)은 그 시점의 파일을 읽는 함수다.
+        증명하지 못했거나, 읽다가 오류가 나거나, 시간이 모자라면 비밀값으로 남긴다. 값 하나 때문에 나머지를 잃지 않는다."""
+        until, hashed, sums = time.monotonic() + PROVE, 0, {}
+        for x in found:
+            value = x.pop("raw", None)
+            if not value or x["aside"] or time.monotonic() > until:
+                continue
+            try:
+                if PurePosixPath(x["file"]).name == "go.sum":
+                    if (at := (x["commit"], x["file"])) not in sums:
+                        sums[at] = go_sum(reader(x["commit"])(x["file"]))
+                    x["aside"] = OF_GO if value in sums[at] else None
+                elif hashed < 500:
+                    hashed += 1
+                    x["aside"] = self.named_hash(value, x, reader(x["commit"]), until)
+            except (OSError, ValueError):
+                pass
+        return sorted({x["secret"] for x in found if not x["aside"]})
 
     def secret_finding(self, area, x, **extra):
         f = {"tool": "gitleaks", "rule": x["rule"], "area": area, "category": "secret", "severity": "HIGH",
              "severity_raw": None, "target": "artifact", "grade": "measured", "file": x["file"], "line": x["line"],
-             "commit": x.get("commit"), "secret": x["secret"], "critical": x["critical"], **extra}
+             "commit": x.get("commit"), "secret": x["secret"], "critical": x["critical"], "test": context.is_test(x["file"]), "aside": x.get("aside"), **extra}
         f["key"] = "|".join(str(v or "") for v in ("gitleaks", f["rule"], area, f["file"], f["commit"], f.get("layer_file"), f["secret"]))
         self.findings.append(f)
 
     def scan_dir_secrets(self, area, tree, label):
-        found, info = self.gitleaks("dir", tree.root.parent, area)
+        found, info = self.gitleaks("dir", tree.root.parent)
         if found is None:
             self.area(area, info.pop("status"), info.pop("reason"), **info)
             return
+        found += self.gitleaks_odd("dir", tree.root.parent, found, [(str(tree.root / rel), p) for rel, p in tree.side.items()], keep=True)
         for x in found:
             x["file"] = Path(x["file"]).relative_to(tree.root).as_posix()
+
+        def read(rel):
+            p = tree.root / rel
+            try:
+                return p.read_bytes() if p.is_file() else None
+            except (OSError, ValueError):  # 파일 이름이 될 수 없는 글자
+                return None
+        self.secrets[area] = self.sort_out(found, lambda commit: read)
+        for x in found:
             self.secret_finding(area, x)
-        self.secrets[area] = sorted({x["secret"] for x in found})
-        self.area(area, "ok", "", **info, coverage={"files": tree.files, "skipped": tree.unseen, "excluded": sorted(tree.excluded)[:20], "what": label})
+        self.area(area, "partial" if self.trouble else "ok", self.trouble, **info, coverage={"files": tree.files, "skipped": tree.unseen, "excluded": sorted(tree.excluded)[:20], "what": label})
+
+    def leftover(self, area, tree):
+        """앞이나 이력, 이미지에서 찾은 비밀값이 지금의 파일에 다른 모양으로 남아 있는가. db_password = "값"을 connect("값")으로 바꾸면 규칙에는 걸리지 않지만 값은 그대로 있다.
+        이력에 원문이 있으면 글자 그대로 찾고, 지문만 있으면(커밋하지 않은 파일, Git이 아닌 폴더) 낱말마다 지문을 만들어 견준다(odd.words)."""
+        have = set(self.secrets.get(area, []))
+        real = {t for a, ts in self.secrets.items() if a != area for t in ts} - have
+        words = {v.encode("utf-8", "surrogateescape"): v for v in self.known if len(v) >= odd.WORD and not re.search(r"[\r\n]", v) and not v.startswith("파일:") and tag(self.key, v) in real}
+        tags = {t: x for t, x in self.before.items() if t not in have and t not in {tag(self.key, v) for v in self.known}}
+        roots, asks, hits, short = [tree.root, *(d for d, back in self.remade.items() if any(Path(x[1]).is_relative_to(tree.root) for y in back.values() for x in y))], self.ws / "words", [], False
+        if words:
+            asks.write_bytes(b"\n".join(words) + b"\n")
+            r = self.run(["env", "LC_ALL=C", "grep", "-rnoaFZ", "-f", str(asks), "--", *map(str, roots)], "odd", max_output=20 << 20)
+            short = r.status != "ok" or r.code not in (0, 1)
+            for row in r.out.split(b"\n"):
+                path, _, rest = row.partition(b"\0")
+                line, _, word = rest.partition(b":")
+                if word in words:
+                    hits.append((os.fsdecode(path), int(line), tag(self.key, words[word]), self.known[words[word]]))
+        if tags:
+            asks.write_text(json.dumps({"key": self.key.hex(), "tags": sorted(tags)}))
+            r = self.run([sys.executable, "-I", odd.__file__, "words", str(asks), *map(str, roots)], "odd", max_output=20 << 20)
+            short |= r.status != "ok" or r.code != 0
+            hits += [(path, line, t, tags[t]) for path, line, t in json.loads(r.out)] if r.status == "ok" and r.code == 0 else []
+        asks.unlink(missing_ok=True)
+        if short:
+            self.areas[area] |= {"status": "partial", "reason": self.areas[area].get("reason") or "앞에서 찾은 값이 지금의 파일에 남아 있는지 끝까지 보지 못함"}
+        seen, many = set(), Counter()
+        for path, line, t, (rule, crit) in hits:
+            if alt := next((d for d in self.remade if Path(path).is_relative_to(d)), None):
+                _, path, shift = self.remade[alt][Path(path).relative_to(alt).parts[0]][0]
+                line = max(1, line - shift)
+            spot = (rel := Path(path).relative_to(tree.root).as_posix(), line, t)
+            if spot not in seen and many[t] < 200:  # 값 하나가 자리를 다 쓰지 않게 한다
+                seen.add(spot)
+                many[t] += 1
+                self.critical |= {t} if crit else set()
+                self.secret_finding(area, {"rule": rule, "critical": crit, "file": rel, "line": line, "secret": t})
+        self.secrets[area] = sorted(have | set(many))
 
     def scan_history(self, bare):
-        found, info = self.gitleaks("git", bare, "history")
+        m = re.search(rb"(\d+)\.(\d+)", self.git("version").out)
+        remerge = bool(m) and (int(m[1]), int(m[2])) >= REMERGE
+        found, info = self.gitleaks("git", bare, "remerge" if remerge else "separate")
         if found is None:
             self.area("history", info.pop("status"), info.pop("reason"), **info)
             return
+        if not remerge:  # 옛 Git은 병합 커밋에서 합친 브랜치의 내용까지 다시 보인다. 다른 커밋에서 이미 찾은 것은 빼고 병합하면서 넣은 값만 남긴다
+            merged = set(self.git("rev-list", "--all", "--merges", git_dir=bare).out.decode().split())
+            same = lambda x: (x["rule"], x["file"], x["secret"])  # noqa: E731
+            before = {same(x) for x in found if x["commit"] not in merged}
+            found = list({(x["commit"], x["line"], *same(x)): x for x in found if x["commit"] not in merged or same(x) not in before}.values())
+        found += self.gitleaks_odd("git", bare, found)
+
+        @functools.lru_cache(maxsize=4)
+        def reader(commit):
+            names = set() if not commit else set(self.git("ls-tree", "-r", "-z", "--name-only", commit, git_dir=bare).out.decode("utf-8", "surrogateescape").split("\0"))
+
+            @functools.lru_cache(maxsize=2)
+            def read(rel):  # 줄에 적힌 낱말마다 git을 부르면 오래 걸린다. 그 커밋에 있는 파일만 읽는다. 큰 파일은 메모리에 올리지 않는다
+                size = self.git("cat-file", "-s", f"{commit}:{rel}", git_dir=bare).out.strip() if rel in names else b""
+                r = self.git("cat-file", "blob", f"{commit}:{rel}", git_dir=bare) if size.isdigit() and int(size) <= MAX_FILE else None
+                return r.out if r and r.status == "ok" and r.code == 0 else None
+            return read
+        self.secrets["history"] = self.sort_out(found, reader)
         for x in found:
             self.secret_finding("history", x)
-        self.secrets["history"] = sorted({x["secret"] for x in found})
         why = ("일부 커밋만 있는 저장소(shallow clone): 예전 커밋은 확인 못 함(0건이 아님). git fetch --unshallow 뒤 다시 점검하세요" if self.input.get("shallow")
-               else "원격 추적 브랜치나 stash의 커밋을 읽지 못함(0건이 아님)" if self.input.get("refs_missing") else "")
+               else "원격 추적 브랜치나 stash의 커밋을 읽지 못함(0건이 아님)" if self.input.get("refs_missing") else self.trouble)
         self.area("history", "partial" if why else "ok", why, **info,
                   coverage={"commits": self.input.get("commits"), "what": "모든 브랜치·태그·원격 추적 브랜치·stash의 커밋"})
 
@@ -541,18 +823,19 @@ class Scan:
         revision = (cfg.get("config", {}).get("Labels") or {}).get("org.opencontainers.image.revision")
         self.input["image"] = {"name": Path(path).name, "ids": ids, "revision": revision, "layers": len(m["Layers"]),
                                "files": files, "skipped": skipped, "tags": m.get("RepoTags") or [], "steps": steps}
-        found, info = self.gitleaks("dir", root.parent, "image")
+        found, info = self.gitleaks("dir", root.parent)
         if found is None:
             self.area("image", info.pop("status"), info.pop("reason"), **info)
             return
+        found += self.gitleaks_odd("dir", root.parent, found)
         for x in found:
             rel = Path(x["file"]).relative_to(root)
             layer = int(rel.parts[0]) if rel.parts[0].isdigit() else None
             x["file"] = "/" + "/".join(rel.parts[1:]) if layer is not None else "이미지 설정"
             step = steps[layer][:120] if layer is not None and layer < len(steps) else None
             self.secret_finding("image", x, layer=layer, step=step, layer_file=x["file"])
-        self.secrets["image"] = sorted({x["secret"] for x in found})
-        self.area("image", "ok", "", **info, coverage={"layers": len(m["Layers"]), "files": files, "skipped": skipped,
+        self.secrets["image"] = sorted({x["secret"] for x in found if not x["aside"]})
+        self.area("image", "partial" if self.trouble else "ok", self.trouble, **info, coverage={"layers": len(m["Layers"]), "files": files, "skipped": skipped,
                                                        "what": "모든 층(지운 파일 포함)과 이미지 설정"})
 
     # ---- Trivy
@@ -566,9 +849,11 @@ class Scan:
         argv = [tv["path"], *argv_tail[:1], "--scanners", ",".join(scanners), "--format", "json",
                 "--cache-dir", str(config.path("trivy-cache")), "--skip-db-update", "--skip-java-db-update",
                 "--skip-check-update", "--offline-scan", "--skip-version-check", "--disable-telemetry",
-                "--no-progress", "-q", "--timeout", "15m", *argv_tail[1:]]
+                "--no-progress", "--timeout", "15m", *argv_tail[1:]]
         r = self.run(argv, "trivy")
         info = {"tool": "trivy", "version": tv["version"], "sha256": tv["sha256"], "exit_code": r.code, "seconds": r.seconds, "db": db}
+        # 깨진 Terraform 파일은 결과에 나오지 않고 오류 글에만 있다. 글에는 대상의 코드가 섞여 있어 위치만 쓴다
+        self.broken = {unquoted(x) for x in re.findall(r'Error parsing file\t.*?\bfile_path="((?:[^"\\\n]|\\.)*)"', r.err.decode("utf-8", "replace"))}
         if r.status != "ok" or r.code != 0:
             return False, {**info, "status": r.status if r.status != "ok" else "failed",
                            "reason": f"Trivy {r.note or '실행 실패'}(종료 코드 {r.code})"}
@@ -579,27 +864,34 @@ class Scan:
 
     def vuln_findings(self, area, doc):
         for res in doc.get("Results") or []:
+            dev = {(p.get("Name"), p.get("Version")) for p in res.get("Packages") or [] if p.get("Dev")}
             for v in res.get("Vulnerabilities") or []:
                 f = {"tool": "trivy", "rule": v.get("VulnerabilityID"), "area": area, "category": "vuln",
                      "severity": v.get("Severity", "UNKNOWN"), "severity_raw": v.get("Severity"), "target": "artifact",
                      "grade": "measured", "file": res.get("Target"), "line": None, "package": v.get("PkgName"),
                      "installed": v.get("InstalledVersion"), "fixed": v.get("FixedVersion") or None,
-                     "title": (v.get("Title") or "")[:200]}
+                     "title": (v.get("Title") or "")[:200], "dev": (v.get("PkgName"), v.get("InstalledVersion")) in dev}
                 f["key"] = "|".join(str(x or "") for x in ("trivy", f["rule"], area, f["file"], f["package"], f["installed"]))
                 self.findings.append(f)
 
     def scan_deps_config(self, tree):
-        for _, p in tree.walk():  # 대상이 주석으로 결과를 숨기지 못하게 사본의 표시만 바꾼다. 길이와 행은 그대로다
+        files = {rel for rel, _ in tree.walk()}
+        for rel, p in tree.walk():  # 대상이 주석으로 결과를 숨기지 못하게 사본의 표시만 바꾼다. 길이와 행은 그대로다
             data = p.read_bytes()
             if b"trivy:" in data or b"tfsec:" in data:
                 p.write_bytes(IGNORE_KEY.sub(b":ignor_", data))
-        doc, info = self.trivy("deps", ["fs", str(tree.root)], ["vuln", "misconfig"])
+        top = tree.root.name  # 한 단계 위에서 부른다. Trivy는 맨 위의 dev, sys, proc 폴더를 말없이 건너뛴다
+        more = [f"pip:^{top}/{re.escape(f)}$" for f in self.unread_deps(tree) or []] + [f"dockerfile:^{top}/{re.escape(f)}$" for f in sorted(files) if places.DOCKERFILE.fullmatch(PurePosixPath(f).name) and not {",", '"'} & set(f)][:200]
+        doc, info = self.trivy("deps", ["fs", "--list-all-pkgs", "--include-dev-deps", *PIP_FILES, *(x for f in more for x in ("--file-patterns", f)), str(tree.root.parent)], ["vuln", "misconfig"])
+        for res in (doc or {}).get("Results") or []:
+            res["Target"] = inside(top, res.get("Target"))
         db = info.get("db", {})
         if doc is False:
             for a in ("deps", "config"):
                 self.area(a, info["status"], info["reason"], **{k: v for k, v in info.items() if k not in ("status", "reason")})
             return
         self.vuln_findings("deps", doc)
+        spans = {}
         for res in doc.get("Results") or []:
             for c in res.get("Misconfigurations") or []:
                 if c.get("Status") != "FAIL":
@@ -610,16 +902,63 @@ class Scan:
                      "grade": "measured", "file": res.get("Target"), "line": meta.get("StartLine"),
                      "resource": meta.get("Resource"), "title": (c.get("Title") or "")[:200],
                      "message": (c.get("Message") or "")[:300]}
-                f["key"] = "|".join(str(x or "") for x in ("trivy", f["rule"], "config", f["file"], f["resource"] or f["line"]))
+                f["at"] = where(f)
+                around = next((o.get("Location") or {} for o in meta.get("Occurrences") or [] if inside(top, o.get("Filename")) == f["file"]), {})  # 이 줄을 둘러싼 덩어리(ingress { … })
+                spans[id(f)] = [f["file"], meta.get("StartLine"), meta.get("EndLine"), around.get("StartLine"), around.get("EndLine")]
+                f["key"] = "|".join(str(x or "") for x in ("trivy", f["rule"], "config", f["file"], f["at"]))
                 self.findings.append(f)
         base = {k: v for k, v in info.items() if k not in ("scanners",)}
+        packs = {r["Target"]: r.get("Packages") or [] for r in doc.get("Results") or [] if r.get("Class") == "lang-pkgs"}
+        names = {f: {(p["Name"], p["Version"] if deps.VERSION.fullmatch(p["Version"]) else "?") for p in ps if p.get("Version") and deps.name_like(p.get("Name"))} for f, ps in packs.items()}
+        read, room = [], 600_000  # 이름을 모두 적을 자리. 넘으면 그 파일은 무엇을 읽었는지 모르는 것으로 적는다(deps.unread)
+        for f, ps in packs.items():
+            text = lines({" ".join(x) for x in names[f]}, room)
+            room -= len(text or "")
+            read.append({"file": f, "packages": len(ps), "dev": sum(bool(p.get("Dev")) for p in ps), "names": text})
+        seen = {r["Target"] for r in doc.get("Results") or [] if r.get("Class") == "config"}
+        tf = {r["Target"] for r in doc.get("Results") or [] if r.get("Class") == "config" and str(r.get("Type")).startswith("terraform")}  # 깨끗한 .tf는 파일이 아니라 폴더로 적힌다
+        gaps = self.unread_deps(tree, {f: sorted({n for n, _ in x}) for f, x in names.items()})
+        for g in gaps or ():  # 가리키는 파일의 위치에 이 컴퓨터의 사용자 이름이 들어 있을 수 있다(-r /home/이름/base.txt)
+            g["why"] = re.sub(r"\(([^()]*)\)$", lambda m: f"({mask_path(m[1])})", g["why"])
+            if (maybe := g.pop("maybe", None)) is not None:  # 스크립트에서 뽑은 낱말. 안내문이나 옵션에 적힌 비밀번호일 수 있어, 이미 패키지로 아는 이름만 남긴다
+                known = {deps.norm(x) for xs in (*names.values(), [(p, "") for p in self.packages or ()]) for n, _ in xs for x in (n, n.rpartition(":")[2])}
+                sure, odd_ = [n for n in g["names"] or () if deps.norm(n) in known], [n for n in maybe if deps.norm(n) in known]
+                g["why"] += f"(이름을 적지 않은 것 {n}개)" if (n := len(g["names"] or ()) - len(sure)) else ""
+                g["names"] = None if g["names"] is None or self.packages is None else list(dict.fromkeys(sure + odd_))
+        if gaps is None:
+            gaps = [{"file": ".", "why": "의존성 파일이 너무 크거나 복잡해 빠진 것이 있는지 확인하지 못함", "names": None}]
         if db.get("status") == "missing":
             self.area("deps", "not_checked", "취약점 DB 없음: 설정에서 DB를 받은 뒤 다시 점검하세요", **base)
         elif db.get("status") == "stale":
-            self.area("deps", "stale", f"취약점 DB가 오래됨({db['updated_at'][:10]}): 찾은 것은 보이지만 '없음'은 말할 수 없음", **base)
+            self.area("deps", "stale", f"취약점 DB가 오래됨({db['updated_at'][:10]}): 찾은 것은 보이지만 '없음'은 말할 수 없음", **base, read=read, gaps=gaps)
         else:
-            self.area("deps", "ok", "", **base, coverage={"what": "잠금·의존성 파일(Trivy 지원 형식)"})
-        self.area("config", "ok", "", **base, coverage={"what": "Dockerfile, Terraform, Kubernetes YAML(Trivy 내장 규칙)"})
+            none = not read and not gaps
+            self.area("deps", "not_applicable" if none else "ok", "의존성을 적은 파일 없음" if none else "", **base, read=read, gaps=gaps, coverage={"what": "잠금·의존성 파일(Trivy 지원 형식)"})
+        mine = [f for f in self.findings if f["area"] == "config"]
+        look = self.ask(places, "places", tree, {"seen": sorted(seen), "tf": sorted(tf), "broken": sorted(inside(top, x) for x in self.broken), "late": str(late.root) if (late := getattr(self, "uncommitted_tree", None)) else None, "at": [spans[id(f)] for f in mine]})
+        for f, name in zip(mine, look["names"] if look else [["", ""]] * len(mine)):
+            f["detail"], f["block"] = tag(self.key, f"{f['message']}\0{name[1]}\0{name[0]}") if name[0] else None, name[1]
+        number(mine)
+        missed = look["missed"] + ["이름을 알 수 없는 Terraform 파일"] * ("?" in self.broken) if look else ["어떤 파일을 읽었는지 끝까지 확인하지 못함"]
+        rows = [[kind, file, name + (f" #{tag(self.key, mark)[:8]}" if mark else ""), n, about] for kind, file, (name, _, mark), n, about in ((k, f, x.partition("\x1f"), n, a) for k, f, x, n, a in (look["vague"] if look else ()))]
+        self.vague, self.kept = look and self.vague + rows, self.kept | set(look["kept"] if look else ())
+        st = "partial" if missed else "ok" if seen else "not_applicable"
+        self.area("config", st, f"읽지 못한 설정 파일 {len(missed)}개: {', '.join(missed[:5])}" if missed else "" if seen else "Dockerfile, Terraform, Kubernetes YAML 파일 없음",
+                  **base, coverage={"files": len(seen), "what": "Dockerfile, Terraform, Kubernetes YAML(Trivy 내장 규칙)"})
+
+    def unread_deps(self, tree, read=None):
+        """점검기가 건너뛴 의존성(deps.py). read가 없으면 점검기에게 더 읽게 할 파일의 목록. 끝내지 못하면 None."""
+        return self.ask(deps, "deps", tree, read)
+
+    def ask(self, module, kind, tree, given=None):
+        """대상의 파일을 읽는 일은 서버 밖의 프로세스에 맡긴다. 끝내지 못하면 None."""
+        note = self.ws / f"{kind}.json"
+        note.write_text(json.dumps(given))
+        r = self.run([sys.executable, "-I", module.__file__, str(tree.root), *([str(note)] if given is not None else [])], kind)
+        try:
+            return json.loads(r.out) if r.status == "ok" and r.code == 0 else None
+        except ValueError:
+            return None
 
     def scan_image_packages(self, path):
         doc, info = self.trivy("image_vuln", ["image", "--input", str(path)], ["vuln", "secret"])
@@ -646,33 +985,53 @@ class Scan:
 
     # ---- Bandit, Prism 규칙, 검토 안내
     def scan_code(self, tree):
-        py = [rel for rel, _ in tree.walk() if rel.endswith(".py")]
-        if not py:
-            self.area("code", "not_applicable", "Python 파일 없음")
+        self.vague = self.vague if self.vague is None else self.vague + [["code", rel, "노트북의 코드는 점검하지 않음", 1, ""] for rel, _ in tree.walk() if rel.endswith(".ipynb")]
+        c, py, plain = self.tool("bandit"), {rel for rel, _ in tree.walk() if rel.endswith((".py", ".pyw"))}, []
+        for rel, p in tree.walk():  # 이름에 .py가 없는 실행 파일
+            if "." not in p.name:
+                with open(p, "rb") as f:
+                    if re.match(rb"#![^\n]*\bpython", f.read(200)):
+                        plain.append(rel)
+        if not py and not plain:
+            self.area("code", "not_applicable", "Python 파일 없음", tool="bandit", version=c["version"])
             return
-        c = self.tool("bandit")
-        r = self.run([sys.executable, "-m", "bandit", "-r", str(tree.root), "-f", "json", "-q", "--ignore-nosec"], "bandit")
+        # -x를 비우면 Bandit은 .git을 뺀다. 이름의 일부만 같아도 빼므로 .github의 코드를 말없이 건너뛴다. 파일 이름에 있을 수 없는 글자를 준다
+        r = self.run([sys.executable, "-m", "bandit", "-r", str(tree.root), *(str(tree.root / x) for x in sorted(plain)[:1000]), "-f", "json", "-q", "--ignore-nosec", "-x", "\x01"], "bandit")
         info = {"tool": "bandit", "version": c["version"], "exit_code": r.code, "seconds": r.seconds}
         try:
             doc = json.loads(r.out) if r.status == "ok" and r.code in (0, 1) else None
         except ValueError:
             doc = None
         if doc is None:
-            self.area("code", r.status if r.status != "ok" else "failed", f"Bandit 실행 실패(종료 코드 {r.code})", **info)
+            self.area("code", r.status if r.status != "ok" else "failed", f"Bandit {r.note or '실행 실패'}(종료 코드 {r.code})", **info)
             return
-        seen = Counter()
-        for x in doc.get("results", []):
+        why, at = self.code_context(tree, doc.get("results", [])), self.ask(places, "places", tree, asked(tree, doc.get("results", [])))
+        rows, nowhere = [], at is None  # 자리를 끝까지 읽지 못해도 찾은 것은 버리지 않는다. 앞 점검과 견주지 못할 뿐이다
+        at = at or {}
+        for n, x in enumerate(doc.get("results", [])):
             rel = Path(x["filename"]).relative_to(tree.root).as_posix()
-            seen[(x["test_id"], rel)] += 1
             f = {"tool": "bandit", "rule": x["test_id"], "area": "code", "category": "code", "severity": x["issue_severity"],
                  "severity_raw": x["issue_severity"], "confidence": x["issue_confidence"], "target": "artifact",
                  "grade": "measured", "file": rel, "line": x["line_number"], "title": (x["issue_text"].split(":")[0] if x["test_id"] in ("B105", "B106", "B107") else x["issue_text"])[:200],  # 이 셋은 비밀번호를 적는다
-                 "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
-            f["key"] = f"bandit|{f['rule']}|{rel}|{seen[(x['test_id'], rel)]}"
-            self.findings.append(f)
-        errors = len(doc.get("errors", []))
-        self.area("code", "ok" if not errors else "partial", f"파싱하지 못한 파일 {errors}개" if errors else "", **info,
-                  coverage={"files": len(py), "what": "Python 코드"})
+                 "test": context.is_test(rel), "aside": why.get(str(n)), "at": at.get(str(n), ["", ""]), "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
+            f["at"], f["detail"] = f["at"][0], tag(self.key, f["at"][1])  # 상수가 바뀐 것은 이름이 아니라 내용(detail)에 남긴다
+            f["key"] = f"bandit|{f['rule']}|{rel}|{f['at']}"
+            rows.append(f)
+        self.findings += number(rows)
+        lost = {str(x.get("filename")) for x in doc.get("errors", [])} | {str(tree.root / x) for x in py | set(plain)} - set(doc.get("metrics") or {})
+        lost = sorted(x.removeprefix(f"{tree.root}/") for x in lost)
+        self.area("code", "partial" if lost or nowhere else "ok", f"읽지 못한 Python 파일 {len(lost)}개: {', '.join(lost[:5])}" if lost else "파일이 너무 많거나 커서, 찾은 것이 앞 점검의 것과 같은지는 확인 못 함" if nowhere else "", **info,
+                  coverage={"files": len(py) + len(plain), "what": "Python 코드"})
+
+    def code_context(self, tree, results):
+        """발견마다 그 자리의 앞뒤를 다시 읽어, 규칙이 맞지 않음이 증명되면 까닭을 붙인다(context.py). 실패하면 까닭 없이 그대로 둔다."""
+        asks = self.ws / "asks.json"
+        asks.write_text(json.dumps(asked(tree, results)))
+        r = self.run([sys.executable, "-I", context.__file__, str(tree.root), str(asks)], "context")
+        try:
+            return json.loads(r.out) if r.status == "ok" and r.code == 0 else {}
+        except ValueError:
+            return {}
 
     def scan_rules(self, tree):
         r = self.run([sys.executable, "-I", rules.__file__, str(tree.root)], "rules")
@@ -681,13 +1040,16 @@ class Scan:
             return
         out = json.loads(r.out)
         found, errors, self.review, self.declared = out["found"], out["errors"], out["review"], out["declared"]
+        self.vague, self.kept = None if self.vague is None else self.vague + out["vague"], self.kept | {places.note(*x) for x in out["kept"]}
+        rows = []
         for x in found:
             f = {"tool": "prism", "rule": x["rule"], "area": "rules", "category": x["category"], "severity": x["severity"],
                  "severity_raw": None, "target": "declaration", "grade": "measured", "file": x["file"], "line": None,
-                 "resource": x["resource"], "title": x["title"]}
+                 "resource": x["resource"], "title": x["title"], "detail": tag(self.key, x["detail"]), "block": x["block"]}
             f["key"] = f"prism|{x['rule']}|{x['file']}|{x['resource']}"
-            self.findings.append(f)
-        self.area("rules", "ok" if not errors else "partial", "; ".join(errors[:5]), tool="prism-rules", version=rules.VERSION,
+            rows.append(f)
+        self.findings += number(rows)
+        self.area("rules", "partial" if errors else "ok" if out["files"] else "not_applicable", "; ".join(errors[:5]) or ("" if out["files"] else "Compose, Terraform 파일 없음"), tool="prism-rules", version=rules.VERSION,
                   coverage={"what": "Compose, Terraform 보안 그룹(Prism 규칙 %d개)" % len(rules.RULES)})
 
     def languages(self, tree):
@@ -697,19 +1059,31 @@ class Scan:
             names.add(name)
             if lang := LANG.get(PurePosixPath(rel).suffix.lower()):
                 count[lang] += 1
+            if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", rel):
+                count["GitHub Actions"] += 1
             if name == "Dockerfile" or name.endswith(".tf") or re.match(r"(docker-)?compose.*\.ya?ml$", name):
                 count["Dockerfile·Terraform·Compose"] += 1
         return {"files": dict(count), "js_lockfile": bool(JS_LOCKS & names)}
 
     def scrub(self):
-        """찾은 원문이 다른 점검기의 설명, 파일 이름, 만든 단계에 섞여 있으면 지운다."""
-        raws = sorted((x for x in self.raw if len(x) >= 6), key=len, reverse=True)
-        if not raws:
-            return
-        pat = re.compile("|".join(map(re.escape, raws)))
+        """찾은 원문이 다른 점검기의 설명, 파일 이름, 만든 단계에 섞여 있으면 지운다. 저장할 수 없는 글자도 바꾼다."""
+        heads, raws = {}, {x for x in self.raw if len(x) >= 6}  # 앞 여섯 글자 → 그렇게 시작하는 원문의 길이들. 원문이 몇만 개여도 글의 길이만큼만 걸린다
+        for x in raws:
+            heads.setdefault(x[:6], set()).add(len(x))
+        heads = {k: sorted(v, reverse=True) for k, v in heads.items()}
 
-        def clean(x):
-            return pat.sub("***", x) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
+        def swap(x):
+            out, last, i = [], 0, 0
+            while heads and i <= len(x) - 6:
+                n = next((n for n in heads.get(x[i:i + 6], ()) if x[i:i + n] in raws), 0)
+                if n:
+                    out += [x[last:i], "***"]
+                    last = i + n
+                i += n or 1
+            return "".join(out) + x[last:] if out else x
+
+        def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
+            return swap(x if x.isascii() else x.encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
                 {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
         self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
 
@@ -742,6 +1116,8 @@ class Scan:
                            "커밋 " + self.input["commit"][:12] if self.input.get("commit") else "작업 폴더")
                 if getattr(self, "uncommitted_tree", None):
                     self.guard("uncommitted", self.scan_dir_secrets, "uncommitted", self.uncommitted_tree, "커밋하지 않은 파일")
+                elif bare and source[0] != "bundle":  # 견줘 보니 다른 파일이 없었다. 적지 않으면 앞에서 찾은 것이 지워도 계속 열려 있다
+                    self.guard("uncommitted", lambda: self.area("uncommitted", "not_applicable", "커밋하지 않은 파일 없음", tool="gitleaks", version=self.tool("gitleaks")["version"]))
                 if bare:
                     self.guard("history", self.scan_history, bare)
                 else:
@@ -750,6 +1126,12 @@ class Scan:
                 self.guard("code", self.scan_code, tree)
                 self.guard("rules", self.scan_rules, tree)
                 self.input["languages"] = self.languages(tree)
+                self.input["kept"] = lines(self.kept)
+                self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
+                for a in ("source", "uncommitted", "deps", "config", "code", "rules"):
+                    shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []
+                    if shut and self.areas.get(a, {} if a != "uncommitted" else {"status": "ok"}).get("status") in ("ok", "not_applicable"):
+                        self.areas[a] = self.areas.get(a, {}) | {"status": "partial", "reason": f"열 수 없는 폴더나 파일 {len(shut)}개: {', '.join(shut[:3])}. 그 안에 무엇이 있는지 모름"}
             elif not source:
                 for a in ("source", "history", "deps", "config", "code", "rules"):
                     self.area(a, "not_checked", "소스를 넣지 않음")
@@ -760,6 +1142,10 @@ class Scan:
             else:
                 self.area("image", "not_checked", "이미지 파일을 넣지 않음")
                 self.area("image_vuln", "not_checked", "이미지 파일을 넣지 않음")
+            for a, t in (("source", tree), ("uncommitted", getattr(self, "uncommitted_tree", None))):
+                if t and self.areas.get(a, {}).get("status") in ("ok", "partial"):
+                    self.guard(a, self.leftover, a, t)
+                    self.progress(a, self.areas[a]["status"])
             for a in ("deps", "config"):
                 self.areas.setdefault(a, {"status": "failed", "reason": "점검하지 못함"})
         finally:

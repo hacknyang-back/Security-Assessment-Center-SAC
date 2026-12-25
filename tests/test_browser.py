@@ -599,6 +599,10 @@ def test_sizes_themes_and_keyboard(site, page):
                 over = page.evaluate("Math.max(document.documentElement.scrollWidth - innerWidth, (m => m.scrollWidth - m.clientWidth)(document.querySelector('.hn-main')))")
                 assert over <= 0, f"{v} {w}px {theme}: 가로로 {over}px 넘침"
                 shot(page, f"{theme}-{w}-{re.sub(r'[^\w-]+', '-', v)}")
+    for name in ("constructor", "__proto__"):  # 모든 객체에 있는 이름. 화면의 이름으로 잘못 알면 빈 화면이 된다
+        page.goto("about:blank")
+        page.goto(f"{site.url}/#/{name}")
+        expect(page.locator(".hn-main .hn-h1")).to_be_visible()
     assert page.problems == []
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto(f"{site.url}/#/trust?p={pid}")

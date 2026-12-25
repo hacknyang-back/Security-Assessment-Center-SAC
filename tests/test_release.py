@@ -267,7 +267,7 @@ def test_unreadable_folder_and_deep_code_do_not_stop_the_scan(tmp_path):
         r = Scan(KEY).run_all(("folder", str(tmp_path / "r")), None)
     finally:
         (tmp_path / "r/db").chmod(0o700)
-    assert r["areas"]["source"]["status"] == "ok" and len(r["secrets"]["source"]) == 1
+    assert r["areas"]["source"]["status"] == "partial" and "db" in r["areas"]["source"]["reason"] and len(r["secrets"]["source"]) == 1  # 0.5.0부터 열지 못한 폴더가 있으면 "확인함"이 아니다
     assert {"path": "db", "why": "읽을 권한이 없음"} in r["input"]["source"]["skipped"] and r["areas"]["source"]["coverage"]["skipped"] == 1
 
 
