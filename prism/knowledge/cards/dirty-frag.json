@@ -164,15 +164,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "/* 받는 쪽: 조각 목록만 없으면 내 것이라고 보고 제자리에서 처리 */\n} else if (!skb_has_frag_list(skb)) {\n    nfrags = skb_shinfo(skb)->nr_frags;\n    goto skip_cow;               /* 사본을 만들지 않는 빠른 길 */\n}",
-  "fixed": "/* 보내는 쪽: 공용 페이지에는 표시를 붙임 */\nskb_shinfo(skb)->flags |= SKBFL_SHARED_FRAG;\n\n/* 받는 쪽: 공용 표시가 있으면 빠른 길로 가지 않음 */\n} else if (!skb_has_frag_list(skb) && !skb_has_shared_frag(skb)) {\n    nfrags = skb_shinfo(skb)->nr_frags;\n    goto skip_cow;\n}",
+  "vulnerable": "/* 받는 쪽: 한 덩어리로 온 것은 내 것이라 보고 제자리에서 푼다 */\nif (packet->in_one_part)\n    return decrypt_in_place(packet);\nreturn decrypt_in_place(make_copy(packet));",
+  "fixed": "/* 보내는 쪽: 다른 곳과 함께 쓰는 메모리라고 알린다 */\npacket->borrowed = true;\n\n/* 받는 쪽: 빌린 메모리면 언제나 사본에서 푼다 */\nif (packet->in_one_part && !packet->borrowed)\n    return decrypt_in_place(packet);\nreturn decrypt_in_place(make_copy(packet));",
   "why": "보내는 쪽이 사실을 알리고 받는 쪽이 확인하도록 양쪽을 다 고쳤습니다. 복사를 줄이는 기능에서는 \"누구의 메모리인가\"가 코드 전체에 전달돼야 합니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "서버의 일반 사용자 계정이 필요함",
@@ -314,5 +314,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

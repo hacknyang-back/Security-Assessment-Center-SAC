@@ -1,4 +1,4 @@
-/* SAC Prism 브랜드 색 다섯 자리(청록). 바탕과 글자색은 prism.theme.css */
+/* SAC Prism 브랜드 색 다섯 자리(청록). 바탕, 글자, 선은 공통 디자인의 것을 그대로 쓴다(HSF docs/BRAND.md) */
 :root, [data-theme="light"] {
   --hn-brand: #0f766e;
   --hn-brand-strong: #115e59;

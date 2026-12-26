@@ -155,15 +155,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "buf->ops = &page_cache_pipe_buf_ops;\n/* flags를 정하지 않음: 전에 쓰던 값이 그대로 남아 있음 */\nget_page(page);\nbuf->page = page;",
-  "fixed": "buf->ops = &page_cache_pipe_buf_ops;\nbuf->flags = 0;          /* 새 조각은 항상 깨끗한 상태에서 시작 */\nget_page(page);\nbuf->page = page;",
-  "why": "실제 수정도 두 곳에 `buf->flags = 0;`을 더한 것이 전부입니다. 초기화를 빠뜨린 것은 2016년인데 그때는 문제가 없었고, 2020년에 이 칸에 새 의미가 생기면서 취약점이 됐습니다.",
+  "vulnerable": "/* 다 쓴 칸을 다시 쓴다. can_append에는 전에 쓰던 값이 남아 있다 */\nstruct slot *s = next_slot(ring);\ns->data = file_page;\ns->length = n;",
+  "fixed": "struct slot *s = next_slot(ring);\n*s = (struct slot){0};        /* 모든 항목을 비우고 시작 */\ns->data = file_page;\ns->length = n;                /* can_append는 0: 파일에 이어 쓸 수 없다 */",
+  "why": "실제 수정도 두 곳에서 표시를 담는 칸을 0으로 정한 것이 전부입니다. 초기화를 빠뜨린 것은 2016년인데 그때는 문제가 없었고, 2020년에 이 칸에 새 의미가 생기면서 취약점이 됐습니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "서버의 일반 사용자 계정이 필요함",
@@ -292,5 +292,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

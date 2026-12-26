@@ -33,8 +33,21 @@
 
 ## 코드
 
-- `kind: patch`인 코드는 공개 저장소의 수정 내용을 이해에 필요한 만큼만 짧게 줄여 다시 쓴 것입니다. 원래 프로젝트의 라이선스(Apache 2.0, MIT, BSD, GPL 등)는 각 저장소를 따르며, 카드의 `sources`에 수정 내용의 주소가 있습니다. 몇 줄의 인용이지만 GPL 프로젝트(리눅스 커널, MySQL, Drupal 등)도 섞여 있으므로 SAC의 라이선스를 정할 때 함께 살펴봅니다.
-- `kind: principle`인 코드는 모두 새로 쓴 예시입니다.
+SAC Prism의 라이선스는 Apache-2.0입니다. 카드에 든 코드는 두 가지입니다.
+
+- `kind: principle`(71개)은 모두 새로 쓴 예시입니다. 우리 코드이고 Apache-2.0입니다. 이 가운데 14개는 v0.5.0까지 GPL, LGPL, SSPL이나 공개되지 않은 제품의 수정 내용을 줄여 적었던 것입니다. v0.6.0에서 이름과 흐름을 새로 지은 예시로 바꾸고, 카드에 "원래 수정 내용은 링크에서 보세요"라고 적었습니다: `cgroup-escape`, `copy-fail`, `dirty-cow`, `dirty-frag`, `dirty-pipe`, `spectre`(리눅스 커널, GPL-2.0), `drupalgeddon`(Drupal, GPL-2.0 이후), `wp2shell`(WordPress, GPL-2.0 이후), `mysql-memcmp`(MySQL, GPL-2.0), `hfs-random`(HFS, GPL-3.0), `libssh-auth`(libssh, LGPL-2.1), `mongobleed`(MongoDB, SSPL-1.0), `goto-fail`(애플, APSL), `proxylogon`(마이크로소프트, 공개되지 않은 코드).
+- `kind: patch`(23개)는 공개 저장소의 수정 내용을 이해에 필요한 만큼만 짧게 줄인 것입니다. **이 인용은 우리의 Apache-2.0에 들어 있지 않고, 아래 각 프로젝트의 라이선스를 따릅니다.** 카드의 `sources`에 수정 내용의 주소가 있고, 카드마다 어느 프로젝트의 무슨 라이선스인지 적었습니다. GPL처럼 전체에 같은 라이선스를 요구하는 것은 없습니다. 라이선스는 2026-12-26에 각 저장소의 LICENSE 파일에서 확인했습니다.
+
+| 라이선스 | 카드 |
+|---|---|
+| Apache-2.0 | Apache ActiveMQ(`activemq-jolokia`), Apache httpd(`apache-traversal`), Erlang/OTP(`erlang-ssh`), GPUStack(`gpustack`), Kubernetes(`k8s-upgrade`), Spring Framework(`spring4shell`), Apache Struts(`struts-equifax`) |
+| OpenSSL License와 SSLeay License | OpenSSL(`debian-openssl`), OpenSSL(`heartbleed`) |
+| MIT | Gitea(`gitea-hook`), LiteLLM(`litellm-sqli`), Next.js(`nextjs-middleware`), Brotli(`node2shell`), React(`react2shell`) |
+| BSD-3-Clause | wpa_supplicant(`krack`), libwebp(`libwebp`), Starlette(`starlette-host`) |
+| BSD-2-Clause | nginx(`nginx2root`), nginx(`rapid-reset`) |
+| PHP License 3.01 | PHP(`php-cgi-bestfit`) |
+| BSD 계열 | OpenSSH(`regresshion`), OpenSSH(`sshhole`) |
+| 퍼블릭 도메인 | SQLite(`sqlite-bigsleep`) |
 
 ## 원문 기사와 보고서
 

@@ -683,18 +683,31 @@ class Scan:
         real = {t for a, ts in self.secrets.items() if a != area for t in ts} - have
         words = {v.encode("utf-8", "surrogateescape"): v for v in self.known if len(v) >= odd.WORD and not re.search(r"[\r\n]", v) and not v.startswith("파일:") and tag(self.key, v) in real}
         tags = {t: x for t, x in self.before.items() if t not in have and t not in {tag(self.key, v) for v in self.known}}
+        shapes, keys = {}, {}  # 원문은 그대로 없지만 이것이 있으면 값이 남아 있는 것: base64로 적은 조각 하나, 개인키의 본문 줄 모두
+        for v in self.known:
+            if tag(self.key, v) in real:
+                x = v.encode("utf-8", "surrogateescape")
+                if "PRIVATE KEY-----" in v:
+                    keys |= {v: need} if (need := odd.body(x)) else {}
+                elif x in words:
+                    shapes |= {y: v for y in odd.packed(x)}
         roots, asks, hits, short = [tree.root, *(d for d, back in self.remade.items() if any(Path(x[1]).is_relative_to(tree.root) for y in back.values() for x in y))], self.ws / "words", [], False
-        if words:
-            asks.write_bytes(b"\n".join(words) + b"\n")
+        parts, had = {y for need in keys.values() for y in need}, {}
+        if words or shapes or parts:
+            asks.write_bytes(b"\n".join([*words, *shapes, *parts]) + b"\n")
             r = self.run(["env", "LC_ALL=C", "grep", "-rnoaFZ", "-f", str(asks), "--", *map(str, roots)], "odd", max_output=20 << 20)
             short = r.status != "ok" or r.code not in (0, 1)
             for row in r.out.split(b"\n"):
                 path, _, rest = row.partition(b"\0")
                 line, _, word = rest.partition(b":")
-                if word in words:
-                    hits.append((os.fsdecode(path), int(line), tag(self.key, words[word]), self.known[words[word]]))
-        if tags:
-            asks.write_text(json.dumps({"key": self.key.hex(), "tags": sorted(tags)}))
+                if v := words.get(word) or shapes.get(word):
+                    hits.append((os.fsdecode(path), int(line), tag(self.key, v), self.known[v]))
+                elif word in parts:
+                    had.setdefault(path, {}).setdefault(word, int(line))
+            hits += [(os.fsdecode(path), min(got[y] for y in need), tag(self.key, v), self.known[v]) for path, got in had.items() for v, need in keys.items() if need <= got.keys()]
+        if tags or words:
+            tags |= {tag(self.key, v): self.known[v] for v in words.values()}
+            asks.write_text(json.dumps({"key": self.key.hex(), "tags": sorted(tags.keys() - {tag(self.key, v) for v in words.values()}), "raw": [[v, tag(self.key, v)] for v in words.values()]}))
             r = self.run([sys.executable, "-I", odd.__file__, "words", str(asks), *map(str, roots)], "odd", max_output=20 << 20)
             short |= r.status != "ok" or r.code != 0
             hits += [(path, line, t, tags[t]) for path, line, t in json.loads(r.out)] if r.status == "ok" and r.code == 0 else []
@@ -985,7 +998,7 @@ class Scan:
 
     # ---- Bandit, Prism 규칙, 검토 안내
     def scan_code(self, tree):
-        self.vague = self.vague if self.vague is None else self.vague + [["code", rel, "노트북의 코드는 점검하지 않음", 1, ""] for rel, _ in tree.walk() if rel.endswith(".ipynb")]
+        self.vague = self.vague if self.vague is None else self.vague + self.notebooks(tree)
         c, py, plain = self.tool("bandit"), {rel for rel, _ in tree.walk() if rel.endswith((".py", ".pyw"))}, []
         for rel, p in tree.walk():  # 이름에 .py가 없는 실행 파일
             if "." not in p.name:
@@ -1022,6 +1035,29 @@ class Scan:
         lost = sorted(x.removeprefix(f"{tree.root}/") for x in lost)
         self.area("code", "partial" if lost or nowhere else "ok", f"읽지 못한 Python 파일 {len(lost)}개: {', '.join(lost[:5])}" if lost else "파일이 너무 많거나 커서, 찾은 것이 앞 점검의 것과 같은지는 확인 못 함" if nowhere else "", **info,
                   coverage={"files": len(py) + len(plain), "what": "Python 코드"})
+
+    def notebooks(self, tree):
+        """노트북의 코드는 발견으로 적지 않는다. 다만 파이썬 파일에 있던 문제가 노트북으로 옮겨졌는지 알 수 있게, 규칙마다 걸리는 수를 값을 알 수 없는 자리로 센다. 풀지 못한 칸이나 노트북은 ?로 적어 모든 규칙을 의심하게 한다."""
+        books, to, name = [rel for rel, _ in tree.walk() if rel.endswith(".ipynb")], self.ws / "books", "노트북의 코드는 점검하지 않음"
+        if not books:
+            return []
+        to.mkdir()
+        odd_ = self.ask(places, "places", tree, {"books": books, "to": str(to)})
+        r = self.run([sys.executable, "-m", "bandit", "-r", str(to), "-f", "json", "-q", "--ignore-nosec", "-x", "\x01"], "bandit") if odd_ is not None and any(to.iterdir()) else None
+        try:
+            doc = {"results": []} if odd_ is not None and r is None else json.loads(r.out) if r and r.status == "ok" and r.code in (0, 1) else None
+        except ValueError:
+            doc = None
+        shutil.rmtree(to, ignore_errors=True)
+        rows = Counter((books[int(Path(x["filename"]).stem)], x["test_id"]) for x in doc["results"]) if doc else Counter()
+        rows.update({(books[n], "?"): k for n, k in odd_} if doc else {(rel, "?"): 1 for rel in books})
+        rows.update((books[int(Path(x["filename"]).stem)], "?") for x in (doc or {}).get("errors") or [])
+        if len(rows) > 300:  # 노트북이 수백 개면 규칙마다 한 줄로. 자리를 다 쓰면 다른 설정까지 견주지 못한다
+            few = Counter()
+            for (_, rule), n in rows.items():
+                few["*.ipynb", rule] += n
+            rows = few
+        return [["code", rel, name, 1, ""] for rel in books] + [["code", rel, name, n, "rule:" + rule] for (rel, rule), n in sorted(rows.items())]
 
     def code_context(self, tree, results):
         """발견마다 그 자리의 앞뒤를 다시 읽어, 규칙이 맞지 않음이 증명되면 까닭을 붙인다(context.py). 실패하면 까닭 없이 그대로 둔다."""
@@ -1126,7 +1162,7 @@ class Scan:
                 self.guard("code", self.scan_code, tree)
                 self.guard("rules", self.scan_rules, tree)
                 self.input["languages"] = self.languages(tree)
-                self.input["kept"] = lines(self.kept)
+                self.input["kept"], self.input["counted"] = lines(self.kept), 2
                 self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
                 for a in ("source", "uncommitted", "deps", "config", "code", "rules"):
                     shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []

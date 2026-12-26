@@ -79,7 +79,7 @@ function Login({ onIn }: { onIn: (me: Me) => void }) {
         const r = await api('POST', '/auth/login', { username: f.get('u'), password: f.get('p') })
         setCsrf(r.csrf); onIn(r.user)
       }))}>
-        <img src="/prism.svg" alt="" width="44" height="44" />
+        <img src="/img/prism-176.png" alt="" width="72" height="72" />
         <h1 className="hn-h1">HackNyang SAC Prism</h1>
         <p>비밀번호를 지웠는데 왜 아직 위험한지, 고친 뒤 무엇을 다시 확인해야 하는지 보여 줍니다.</p>
         <Field label="사용자"><input className="hn-input" name="u" autoComplete="username" required autoFocus /></Field>
@@ -117,7 +117,7 @@ function App({ me, onOut }: { me: Me; onOut: () => void }) {
   }, [main])
   useEffect(() => { // 공통 틀은 한 번만 만들고, 본문(main)은 React가 그린다
     const cfg = {
-      brand: { name: 'SAC Prism', href: '#/projects', mascot: { src: '/prism.svg', alt: 'SAC Prism 표식' } }, nav: nav(project?.id), routing: 'hash', storagePrefix: 'sac-prism', main,
+      brand: { name: 'SAC Prism', href: '#/projects', mascot: { src: '/img/prism-96.png', alt: '프리즘' } }, nav: nav(project?.id), routing: 'hash', storagePrefix: 'sac-prism', main,
       user: { name: me.name, onLogout: () => { void api('POST', '/auth/logout').finally(onOut) } },
     }
     shell.current = HN.createShell(mount.current!, cfg)

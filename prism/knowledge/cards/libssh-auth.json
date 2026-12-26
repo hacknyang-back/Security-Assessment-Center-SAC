@@ -150,15 +150,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "/* 역할과 순서를 가리지 않고 메시지마다 정해진 함수를 부름 */\ncase SSH2_MSG_USERAUTH_SUCCESS:\n    session->auth.state = SSH_AUTH_STATE_SUCCESS;\n    session->session_state = SSH_SESSION_STATE_AUTHENTICATED;",
-  "fixed": "/* 함수를 부르기 전에 \"지금 받아도 되는 메시지인가\"를 먼저 확인 */\ncase SSH2_MSG_USERAUTH_SUCCESS:\n    /* If this is a server, reject the message */\n    if (session->server) {\n        rc = SSH_PACKET_DENIED;\n        break;\n    }\n    if (session->dh_handshake_state != DH_STATE_FINISHED) {\n        rc = SSH_PACKET_DENIED;\n        break;\n    }",
-  "why": "수정판은 모든 메시지마다 \"누가, 언제 보낼 수 있는가\"를 적은 문지기를 800줄 넘게 더했습니다. 순서가 있는 약속은 받을 수 있는 것만 적어 두고 나머지를 거절해야 합니다. 왼쪽은 흐름을 보이려고 줄인 것입니다.",
+  "vulnerable": "/* 서버인지 손님인지 가리지 않고, 온 메시지대로 움직임 */\nvoid on_message(struct session *s, int type)\n{\n    if (type == LOGIN_ACCEPTED)\n        s->logged_in = true;  /* 서버가 할 말을 손님이 해도 믿는다 */\n}",
+  "fixed": "void on_message(struct session *s, int type)\n{\n    /* 지금 이 상대가 보내도 되는 메시지인지 먼저 확인 */\n    if (!may_receive(s->my_role, s->step, type)) {\n        close_session(s);\n        return;\n    }\n    if (type == LOGIN_ACCEPTED)\n        s->logged_in = true;  /* 답을 기다리던 손님 쪽만 여기에 온다 */\n}",
+  "why": "실제 수정판은 모든 메시지마다 \"누가, 언제 보낼 수 있는가\"를 적은 문지기를 800줄 넘게 더했습니다. 순서가 있는 약속은 받을 수 있는 것만 적어 두고 나머지를 거절해야 합니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -270,5 +270,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

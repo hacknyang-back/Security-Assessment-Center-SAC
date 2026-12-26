@@ -1,0 +1,20 @@
+HackNyang SAC Prism (Security Assessment Center)
+Copyright 2026 HackNyang
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The HackNyang name, the product and character names and the HackNyang cat
+artwork are not licensed under the Apache License. See BRAND.md.
+
+Bundled third-party material keeps its own terms:
+- HackNyang Shared Foundation 1.3.0     web/public/hn/LICENSE and NOTICE (Apache-2.0, unmodified;
+                                        versions and checksums: web/public/hn/hn-foundation.lock.json)
+- react, react-dom, scheduler (MIT)     in the built screen; web/public/THIRD_PARTY_LICENSES.txt
+- Vulnerability records from CISA, the  prism/knowledge/SOURCES.md
+  CVE Program, NVD, MITRE and GitHub
+- Short excerpts of public fixes in 23  prism/knowledge/SOURCES.md. Each excerpt keeps the license of its
+  cards of the vulnerability library    project (Apache-2.0, MIT, BSD, PHP, OpenSSL, public domain).
+  (prism/knowledge/cards, kind "patch") They are not relicensed under this product's Apache-2.0 license.
+
+Python packages installed from requirements.lock are not part of this
+repository. Their licenses are listed in docs/LICENSES.md.

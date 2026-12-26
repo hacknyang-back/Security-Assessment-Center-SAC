@@ -140,15 +140,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "php",
-  "vulnerable": "foreach (array_filter($args, 'is_array') as $key => $data) {\n  $new_keys = array();\n  foreach ($data as $i => $value) {        // $i = 손님이 정한 이름표\n    $new_keys[$key . '_' . $i] = $value;   // 명령 속 자리 이름이 됨\n  }\n  ...\n}",
-  "fixed": "foreach (array_filter($args, 'is_array') as $key => $data) {\n  $new_keys = array();\n  foreach (array_values($data) as $i => $value) {  // $i = 0, 1, 2 ...\n    $new_keys[$key . '_' . $i] = $value;\n  }\n  ...\n}",
-  "why": "`array_values()` 하나로 손님의 이름표를 버리고 번호를 새로 매깁니다. 값만 검사하고 이름(키)은 잊기 쉽습니다. 손님이 보낸 것은 이름까지 모두 손님의 말입니다.",
+  "vulnerable": "// $names: 손님이 보낸 목록. 값뿐 아니라 이름표(키)도 손님이 정한다\n$marks = [];\nforeach ($names as $label => $name) {\n    $marks[] = \":who_$label\";      // 손님의 글자가 SQL 문장에 들어감\n}\n$sql = 'SELECT id FROM people WHERE name IN (' . implode(', ', $marks) . ')';",
+  "fixed": "$marks = [];\nfor ($n = 0; $n < count($names); $n++) {\n    $marks[] = \":who_$n\";          // 자리 이름에는 우리가 센 번호만\n}\n$sql = 'SELECT id FROM people WHERE name IN (' . implode(', ', $marks) . ')';",
+  "why": "실제 수정은 `array_values()` 하나로 손님의 이름표를 버리고 번호를 새로 매긴 것입니다. 값만 검사하고 이름(키)은 잊기 쉽습니다. 손님이 보낸 것은 이름까지 모두 손님의 말입니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -275,5 +275,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

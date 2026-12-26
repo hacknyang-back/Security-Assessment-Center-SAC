@@ -150,15 +150,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "ts",
-  "vulnerable": "// 비밀 도장: Math.random()으로 만든 글자\nkeys: [randomId(30)]\n\n// 로그인할 때 같은 주사위의 숫자를 손님에게 보냄\nconst sid = Math.random()",
-  "fixed": "// 운영체제의 보안용 난수로 32바이트\nkeys: [randomBytes(32).toString('base64url')]\n\n// 손님에게 보이는 번호도 다른 난수로\nconst sid = randomUUID()",
+  "vulnerable": "// 쿠키에 서명하는 열쇠를 예측할 수 있는 난수로 만듦\nconst pick = () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]\nconst cookieKey = Array.from({ length: 24 }, pick).join('')\n\n// 같은 난수의 다음 숫자를 손님에게 보여 줌\nreply({ visit: Math.random() })",
+  "fixed": "import { randomBytes, randomUUID } from 'node:crypto'\n\n// 운영체제가 주는 보안용 난수로 만듦\nconst cookieKey = randomBytes(32).toString('hex')\n\n// 손님에게 보이는 번호도 예측할 수 없게 함\nreply({ visit: randomUUID() })",
   "why": "두 곳을 다 고친 것이 중요합니다. 비밀은 보안용 난수로 만들고, 밖에 보이는 값에도 예측되는 난수를 쓰지 않습니다. 비밀번호, 토큰, 쿠키 열쇠에는 언제나 `crypto` 쪽 함수를 씁니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -308,5 +308,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

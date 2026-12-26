@@ -141,15 +141,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "/* 돌려주는 칸(my_bool)은 1바이트인데 memcmp는 더 큰 수를 줄 수 있음 */\nmy_bool check_scramble(...)\n{\n    ...\n    return memcmp(hash_stage2, hash_stage2_reassured, SHA1_HASH_SIZE);\n}",
-  "fixed": "my_bool check_scramble(...)\n{\n    ...\n    /* test()는 0이 아니면 무조건 1로 바꿈 */\n    return test(memcmp(hash_stage2, hash_stage2_reassured,\n                       SHA1_HASH_SIZE));\n}",
-  "why": "고친 것은 단어 하나입니다. \"0이 아니면 다르다\"는 약속을 작은 칸에 옮기기 전에 참과 거짓으로 바꿔야 합니다. 비밀번호 비교는 걸리는 시간도 늘 같은 전용 함수를 쓰는 것이 더 좋습니다.",
+  "vulnerable": "/* 0이면 \"같다\", 0이 아니면 \"다르다\"고 약속한 함수 */\nunsigned char is_different(const void *a, const void *b, size_t n)\n{\n    int gap = memcmp(a, b, n);\n    return gap;               /* 256은 1바이트에 담으면 0, 곧 \"같다\" */\n}",
+  "fixed": "unsigned char is_different(const void *a, const void *b, size_t n)\n{\n    int gap = memcmp(a, b, n);\n    return gap != 0;          /* 참(1)과 거짓(0)으로 바꾼 뒤에 담는다 */\n}",
+  "why": "실제로 고친 것도 단어 하나입니다. \"0이 아니면 다르다\"는 약속을 작은 칸에 옮기기 전에 참과 거짓으로 바꿔야 합니다. 비밀번호 비교는 걸리는 시간도 늘 같은 전용 함수를 쓰는 것이 더 좋습니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "계정 이름만 알면 됨",
@@ -260,5 +260,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

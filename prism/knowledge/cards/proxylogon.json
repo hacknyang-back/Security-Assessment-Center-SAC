@@ -161,15 +161,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "csharp",
-  "vulnerable": "// 쿠키 값 \"이름~버전\"을 나눠 서버 이름으로 씀\nstring[] array = input.Split(new char[]{'~'});\nint version;\nif (array.Length != 2 || !int.TryParse(array[1], out version))\n    throw new ArgumentException(\"Invalid input value\", \"input\");\nreturn new BackEndServer(array[0], version);",
-  "fixed": "string[] array = input.Split(new char[]{'~'});\nint version;\nif (array.Length != 2 || !int.TryParse(array[1], out version)\n    || UriHostNameType.Dns != Uri.CheckHostName(array[0]))\n    throw new ArgumentException(\"Invalid input value\", \"input\");\nreturn new BackEndServer(array[0], version);",
-  "why": "\"정말 서버 이름 모양인가\"를 묻는 조건 하나가 더해졌습니다. 수정판은 최종 주소가 처음 정한 서버와 같은지도 한 번 더 확인합니다. 이 코드는 연구자들이 제품을 분석해 되살린 것이라 원본과 표기가 다를 수 있습니다.",
+  "vulnerable": "// 쿠키에 적힌 이름을 믿고, 그 주소로 대신 요청함\nstring server = cookie.Split('~')[0];\nreturn await client.GetAsync($\"https://{server}/status\");",
+  "fixed": "string server = cookie.Split('~')[0];\n// 우리가 아는 서버의 이름일 때만 요청함\nif (!knownServers.Contains(server))\n    return Refuse(\"모르는 서버\");\nreturn await client.GetAsync($\"https://{server}/status\");",
+  "why": "실제 수정판은 \"정말 서버 이름 모양인가\"를 묻는 조건 하나를 더하고, 최종 주소가 처음 정한 서버와 같은지도 한 번 더 확인합니다. 아는 서버의 목록이 있으면 오른쪽처럼 그 목록과 견주는 것이 더 단단합니다.",
   "src": [
    "p0"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -331,5 +331,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

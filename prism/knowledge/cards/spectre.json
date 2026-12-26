@@ -178,15 +178,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "int load_array(int *array, unsigned int index)\n{\n    if (index >= MAX_ARRAY_ELEMS)\n        return 0;\n    else\n        return array[index];   /* 검사가 끝나기 전에 읽힐 수 있음 */\n}",
-  "fixed": "int load_array(int *array, unsigned int index)\n{\n    if (index >= MAX_ARRAY_ELEMS)\n        return 0;\n    else {\n        index = array_index_nospec(index, MAX_ARRAY_ELEMS);\n        return array[index];\n    }\n}",
-  "why": "왼쪽 코드는 틀린 곳이 없습니다. 그래도 샙니다. `array_index_nospec()`은 미리 짐작하는 동안에도 번호가 범위를 넘지 못하게 계산으로 묶습니다. 리눅스 커널 문서에 실린 예시입니다.",
+  "vulnerable": "char pick(const char *table, size_t size, size_t n)\n{\n    if (n < size)\n        return table[n];      /* 검사가 끝나기 전에 미리 읽힐 수 있음 */\n    return 0;\n}",
+  "fixed": "char pick(const char *table, size_t size, size_t n)\n{\n    if (n < size) {\n        /* 미리 짐작하는 동안에도 범위를 넘지 못하게 계산으로 묶는다 */\n        n = limit_without_guessing(n, size);\n        return table[n];\n    }\n    return 0;\n}",
+  "why": "왼쪽 코드는 틀린 곳이 없습니다. 그래도 샙니다. `limit_without_guessing()`은 설명하려고 붙인 이름입니다. 리눅스 커널에는 같은 일을 하는 `array_index_nospec()`이 있습니다. 직접 만들면 컴파일러가 계산을 없앨 수 있으므로 이런 전용 함수를 씁니다.",
   "src": [
    "spec"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "컴퓨터에서 프로그램을 실행할 수 있으면 됨",
@@ -296,5 +296,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

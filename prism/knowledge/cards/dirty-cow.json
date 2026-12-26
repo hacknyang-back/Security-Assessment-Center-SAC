@@ -162,15 +162,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "/* 사본을 만들었으니 \"쓰기\" 요청이라는 사실을 잊어버림 */\nif ((ret & VM_FAULT_WRITE) && !(vma->vm_flags & VM_WRITE))\n    *flags &= ~FOLL_WRITE;\n\n/* 다시 찾을 때: 이제 읽기 요청처럼 보여 검사를 지나침 */\nif ((flags & FOLL_WRITE) && !pte_write(pte))\n    return NULL;",
-  "fixed": "/* 잊지 않고 \"사본을 거쳤음\"이라고 따로 적어 둠 */\nif ((ret & VM_FAULT_WRITE) && !(vma->vm_flags & VM_WRITE))\n    *flags |= FOLL_COW;\n\n/* 사본을 거쳤고 그 페이지가 정말 고쳐진 사본일 때만 통과 */\nif ((flags & FOLL_WRITE) && !can_follow_write_pte(pte, flags))\n    return NULL;",
+  "vulnerable": "if ((want & TO_WRITE) && is_read_only(page)) {\n    page = make_private_copy(page);\n    want &= ~TO_WRITE;        /* 쓰려던 것이라는 사실을 지움 */\n}\n/* 그 사이 사본이 사라졌으면, 읽기처럼 보여 원본을 내준다 */\npage = look_up(address, want);",
+  "fixed": "if ((want & TO_WRITE) && is_read_only(page)) {\n    page = make_private_copy(page);\n    want |= NEEDS_COPY;       /* 쓰려던 것임은 그대로 두고 표시를 더함 */\n}\npage = look_up(address, want);\nif ((want & NEEDS_COPY) && !is_private_copy(page))\n    return TRY_AGAIN;         /* 사본이 아니면 처음부터 다시 */",
   "why": "취약한 코드는 \"쓰기 요청\"이라는 사실을 지워서 검사를 통과시켰습니다. 고친 코드는 요청은 그대로 두고 사본을 거쳤다는 표시를 더한 다음, 지금 보는 페이지가 정말 그 사본인지 다시 확인합니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "서버의 일반 사용자 계정이 필요함",
@@ -316,5 +316,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

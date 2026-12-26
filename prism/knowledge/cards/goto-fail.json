@@ -165,15 +165,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "if ((err = SSLHashSHA1.update(&hashCtx, &serverRandom)) != 0)\n    goto fail;\nif ((err = SSLHashSHA1.update(&hashCtx, &signedParams)) != 0)\n    goto fail;\n    goto fail;      /* 언제나 실행됨. 이때 err는 0(성공) */\nif ((err = SSLHashSHA1.final(&hashCtx, &hashOut)) != 0)\n    goto fail;\nerr = sslRawVerify(...);   /* 서명 확인: 여기까지 오지 못함 */",
-  "fixed": "if ((err = SSLHashSHA1.update(&hashCtx, &signedParams)) != 0) {\n    goto fail;\n}\nif ((err = SSLHashSHA1.final(&hashCtx, &hashOut)) != 0) {\n    goto fail;\n}\nerr = sslRawVerify(...);   /* 이제 실행됨 */",
-  "why": "중괄호를 늘 쓰면 이런 줄은 바로 눈에 띕니다. 더 중요한 것은 시험입니다. \"틀린 서명을 넣으면 거절하는가\"를 한 번만 시험했어도 잡혔습니다. 왼쪽은 공개된 애플 코드의 해당 부분이고, 오른쪽은 줄을 지우고 중괄호를 더한 예시입니다.",
+  "vulnerable": "int check_letter(const struct letter *l)\n{\n    int problem = read_stamp(l);\n    if (problem)\n        goto done;\n        goto done;            /* 잘못 들어간 줄. problem이 0이어도 실행됨 */\n    problem = check_signature(l);     /* 여기까지 오지 못함 */\ndone:\n    return problem;           /* 0: \"문제 없음\" */\n}",
+  "fixed": "int check_letter(const struct letter *l)\n{\n    int problem = read_stamp(l);\n    if (problem) {\n        return problem;\n    }\n    return check_signature(l);        /* 이제 언제나 실행됨 */\n}",
+  "why": "중괄호를 늘 쓰면 이런 줄은 바로 눈에 띕니다. 더 중요한 것은 시험입니다. \"틀린 서명을 넣으면 거절하는가\"를 한 번만 시험했어도 잡혔습니다. 애플의 코드에서는 똑같은 `goto` 줄이 두 번 들어가 서명 확인을 건너뛰었습니다.",
   "src": [
    "iv"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -274,5 +274,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }
