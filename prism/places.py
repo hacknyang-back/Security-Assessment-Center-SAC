@@ -361,6 +361,11 @@ def look(files, text, seen, tf, broken, late=frozenset()):
             if f.endswith(MANY) and body.lstrip()[:1] != "{":  # 문서나 자원 하나만 다른 파일로 옮긴 것을 알아본다
                 rows = body.split("\n")
                 kept |= {note(f, x) for x in set(documents(rows, range(1, len(rows) + 1)).values()) if x}
+            elif not docker and '"Resources"' in body:
+                try:
+                    kept |= {note(f, x) for x in json.loads(body)["Resources"]}  # JSON으로 적은 CloudFormation
+                except (ValueError, KeyError, TypeError, RecursionError):
+                    pass  # 깨진 파일은 점검기도 읽지 못해 missed에 든다
             if docker and (n := len(re.findall(r"(?im)^[ \t]*(?:FROM|USER)[ \t][^\n]*\$", body))):
                 vague["docker", f, "FROM·USER의 변수", ""] += n
             if not docker and (asks := {k: "" if base is None else swapped(base) for k, base in cfn(body).items() if base is None or told.get(k, set()) - {base}}):

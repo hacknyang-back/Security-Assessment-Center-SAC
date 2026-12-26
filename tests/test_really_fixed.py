@@ -224,3 +224,30 @@ def test_a_value_that_is_really_gone_is_confirmed(tmp_path, how):
     text = f'import os\ndb_password = os.environ["DB"]\nname = "{other[:9]}" + "{other[9:]}"\nicon = "{base64.b64encode(other.encode()).decode()}"\nhalf = "{w[:9]}"\n'
     got, _, _ = secrets_of(tmp_path, how, {"conf.py": f'db_password = "{w}"\n'}, {"conf.py": text})
     assert got == {"verified"}
+
+
+# ---- 5. JSON으로 적은 CloudFormation
+def stack(groups, params=(), indent=1, **more):
+    """보안 그룹 {이름: 주소}이 든 JSON. 주소가 $로 시작하면 파라미터."""
+    group = lambda c: {"Type": "AWS::EC2::SecurityGroup", "Properties": {"GroupDescription": "x", "SecurityGroupIngress": [{"IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "CidrIp": {"Ref": c[1:]} if c[0] == "$" else c}]}}  # noqa: E731
+    return json.dumps({"AWSTemplateFormatVersion": "2010-09-09", **({"Parameters": {p: {"Type": "String"} for p in params}} if params else {}), "Resources": {n: group(c) for n, c in groups.items()}, **more}, indent=indent)
+
+
+WORLD, INNER = "0.0.0.0/0", "10.0.0.0/8"
+
+
+@need_tools
+@pytest.mark.parametrize("name,indent", [("t.json", 1), ("t.json", 4), ("t.json", None)])
+def test_one_resource_moved_out_of_a_json_stack_is_not_fixed(tmp_path, name, indent):
+    out, vague = verdicts(tmp_path, "AWS-0107", {name: stack({"A": WORLD, "B": INNER}, indent=indent)}, {name: stack({"B": INNER}, indent=indent), "net/sg.json": stack({"A": "$C"}, ["C"])})
+    assert {c for c, _ in out} == {"incomparable"}, (out, vague)
+
+
+@need_tools
+@pytest.mark.parametrize("indent", [1, None])
+@pytest.mark.parametrize("after", [
+    {"t.json": {"A": INNER, "B": INNER}},  # 그 자리에서 고침
+    {"t.json": {"A": INNER, "B": INNER}, "net/sg.json": {"N": "$C"}}])  # 그 자리에서 고치고, 상관없는 자원을 더함
+def test_a_fix_inside_a_json_stack_is_confirmed(tmp_path, after, indent):
+    out, vague = verdicts(tmp_path, "AWS-0107", {"t.json": stack({"A": WORLD, "B": INNER}, indent=indent)}, {k: stack(v, ["C"] if "$C" in v.values() else (), indent=indent) for k, v in after.items()})
+    assert out == {("verified", None)}, (out, vague)

@@ -255,6 +255,8 @@ class Doubt:
         """이 발견이 옮겨 갔을 수 있는 자리 (종류, 파일, 이름, 쓰임) 또는 None."""
         file = str(f.get("file") or "")
         block = (f.get("block") or "") if kind_of(file) == "yaml" else block_of(f)  # YAML의 이름은 0.4.0의 발견에 없다. 없으면 파일만 본다
+        if not block and file.endswith((".json", ".template")) and str(f.get("rule")).startswith("AWS-"):  # JSON은 줄로 자원을 가릴 수 없다(한 줄로 적기도 한다). 점검기가 적은 CloudFormation 자원의 이름을 쓴다
+            block = re.split(r"[.\[]", f.get("resource") or "")[0]
         here, kind = PurePosixPath(file), "code" if f.get("area") == "code" else kind_of(file)
         folder, stays = str(here.parent), places.note(file, block if kind in ("tf", "compose", "yaml") else "") in self.kept and bool(block or kind not in ("tf", "compose"))
         if kind == "tf":
