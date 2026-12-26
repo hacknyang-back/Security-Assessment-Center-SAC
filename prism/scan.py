@@ -683,18 +683,26 @@ class Scan:
         real = {t for a, ts in self.secrets.items() if a != area for t in ts} - have
         words = {v.encode("utf-8", "surrogateescape"): v for v in self.known if len(v) >= odd.WORD and not re.search(r"[\r\n]", v) and not v.startswith("파일:") and tag(self.key, v) in real}
         tags = {t: x for t, x in self.before.items() if t not in have and t not in {tag(self.key, v) for v in self.known}}
+        shapes = {}  # 원문은 그대로 없지만 이것이 있으면 값이 남아 있는 것: 개인키의 본문 줄, base64로 적은 조각
+        for v in self.known:
+            if tag(self.key, v) in real:
+                x = v.encode("utf-8", "surrogateescape")
+                shapes |= {y: v for y in (odd.body(x) if "PRIVATE KEY-----" in v else odd.packed(x) if x in words else ())}
         roots, asks, hits, short = [tree.root, *(d for d, back in self.remade.items() if any(Path(x[1]).is_relative_to(tree.root) for y in back.values() for x in y))], self.ws / "words", [], False
-        if words:
-            asks.write_bytes(b"\n".join(words) + b"\n")
+        whole = set()
+        if words or shapes:
+            asks.write_bytes(b"\n".join([*words, *shapes]) + b"\n")
             r = self.run(["env", "LC_ALL=C", "grep", "-rnoaFZ", "-f", str(asks), "--", *map(str, roots)], "odd", max_output=20 << 20)
             short = r.status != "ok" or r.code not in (0, 1)
             for row in r.out.split(b"\n"):
                 path, _, rest = row.partition(b"\0")
                 line, _, word = rest.partition(b":")
-                if word in words:
-                    hits.append((os.fsdecode(path), int(line), tag(self.key, words[word]), self.known[words[word]]))
-        if tags:
-            asks.write_text(json.dumps({"key": self.key.hex(), "tags": sorted(tags)}))
+                if (v := words.get(word) or shapes.get(word)) and ("PRIVATE KEY-----" not in v or word in words or (path, v) not in whole):  # 열쇠 하나는 줄이 몇십 개여도 한 자리다
+                    whole.add((path, v))
+                    hits.append((os.fsdecode(path), int(line), tag(self.key, v), self.known[v]))
+        if tags or words:
+            tags |= {tag(self.key, v): self.known[v] for v in words.values()}
+            asks.write_text(json.dumps({"key": self.key.hex(), "tags": sorted(tags.keys() - {tag(self.key, v) for v in words.values()}), "raw": [[v, tag(self.key, v)] for v in words.values()]}))
             r = self.run([sys.executable, "-I", odd.__file__, "words", str(asks), *map(str, roots)], "odd", max_output=20 << 20)
             short |= r.status != "ok" or r.code != 0
             hits += [(path, line, t, tags[t]) for path, line, t in json.loads(r.out)] if r.status == "ok" and r.code == 0 else []

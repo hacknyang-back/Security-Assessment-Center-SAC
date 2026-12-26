@@ -1,13 +1,19 @@
 """v0.6.0: 드물게 "고쳐짐"으로 잘못 나오던 다섯 가지. 결함마다 두 쪽을 시험한다: 고치지 않은 것은 '재점검으로 확인됨'이 아니고, 정말 고친 것은 그대로 '재점검으로 확인됨'이다."""
+import base64
 import json
+import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 
-from prism import places
-from tests.test_real import by
-from tests.test_scan import need_tools
-from tests.test_seen import COMPOSE, DBTF, OPEN, PICKLE, POD, SG, change  # noqa: F401
+from prism import findings as F, places
+from prism.scan import Scan
+from tests.helpers import word as WORD
+from tests.test_review import git, new_repo
+from tests.test_scan import KEY, need_tools
+from tests.test_seen import COMPOSE, DBTF, PICKLE, POD, change, scan
 
 NO_VALUE = 'variable "p" {}\n'
 WEB = 'resource "aws_instance" "web" {\n  metadata_options {\n    http_tokens = %s\n  }\n  root_block_device {\n    encrypted = %s\n  }\n}\n'
@@ -124,3 +130,97 @@ def test_commands_are_read_word_by_word():
     for body in ("-var " * 300_000, "-var '" * 200_000, "--set helm " * 100_000, "-var a=" + '\\"' * 400_000, "TF_VAR_a=" * 200_000, "parameter_overrides " * 100_000, "parameter_overrides" + " A=1" * 200_000, '" ,' * 300_000):
         read("a.sh", body)
     assert time.monotonic() - t < 30
+
+
+# ---- 3. 머리말만 지운 개인키, 4. 모양을 바꾼 비밀값
+def made(kind):
+    """시험할 때 새로 만드는 열쇠. 저장소에는 넣지 않는다."""
+    if kind == "openssh":
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", f"{d}/k"], check=True)
+            return Path(d, "k").read_text()
+    return subprocess.run(["openssl", "genpkey", "-algorithm", *(["RSA", "-pkeyopt", "rsa_keygen_bits:2048"] if kind == "rsa" else ["EC", "-pkeyopt", "ec_paramgen_curve:P-256"])], check=True, capture_output=True, text=True).stdout
+
+
+BARE = {  # 열쇠를 다시 적는 법. 본문이 남아 있으면 열쇠는 그대로다
+    "머리말만 지움": lambda k: k.partition("\n")[2],
+    "머리말과 꼬리말을 지움": lambda k: "\n".join(x for x in k.splitlines() if "-----" not in x) + "\n",
+    "YAML 안에서 머리말만 지움": lambda k: "key: |\n" + "".join(f"  {x}\n" for x in k.splitlines()[1:]),
+}
+
+
+def secrets_of(tmp_path, how, first, then, before=True):
+    """값이 든 파일을 점검하고, 다르게 적은 뒤 다시 점검한다. how: Git 저장소(이력에 원문이 있다) 또는 폴더(지문만 있다). 반환: 소스에 있던 비밀값마다 바뀐 것."""
+    r = new_repo(tmp_path / "r", first) if how == "Git" else tmp_path / "r"
+    for n in range(4):
+        (r / f"m{n}").mkdir(parents=True, exist_ok=True)
+        (r / f"m{n}/a.txt").write_text(f"{n}\n")
+    for f, text in first.items():
+        (r / f).write_text(text)
+    one = scan(r)
+    old = {f["key"] for f in one["findings"] if f["category"] == "secret" and f["area"] == "source"}
+    assert old and one["secrets"]["source"]
+    for f, text in then.items():
+        (r / f).write_text(text) if text is not None else (r / f).unlink()
+    if how == "Git":
+        git(r, "add", "-A")
+        git(r, "commit", "-qm", "c2")
+    given = {f["secret"]: (f["rule"], f["critical"]) for f in one["findings"] if f["category"] == "secret"} if before else {}
+    two = Scan(KEY, before=given).run_all(("folder", str(r)), None)
+    assert not any(v.strip() and v.strip() in json.dumps(two, ensure_ascii=False) for v in then.values() if v and len(v) > 40)
+    return {x["change"] for x in F.compare(one, two) if x["key"] in old}, one, two
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+@pytest.mark.parametrize("kind", ["rsa", "ec", "openssh"])
+@pytest.mark.parametrize("name", BARE)
+def test_a_key_without_its_first_line_is_still_a_key(tmp_path, name, kind, how):
+    key = made(kind)
+    first = "key: |\n" + "".join(f"  {x}\n" for x in key.splitlines()) if name.startswith("YAML") else key
+    got, one, two = secrets_of(tmp_path, how, {"id.txt": first}, {"id.txt": BARE[name](key)})
+    assert "verified" not in got and two["secrets"]["source"] == one["secrets"]["source"], got
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+def test_a_key_that_is_gone_or_replaced_by_its_public_half_is_confirmed(tmp_path, how):
+    key = made("rsa")
+    public = subprocess.run(["openssl", "pkey", "-pubout"], input=key, check=True, capture_output=True, text=True).stdout
+    got, _, two = secrets_of(tmp_path, how, {"id.txt": key}, {"id.txt": public})
+    assert got == {"verified"} and two["secrets"]["source"] == []
+
+
+@need_tools
+def test_a_new_key_of_the_same_kind_is_not_the_old_one(tmp_path):
+    """OpenSSH 열쇠의 첫 줄은 모두 같다. 그 줄만 보고 같은 열쇠라고 하면 안 된다."""
+    first, other = made("openssh"), made("openssh")
+    got, one, two = secrets_of(tmp_path, "Git", {"id.txt": first}, {"id.txt": other.partition("\n")[2]})
+    assert got == {"verified"} and one["secrets"]["source"][0] not in two["secrets"]["source"]
+
+
+SHAPES = {  # {a}{b}가 원래 값
+    "둘로 나눠 더함": 'token = "{a}" + "{b}"\n', "줄을 나눠 이어 적음": 'token = ("{a}"\n         "{b}")\n', "점으로 이음": "$t = '{a}' . '{b}';\n", "두 변수로": 'first = "{a}"\nlast = "{b}"\nuse(first + last)\n',
+    "목록으로": 'token = "".join(["{a}", "{b}"])\n', "base64": 'data:\n  password: {b64}\n', "이름과 함께 base64": "Authorization: Basic {basic}\n", "줄바꿈까지 base64": "password: {b64n}\n",
+    "앞에 영문을 붙임": "x = 'zq{a}{b}'\n", "뒤에 영문을 붙임": "x = '{a}{b}zq'\n", "앞뒤에 붙임": "x = 'zq{a}{b}qz'\n"}
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+@pytest.mark.parametrize("name", SHAPES)
+def test_a_value_written_another_way_is_still_there(tmp_path, name, how):
+    w = WORD()
+    b64 = lambda x: base64.b64encode(x.encode()).decode()  # noqa: E731
+    text = SHAPES[name].format(a=w[:9], b=w[9:], b64=b64(w), basic=b64(f"app:{w}"), b64n=b64(w + "\n"))
+    got, one, two = secrets_of(tmp_path, how, {"conf.py": f'db_password = "{w}"\n'}, {"conf.py": text})
+    assert "verified" not in got and set(one["secrets"]["source"]) <= set(two["secrets"]["source"]), got
+    assert w not in json.dumps(two)
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+def test_a_value_that_is_really_gone_is_confirmed(tmp_path, how):
+    w, other = WORD(), WORD()
+    text = f'import os\ndb_password = os.environ["DB"]\nname = "{other[:9]}" + "{other[9:]}"\nicon = "{base64.b64encode(other.encode()).decode()}"\nhalf = "{w[:9]}"\n'
+    got, _, _ = secrets_of(tmp_path, how, {"conf.py": f'db_password = "{w}"\n'}, {"conf.py": text})
+    assert got == {"verified"}

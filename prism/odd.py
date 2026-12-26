@@ -2,8 +2,8 @@
 Gitleaks 8.30.1은 이름에 .tar나 .br 같은 글자가 있거나(Directory.Build.targets, config.branding.json), 첫 글자가 MZ나 %!이거나, UTF-16으로 적힌 파일을
 압축 파일이나 실행 파일로 보고 건너뛴다. 오류도 남기지 않아 0건과 구분되지 않는다. 진짜 이진 파일은 여기서도 보지 않는다(docs/TO_VERIFY.md).
 부르는 법: python -I odd.py dir 폴더 새폴더 | git 저장소 새폴더. 답: {"files": {번호: [위치, 앞에 넣은 줄 수] 또는 [[커밋, 위치], …]}, "left": 너무 커서 보지 못한 수}"""
+import base64
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 
@@ -144,11 +145,108 @@ def spell(data):
                 yield y
 
 
+GLUE = re.compile(rb"[ \t\r\n]*(?:[+.&~]|\|\||\\)?[ \t\r\n]*")  # 두 글을 하나로 잇는 것: "ab" + "cd", 'ab' . 'cd', "ab" "cd"
+VALUE = re.compile(rb"(?m)^[^=:\r\n]{1,80}[=:][ \t]*([^\s\"'`#]{3,490})[ \t]*\r?$")  # .env나 YAML에 따옴표 없이 적은 값
+PACK = re.compile(rb"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{14,}={0,2}")
+MIX = re.compile(rb"(?<![A-Za-z0-9])(?=[A-Za-z]{0,99}[0-9])(?=[0-9]{0,99}[A-Za-z])[A-Za-z0-9]{11,100}(?![A-Za-z0-9])")
+TRIES, WIDEST, SPENT = 30_000_000, 20 << 20, 240  # 앞뒤를 하나씩 떼어 보는 횟수, 나누어 적은 것 등을 보는 파일의 크기, 쓴 시간(초)의 한도. 넘으면 이런 모양만 보지 않는다. 그대로 적힌 값은 끝까지 찾는다
+LINE = rb"[ \t]*[A-Za-z0-9+/]{16,}={0,2}[ \t]*"
+ENDS = [x + b"PRIVATE KEY-----" for x in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH ", b"ENCRYPTED ")]
+BODY = re.compile(rb"(?m)^[ \t]*[A-Za-z0-9+/]{40,}={0,2}[ \t]*(\r?\n)(?:" + LINE + rb"\r?\n|[ \t]*[A-Za-z0-9+/]{1,15}={0,2}[ \t]*\r?\n(?=[ \t]*(?:-----END|[^A-Za-z0-9+/ \t]|\r?\n|\Z)))*([ \t]*-----END [A-Z ]*PRIVATE KEY-----)?")
+FLAT = re.compile(rb"[A-Za-z0-9+/]{40,}={0,2}(?:(?:\\r)?\\n[A-Za-z0-9+/]+={0,2})*(\\r\\n|\\n)?(-----END [A-Z ]*PRIVATE KEY-----)?")  # 문자열 한 줄에 \\n으로 적은 것
+
+
+def body(key):
+    """개인키의 본문에서 이 열쇠에만 있는 줄들. 첫 줄은 같은 종류의 열쇠가 모두 같을 수 있어(OpenSSH) 다른 줄이 있으면 뺀다."""
+    rows = [x.strip() for x in re.split(rb"\\r|\\n|[\r\n]", key) if re.fullmatch(LINE, x)]
+    return [x for x in rows[1:] if len(x) >= 32] or [x for x in rows if len(x) >= 40][:1]
+
+
+def packed(value):
+    """이 값을 base64로 적은 글에 언제나 들어 있는 조각들. 앞에 무엇이 붙는가(app:값)에 따라 세 가지다."""
+    out = set()
+    for n, skip in ((0, 0), (1, 2), (2, 3)):
+        x = base64.b64encode(b"\0" * n + value)[skip:(n + len(value)) * 8 // 6]
+        out |= {x, x.translate(bytes.maketrans(b"+/", b"-_"))}
+    return {x for x in out if len(x) >= 11}
+
+
+def joined(data):
+    """나누어 적은 값을 이은 것과 그 자리: "ab" + "cd", 가까이 있는 두 글(a = "ab", b = "cd"), 이어진 두 줄의 값."""
+    for q in (b'"', b"'", b"`"):
+        at = [m.start() for m in re.finditer(q, data)]
+        part = lambda n: data[at[n] + 1:at[n + 1]] if n + 1 < len(at) and 1 < at[n + 1] - at[n] <= 500 else None  # noqa: E731
+        for n in range(len(at) - 3):
+            if not (one := part(n)) or b"\n" in one:
+                continue
+            whole, k = one, n
+            while k < n + 12 and k + 2 < len(at) and at[k + 2] - at[k + 1] <= 80 and GLUE.fullmatch(data, at[k + 1] + 1, at[k + 2]) and (more := part(k + 2)) and len(whole) <= 500:
+                whole, k = whole + more, k + 2
+                yield whole, at[n]
+                if re.search(rb"[=:@/ ]", whole):
+                    yield from ((x, at[n]) for x in spell(b" " + whole + b" "))
+            for k in (2, 4, 6):
+                if n + k + 1 < len(at) and at[n + k] - at[n] <= 1000 and (two := part(n + k)) and min(len(one), len(two)) >= 3 and not re.search(rb"\s", one + two):
+                    yield one + two, at[n]
+                    yield two + one, at[n]
+    rows = [(m[1], m.start()) for m in VALUE.finditer(data)]
+    for n, (one, at) in enumerate(rows):
+        for two, _ in rows[n + 1:n + 4]:
+            yield one + two, at
+            yield two + one, at
+
+
+def unpacked(data):
+    """base64로 적은 글을 푼 것. 푼 것이 글이 아니면 값이 아니다."""
+    for m in PACK.finditer(data):
+        x = m[0].rstrip(b"=").translate(bytes.maketrans(b"-_", b"+/"))
+        if len(x) % 4 != 1:
+            text = base64.b64decode(x + b"=" * (-len(x) % 4))
+            if text.isascii() and re.fullmatch(rb"[\t\r\n -~]+", text):
+                yield text, m.start()
+                yield text.strip(), m.start()
+                yield from ((y, m.start()) for y in spell(b" " + text + b" "))
+
+
+def trimmed(data, done, left):
+    """값의 앞뒤에 영문이나 숫자가 바로 붙은 것: 한쪽이면 얼마든지, 양쪽이면 여덟 글자까지 떼어 본다. 글자와 숫자가 섞인 낱말만 본다."""
+    for m in MIX.finditer(data):
+        x = m[0]
+        if x in done or left[0] <= 0:
+            continue
+        if len(done) < 500_000:
+            done.add(x)
+        n = len(x)
+        for a in range(n - WORD + 1):
+            for b in range(n, a + WORD - 1, -1) if a == 0 else range(n, max(a + WORD - 1, n - 9), -1) if a <= 8 else (n,):
+                left[0] -= 1
+                yield x[a:b], m.start()
+
+
+def rebuilt(data):
+    """머리말이나 꼬리말을 지운 개인키를 원래 모양으로 되돌린 것. 어떤 종류였는지 모르므로 여섯 가지를 모두 만들어 본다."""
+    for m in [*BODY.finditer(data), *FLAT.finditer(data)] if re.search(rb"[A-Za-z0-9+/]{40}", data) else ():
+        end, line = m[2], m[1] or b"\\n"
+        text = m[0] if not end else m[0][:-len(end)]
+        text, pad = text.rstrip(b"\r\n") if m.re is BODY else text.removesuffix(m[1] or b""), re.match(rb"[ \t]*", text)[0]
+        for kind in ENDS if not end else (end.strip()[9:],):
+            yield b"-----BEGIN " + kind + line + text + line + pad + b"-----END " + kind, m.start()
+
+
 def words(ask, roots):
-    """앞에서 찾은 비밀값이 다른 모양으로 남아 있는 곳. 원문은 저장하지 않았으므로, 파일의 낱말마다 프로젝트의 키로 지문을 만들어 견준다."""
+    """앞에서 찾은 비밀값이 다른 모양으로 남아 있는 곳. 원문은 저장하지 않았으므로, 파일의 낱말마다 프로젝트의 키로 지문을 만들어 견준다.
+    raw는 원문을 아는 값(이력에 있는 것)이다. 그대로 적힌 것과 base64는 부른 쪽이 grep으로 찾고, 여기서는 나누어 적은 것만 본다."""
     given = json.loads(Path(ask).read_text())
     key, want, out = bytes.fromhex(given["key"]), set(given["tags"]), []
-    seen, none = {}, set()
+    raw = {x.encode("utf-8", "surrogateescape"): t for x, t in given.get("raw") or ()}
+    first, last = (hashlib.sha256(bytes(b ^ n for b in (key if len(key) <= 64 else hashlib.sha256(key).digest()).ljust(64, b"\0"))) for n in (0x36, 0x5C))
+    seen, none, done, left = {}, set(), set(), [TRIES]
+
+    def tag(x):  # hmac.digest(key, x, "sha256")와 같다. 열쇠를 한 번만 섞어 두 배 빠르다
+        a, b = first.copy(), last.copy()
+        a.update(x)
+        b.update(a.digest())
+        return b.hexdigest()[:16]
     for root in map(os.fsencode, roots):
         for d, _, names in os.walk(root):
             for name in names:
@@ -157,16 +255,28 @@ def words(ask, roots):
                 if code := wide(data[:HEAD]):
                     data = data.decode(code, "replace").encode("utf-8", "replace")
                 here = set()
-                for x in spell(data):
+
+                def add(t, at):
+                    if t not in here:
+                        here.add(t)
+                        out.append([os.fsdecode(os.path.join(d, name)), data.count(b"\n", 0, at) + 1, t])
+                for x in spell(data) if want else ():
                     if x in none:
                         continue
-                    if (t := seen.get(x) or hmac.digest(key, x, "sha256").hex()[:16]) not in want:
+                    if (t := seen.get(x) or tag(x)) not in want:
                         if len(none) < 500_000:
                             none.add(x)
                     elif t not in here:
                         seen[x] = t
-                        here.add(t)
-                        out.append([os.fsdecode(os.path.join(d, name)), data.count(b"\n", 0, data.find(x)) + 1, t])
+                        add(t, data.find(x))
+                if b"\0" in data[:8192] or len(data) > WIDEST or time.process_time() > SPENT:
+                    continue  # 진짜 이진 파일에는 사람이 나누어 적은 글이 없다
+                for x, at in joined(data):
+                    if WORD <= len(x) <= 500 and (t := raw.get(x) or want and tag(x)) and (x in raw or t in want):
+                        add(t, at)
+                for x, at in (y for part in (unpacked(data), trimmed(data, done, left), rebuilt(data)) for y in part) if want else ():
+                    if len(x) >= WORD and (t := tag(x)) in want:
+                        add(t, at)
     return out
 
 
