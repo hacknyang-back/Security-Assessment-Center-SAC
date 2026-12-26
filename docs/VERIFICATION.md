@@ -55,7 +55,7 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 | 큰 CSV 파일 셋이 있는 저장소의 점검이 10초에서 65초로 느려졌음 | 나누어 적은 모양은 1MB까지의 파일에서만, 120초까지만 찾음 | `test_looking_for_leftovers_does_not_take_minutes` |
 | 일부러 쉼표나 `TF_VAR_`를 끝없이 적은 파일 하나로 설정 점검이 1분을 넘겨 "일부 확인"이 되었음 | 길이에 비례하는 시간만 쓰도록 바꿈 | `test_commands_are_read_word_by_word` |
 
-같은 검토에서 다섯 가지와 비슷한데 아직 놓치던 모양도 나왔고, 그 가운데 GitHub Actions의 쉼표로 이은 파라미터, `$(명령)` 뒤의 값, 디스크를 적지 않은 시작 템플릿, `%time` 뒤의 코드, 들여 쓰거나 한 줄로 이은 개인키, 따옴표를 섞어 나눈 값을 함께 고쳤습니다(`test_close_relatives_are_not_called_fixed`, `test_a_key_body_in_another_layout_is_still_a_key`, `test_a_value_split_with_two_kinds_of_quotes_is_still_there`).
+같은 검토에서 나온, 다섯 가지와 비슷한 모양도 함께 고쳤습니다. GitHub Actions의 쉼표로 이은 파라미터, `$(명령)` 뒤의 값, 디스크를 적지 않은 시작 템플릿, `%time` 뒤의 코드, 들여 쓰거나 한 줄로 이은 개인키, 따옴표를 섞어 나눈 값입니다(`test_close_relatives_are_not_called_fixed`, `test_a_key_body_in_another_layout_is_still_a_key`, `test_a_value_split_with_two_kinds_of_quotes_is_still_there`).
 
 ## 진짜 자료로 확인한 것(v0.5.0)
 
