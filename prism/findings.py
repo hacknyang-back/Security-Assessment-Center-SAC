@@ -1,7 +1,7 @@
 """점검 결과를 사람이 쓰는 형태로: 먼저 할 일 다섯 개(고정 순서), 한국어 설명, 확인하지 못한 영역, 전후 비교.
 종합 점수는 만들지 않는다. 직접 측정한 결과와 가져온 결과를 섞어 세지 않는다."""
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 
 from . import deps, places
@@ -189,7 +189,7 @@ def fresh(findings, known):
     out = {}
     for f in findings:
         if f["key"] not in known and f["category"] != "secret" and not f.get("aside"):
-            out.setdefault((f["area"], f["rule"]), {}).setdefault(f.get("file"), set()).add(spot(f))
+            out.setdefault((f["area"], TWIN.get(f["rule"], f["rule"])), {}).setdefault(f.get("file"), set()).add(spot(f))
     return out
 
 
@@ -200,6 +200,12 @@ def spot(f):
 
 COMMON = {"instance", "group", "cluster", "policy", "rule", "configuration", "attachment", "association"}  # 상관없는 자원끼리도 함께 쓰는 낱말
 ALIAS = {"rds": "db", "alb": "lb", "elb": "lb", "asg": "autoscaling"}
+# 이름에 같은 낱말이 없지만 같은 일을 하는 자원. 자원이 사라졌을 때만 본다: aws_instance를 aws_launch_template으로, kubernetes_pod를 kubernetes_deployment로
+SAME_JOB = ({"instance", "launch", "spot"}, {"pod", "deployment", "daemonset", "daemon", "stateful", "replication", "job", "cron"})
+TWIN = {"AWS-0130": "AWS-0028", "AWS-0008": "AWS-0131", "AWS-0026": "AWS-0131"}  # Trivy는 같은 문제에 자원의 종류마다 다른 번호를 붙인다(서버와 시작 템플릿의 IMDS, 디스크의 암호화)
+# Compose의 규칙마다, 다른 서비스가 변수로 적으면 그리로 옮겼을 수 있는 설정(rules.vague의 set:)
+SETTING = {"compose-db-port-published": "ports", "compose-admin-port-published": "ports", "compose-privileged": "privileged", "compose-dangerous-capability": "cap_add",
+           "compose-host-namespace": "namespace", "compose-docker-socket": "volumes", "compose-default-password": "password"}
 
 
 def family(words):
@@ -236,6 +242,8 @@ class Doubt:
                 keys += [("set", file, rest)] * bool(MARK.search(s[2])) + [("block", file, rest), ("folder", here), *(("word", w) for w in words), *(("kin", here, w) for w in words)]
             elif kind == "tf":
                 keys += [("open",), *(("to", x) for x in rest.split(",") if how == "to"), *(("made", here, w) for w in family(rest.split(",") if how == "from" else [x[1:] for x in rest.split(",") if x[:1] == "~"])), *([("loose", here)] if not how else [])]
+            elif how in ("set", "rule"):
+                keys += [(kind, how, rest), (kind, how, rest, here)]
             else:
                 about = "" if how == "has" else about  # 이름이 다른 Compose 파일. 그 안에 있는 서비스마다 찾을 수 있게 한다
                 keys += [(kind, file, "" if how == "has" else rest or how), (kind, "folder", here, about), (kind, "stem", PurePosixPath(file).stem), *([(kind, "about", x) for x in rest.split(",")] if how == "has" else [(kind, "about", about)])]
@@ -252,14 +260,16 @@ class Doubt:
         if kind == "tf":
             mine = block.partition(".")[0]
             words = family(mine.split("_")[1:])
+            wide = words.union(*(g for g in SAME_JOB if words & g))
             ports = f.get("area") == "rules" or f.get("rule") == "AWS-0107"  # 보안 그룹의 규칙은 rules.py가 자원마다 따로 센다. 위험한 포트가 아님을 아는 것은 세지 않는다. .tofu와 JSON은 자원마다 세지 않는다
             clear = ports and self.dark is not None and file.endswith(".tf") and (file, block) not in self.dark
             keys = [("set", file, block)] + [("sg",)] * ports + ([*(("made", folder, w) for w in words), ("to", places.note(folder)), *([] if clear else [("block", file, block), ("loose", folder), *(("kin", folder, w) for w in words)])] if stays
-                                        else [("open",), ("folder", folder), *(("word", w) for w in words)] if mine else [("tf",)])
+                                        else [("open",), ("folder", folder), *(("word", w) for w in sorted(wide))] if mine else [("tf",)])
         elif kind == "code":
-            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem)] if stays else [("code",)]
+            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem), ("code", "rule", str(f.get("rule"))), ("code", "rule", "?")] if stays else [("code",)]
         elif kind == "compose":
-            keys = [("compose", file, block), ("compose", "folder", folder, ""), ("compose", "about", block)] if stays else [("compose",)]
+            setting = SETTING.get(f.get("rule"), "")  # 포트까지 변수로 여는 일은 드물어 어느 폴더든 본다
+            keys = [("compose", file, block), ("compose", "folder", folder, ""), ("compose", "about", block), ("compose", "set", setting, *[folder] * (setting != "ports"))] if stays else [("compose",)]
         elif kind == "docker":
             keys = [("docker", file, "")] if stays else [("docker",)]
         else:
@@ -278,6 +288,11 @@ def vague(report):
     rows = ((report or {}).get("input") or {}).get("vague", "")
     cut = [x.split("\t") for x in rows.split("\n") if x] if isinstance(rows, str) else None
     return cut if cut is None else {(*x[:3], x[4]): int(x[3]) for x in cut if len(x) == 5 and re.fullmatch(r"[0-9]{1,9}", x[3])}
+
+
+def counted(report):
+    """값을 알 수 없는 자리를 0.6.0의 방법으로 모두 센 점검인가."""
+    return bool(((report or {}).get("input") or {}).get("counted"))
 
 
 def unseen(report):
@@ -300,7 +315,7 @@ def unseen(report):
                 return "빼고 본 폴더(build, dist 등)에 같은 이름의 파일이 있어 옮겨졌는지 알 수 없음"
             if more:
                 return "빼거나 건너뛴 파일이 너무 많아 옮겨졌는지 알 수 없음. Git 저장소로 점검하면 커밋한 파일을 모두 봅니다"
-        if came := (new or {}).get((area, f.get("rule"))):
+        if came := (new or {}).get((area, TWIN.get(f.get("rule"), f.get("rule")))):
             if f.get("file") in came:
                 return "같은 파일에 같은 규칙의 발견이 새로 나와, 고친 것인지 모양만 바뀐 것인지 알 수 없음"
             if to := next((str(k) for k, xs in came.items() if spot(f) in xs), None):
@@ -310,11 +325,16 @@ def unseen(report):
         if area in ("config", "rules", "code"):
             if id(was) not in past:  # 발견마다 다시 풀지 않는다
                 before = vague(was) or {}
+                if not counted(was):  # 앞 버전은 서비스마다 한 줄로 세었다. 그때 센 것보다 늘지 않았으면 새로 생긴 것이 아니다
+                    lump = Counter()
+                    for k, n in before.items():
+                        lump[k[:3]] += n
+                    before |= {k: n for k, n in (now or {}).items() if k[3].startswith("set:") and n <= lump[k[:3]]}
                 past[id(was)] = (was, Doubt([k for k, n in (now or {}).items() if n > before.get(k, 0)], kept, {k[1:3] for k in now or () if k[0] == "sg"} if measured(report["areas"].get("rules") or {}) else None))
             if now is None:
                 return "값을 알 수 없는 설정을 끝까지 세지 못함"
             if hit := past[id(was)][1].where(f):
-                return f"값을 알 수 없는 곳이 {'새로 생겨' if 'vague' in ((was or {}).get('input') or {}) else '있는데 0.4.0의 점검은 이런 곳을 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
+                return f"값을 알 수 없는 곳이 {'새로 생겨' if counted(was) else '있는데 앞 버전의 점검은 이런 곳을 모두 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
         if area == "image_vuln" and (ids := (report["input"].get("image") or {}).get("ids")) and ids == (((was or {}).get("input") or {}).get("image") or {}).get("ids"):
             return "같은 이미지인데 취약점 자료에서 빠짐. 고친 것이 아님"
         return package(f) if area == "deps" else None

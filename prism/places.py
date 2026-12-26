@@ -14,7 +14,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from pathlib import Path, PurePosixPath
 
-MAX_BYTES, MAX_CODE = 10 << 20, 2 << 20
+MAX_BYTES, MAX_CODE, MAX_BOOK = 10 << 20, 2 << 20, 50 << 20
 TF = (".tf", ".tf.json", ".tofu", ".tofu.json")
 # Dockerfile-prod, Dockerfile_prod도 본다. dockerfile_parser.py 같은 코드는 아니다
 DOCKERFILE = re.compile(r"(?i)(?:dockerfile|containerfile)(?:\.(?!dockerignore$|md$).*|[-_](?!.*\.(?:dockerignore|md|rst|txt|html|json|ya?ml|lock|py|go|rs|rb|java|sh|[cm]?[jt]sx?)$).*)?|.*\.(?:dockerfile|containerfile)")
@@ -427,6 +427,8 @@ def look(files, text, seen, tf, broken, late=frozenset()):
                     of, about = f" (module {names[0][:80]})", "to:" + made(os.path.normpath(PurePosixPath(d) / src))
                 elif word not in ("locals", "json"):
                     continue  # provider, output, variable, terraform은 자원의 설정이 아니다
+                if block.startswith("aws_launch_template.") and re.search(r"(?m)^[ \t]*ebs[ \t]*\{", body) and not re.search(r'(?m)^[ \t]*encrypted[ \t]*=[ \t]*"?true', body):
+                    vague["tf", f, f"시작 템플릿의 디스크 암호화는 점검기가 보지 않음{of}", about] += 1  # 서버(aws_instance)의 디스크는 본다. 그리로 옮기면 발견만 사라진다
                 rows, more = asked(d, dull(body))
                 for name, mark in rows:
                     vague["tf", f, f"{name}{of}{mark}", about] += 1
@@ -644,12 +646,54 @@ def shape(root, asks):
     return out
 
 
+def python(cell):
+    """노트북의 칸 하나를 파이썬으로. %matplotlib, !pip처럼 노트북만 아는 줄은 뺀다. 셸이나 다른 언어로 적은 칸은 빈 글."""
+    rows = cell.split("\n")
+    if rows[0].startswith("%%") and rows[0][2:].split()[:1] not in (["time"], ["timeit"], ["capture"], ["prun"], ["python"], ["python3"], ["writefile"]):
+        return ""
+    return "\n".join(re.sub(r"\S.*", "pass", row) if row.lstrip()[:1] in ("%", "!", "?") or row.rstrip()[-1:] == "?" else row for row in rows)
+
+
+def notebooks(root, books, to):
+    """노트북마다 파이썬으로 풀리는 칸을 모아 번호.py에 적는다. 답: 풀지 못한 칸이 있는 노트북 [번호, 수]. 읽지 못한 노트북도 1로 센다."""
+    out = []
+    for n, rel in enumerate(books):
+        lost, good = 0, []
+        try:
+            if (p := Path(root, rel)).stat().st_size > MAX_BOOK:
+                raise ValueError("너무 큼")
+            doc = json.loads(p.read_bytes())
+            about = doc.get("metadata") or {}
+            language = str((about.get("language_info") or {}).get("name") or (about.get("kernelspec") or {}).get("language") or "python").lower()
+            cells = [*(doc.get("cells") or []), *(c for w in doc.get("worksheets") or [] for c in w.get("cells") or [])]
+            for c in cells if language.startswith(("python", "ipython")) else ():
+                if c.get("cell_type") != "code":
+                    continue
+                body = c.get("source", c.get("input")) or ""
+                body = python("".join(body) if isinstance(body, list) else str(body))
+                try:
+                    ast.parse(body)
+                    good.append(body)
+                except (SyntaxError, ValueError, RecursionError, MemoryError):
+                    lost += 1
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError, MemoryError):
+            lost += 1
+        if any(x.strip() for x in good):
+            Path(to, f"{n}.py").write_bytes("\n".join(good).encode("utf-8", "replace"))
+        if lost:
+            out.append([n, lost])
+    return out
+
+
 if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     resource.setrlimit(resource.RLIMIT_CPU, (65, 65))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
     root, given_ = Path(sys.argv[1]), json.loads(Path(sys.argv[2]).read_text())
     if isinstance(given_, list):
         json.dump(shape(root, given_), sys.stdout)
+        sys.exit()
+    if "books" in given_:
+        json.dump(notebooks(root, given_["books"], given_["to"]), sys.stdout)
         sys.exit()
 
     @functools.lru_cache(maxsize=64)

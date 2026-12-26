@@ -266,8 +266,12 @@ def vague(root):
                 many[far] += sum(bool(svc.get(k)) for k in ("extends", "env_file"))
                 many[var] += sum("$" in str(svc.get(k) or "") for k in ("privileged", "cap_add", "network_mode", "pid")) + sum("$" in _port(x)[0] for x in svc.get("ports") or []) \
                     + sum(bool(re.fullmatch(r"\$\w+|\$\{[^}]*\}.*", str(v.get("source") if isinstance(v, dict) else v))) for v in svc.get("volumes") or [])
+                for k, n in {"ports": sum("$" in _port(x)[0] for x in svc.get("ports") or []), "volumes": sum(bool(re.fullmatch(r"\$\w+|\$\{[^}]*\}.*", str(v.get("source") if isinstance(v, dict) else v))) for v in svc.get("volumes") or []),
+                             "namespace": sum("$" in str(svc.get(k) or "") for k in ("network_mode", "pid")), **{k: int("$" in str(svc.get(k) or "")) for k in ("privileged", "cap_add")}}.items():
+                    many["set:" + k, var[1]] += n  # 다른 서비스의 문제를 이 서비스가 변수로 이어받았을 수 있다
                 pairs = svc.get("environment") or {}
-                many[base] += sum(named(k) and str(v).startswith("${") and weak(str(v).partition("-")[2]) for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs]))
+                many[base] += (n := sum(named(k) and str(v).startswith("${") and weak(str(v).partition("-")[2]) for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs])))
+                many["set:password", base[1]] += n
                 used |= {x for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs]) if named(k) for x in re.findall(r"\$\{?(\w+)", str(v))}
             if (near := p.with_name(".env")).is_file() and near.stat().st_size <= MAX_BYTES:
                 many["", "옆의 .env에 적은 쉬운 비밀번호"] += sum((named(k) or k.strip() in used) and weak(v) for k, _, v in (x.partition("=") for x in near.read_text(errors="replace").splitlines()))
