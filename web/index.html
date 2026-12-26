@@ -4,17 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SAC Prism</title>
-  <link rel="icon" href="/prism.svg" type="image/svg+xml">
+  <link rel="icon" href="/img/prism-tab-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/img/prism-tab-64.png" type="image/png" sizes="64x64">
+  <link rel="apple-touch-icon" href="/img/prism-touch.png">
   <script src="/prism.early.js"></script>
-  <script src="/hn/dist/hn-foundation.js" data-hn-auto data-hn-prefix="sac-prism" data-hn-designs="classic" data-hn-design="classic"></script>
+  <!-- 저장해 둔 디자인과 밝기만 첫 그리기 전에 적용한다. 아레나와 한 화면의 파일은 고른 사람만 받는다. 본문 끝의 태그와 data-가 같아야 한다 -->
+  <script src="/hn/dist/hn-boot.js" data-hn-prefix="sac-prism" data-hn-design="classic" data-hn-skins="/hn/dist/skins/{}.css"></script>
   <link rel="preload" href="/hn/fonts/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/hn/dist/hn-fonts.css">
   <link rel="stylesheet" href="/hn/dist/hn-foundation.css">
   <link rel="stylesheet" href="/prism.brand.css">
-  <link rel="stylesheet" href="/prism.theme.css">
 </head>
 <body class="hn">
   <div id="app"></div>
+  <script src="/hn/dist/hn-foundation.js" data-hn-auto data-hn-prefix="sac-prism" data-hn-design="classic" data-hn-skins="/hn/dist/skins/{}.css"></script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

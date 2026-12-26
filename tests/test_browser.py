@@ -619,3 +619,33 @@ def test_sizes_themes_and_keyboard(site, page):
         seen.add(f[0])
         assert f[1] or not f[0], f"포커스가 보이지 않음: {f[0]}"
     assert {"판정과 결정", "판정 보기", "그래프에서 보기"} <= seen
+
+
+def test_four_designs_can_be_chosen_and_stay(site, page):
+    """처음은 클래식이다. '화면 모드'에서 고른 디자인은 다시 열어도 남고, 고르지 않은 디자인의 파일은 받지 않는다(v0.6.0)."""
+    pid = re.search(r"p=([\w-]+)", page.get_by_role("link", name="가상 쇼핑몰", exact=True).get_attribute("href")).group(1)
+    fetched = []
+    page.on("request", lambda r: fetched.append(r.url) if "/skins/" in r.url else None)
+    page.reload()
+    assert page.evaluate("[HN.getDesign(), HN.getDesigns()]") == ["classic", ["ember", "classic", "arena", "dense"]] and fetched == []
+    for design in ("ember", "arena", "dense", "classic"):
+        page.get_by_role("button", name="화면 모드").click()
+        page.locator(f'[data-look="{design}"]').click()
+        expect(page.locator(f'[data-look="{design}"]')).to_have_attribute("aria-pressed", "true")
+        page.keyboard.press("Escape")
+        page.reload()
+        assert page.evaluate("HN.getDesign()") == design
+        img = page.locator(".hn-brand img")
+        expect(img).to_be_visible()
+        assert img.evaluate("e => [e.naturalWidth, getComputedStyle(e).borderRadius, getComputedStyle(e).boxShadow, getComputedStyle(e).borderTopWidth, getComputedStyle(e).backgroundColor]") == [96, "50%", "none", "0px", "rgba(0, 0, 0, 0)"]
+        for w, h in ((1440, 900), (390, 844)) if design != "classic" else ():  # 클래식은 위 시험이 다섯 크기로 본다
+            page.set_viewport_size({"width": w, "height": h})
+            for v in VIEWS:
+                view, _, more = v.partition("?")
+                page.goto(f"{site.url}/#/{view}?p={pid}&{more}")
+                expect(page.locator(".hn-main .hn-h1")).to_be_visible()
+                expect(page.get_by_text("읽는 중")).to_have_count(0)
+                over = page.evaluate("Math.max(document.documentElement.scrollWidth - innerWidth, (m => m.scrollWidth - m.clientWidth)(document.querySelector('.hn-main')))")
+                assert over <= 0, f"{design} {v} {w}px: 가로로 {over}px 넘침"
+        page.set_viewport_size({"width": 1440, "height": 900})
+    assert page.problems == []

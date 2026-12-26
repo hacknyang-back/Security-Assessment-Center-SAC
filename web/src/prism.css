@@ -1,4 +1,5 @@
 /* 공통 디자인(.hn-*) 위에 Prism에 필요한 것만 더한다. 색은 토큰만 쓴다. */
+.hn-brand img { border-radius: 50%; box-shadow: none; } /* 그림이 스스로 둥글고 테두리가 있다 */
 .hn-main > * + * { margin-top: 16px; }
 .hn-main { overflow-wrap: break-word; word-break: keep-all; } .hn-main p { margin-block: 0; } .hn-main p + p { margin-top: 8px; } .hn-main code { overflow-wrap: anywhere; } .hn-main td[data-label="위치"] { min-width: 100px; }
 .hn-main a:not(.hn-btn) { color: var(--hn-brand-text); text-underline-offset: 3px; }
@@ -91,6 +92,14 @@ tr.more > td { background: var(--hn-bg-head); } tr.more > td > * + * { margin-to
 :is(.runs, .hn-panel-body, .stackf) details > * + * { margin-top: 10px; } .hn-panel-body > .facts + h4 { margin-top: 16px; } .hn-panel-body > p + .facts { margin-top: 8px; } .runs summary { cursor: pointer; } .tag { margin-left: 4px; } .how { margin: 12px 0 14px; padding-left: 20px; display: grid; gap: 10px; }
 
 .login { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--hn-bg-page); } .login form { width: min(400px, 100%); padding: 28px; display: grid; gap: 14px; } .login p { margin: 0; } .login .hn-btn { justify-content: center; }
+
+/* 한 화면(dense): 본문에 여백이 없는 디자인이라, 카드 밖에 놓인 것(거르기, 안내, 카드 화면의 머리)에 바탕과 여백을 준다. 칸 사이는 공통 디자인처럼 1px 선이다 */
+:root[data-skin="dense"] {
+  :is(.hn-main, .kc-page, .kc-list) > * + *, .hn-panel + .hn-panel { margin-top: 1px; } .graph { gap: 1px; }
+  :is(.hn-main, .kc-page) > :not(.hn-page-head, .hn-panel, .hn-bento, .hn-block, .graph, .kc-page, .kc-lesson, .note, [data-part]) { padding: 8px 12px; background: var(--hn-bg-panel); max-width: none; }
+  :is(.hn-main, .kc-page) > .note { max-width: none; border-radius: 0; } .kc-page > .kc-jump { padding-block: 2px; } .kc-page > .kc-lesson { border-radius: 0; padding: 14px 16px; }
+  .kc-list > * { margin-bottom: 10px; }
+}
 
 @media (max-width: 1180px) { .graph.open { grid-template-columns: minmax(0, 1fr); } .graph > .hn-panel:nth-child(2) .hn-panel-body { max-height: none; } }
 @media (max-width: 860px) {
