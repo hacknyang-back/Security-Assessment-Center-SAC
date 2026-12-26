@@ -11,9 +11,16 @@
 | 3B | AWS의 실제 설정을 읽기 전용으로 모아 보기, Terraform 선언과 비교 | 끝(v0.4.0). 진짜 계정에서는 확인 전 |
 | 3C | Kubernetes 클러스터와 네이버 클라우드의 실제 설정을 읽기 전용으로 모아 보기 | 끝(v0.4.0). 진짜 클러스터와 계정에서는 확인 전 |
 | 진짜 자료 | 새 기능 없이, 지금 있는 기능이 진짜 저장소와 도구 결과에서 맞는지 확인하고 고치기 | 끝(v0.5.0). 실제 Docker, CodeQL, 진짜 클라우드 계정은 확인 전 |
+| 정리와 발행 준비 | "고쳐짐"이 틀리던 다섯 가지, 디자인 넷(HSF 1.3.0), 프리즘 그림, Apache-2.0, 발행 문 | 끝(v0.6.0) |
 | 4 이후 | 고객 평가, 협업, 수업, 출시 | 시작 전 |
 
 2B, 3B, 3C는 2026년 12월 24일에 저장소 주인이 모두 승인해 v0.4.0으로 묶었습니다. 4 이후는 한 반에서 써 보고 정하며, 아직 승인되지 않았습니다.
+
+## v0.6.0에서 배운 것
+
+- **막는 고침은 막지 말아야 할 것도 막습니다.** "고쳐짐"이라고 잘못 말하던 다섯 가지를 막고 시험도 모두 통과했는데, 처음 보는 검토자가 0.5.0과 나란히 돌려 보니 정말 고친 것까지 의심하는 곳이 일곱 군데 있었습니다. 우리가 만든 "정말 고친 경우"의 시험은 우리가 떠올린 것뿐이었습니다.
+- 개인키의 본문에는 공개키와 똑같은 줄이 들어 있습니다. 한 줄이 남았다고 열쇠가 남은 것이 아닙니다.
+- 정하지 않은 라이선스는 "마음대로 쓰세요"가 아니라 "쓰지 마세요"입니다. 그리고 짧은 인용에도 저마다의 라이선스가 있습니다. GPL만 찾다가 LGPL, SSPL, 회사의 조건까지 나왔습니다.
 
 ## v0.5.0에서 배운 것
 
@@ -33,8 +40,7 @@ v0.4.0까지는 우리가 만든 견본으로만 시험했습니다. 견본에�
 
 1. 2027년 3월에 실제로 써 보며 확인하기. [docs/TO_VERIFY.md](docs/TO_VERIFY.md)의 확인하지 못한 항목 가운데 실제 Docker(이미지 A23, 서버 수집기)와 소유한 공개 사이트 한 곳, 진짜 AWS 계정과 클러스터 하나, Windows 브라우저가 먼저입니다.
 2. 남은 오탐. 코드 점검의 규칙이 한 줄만 보고 적는 것이라, 파일 안에서 증명되지 않는 것은 그대로 남겨 두었습니다([docs/TO_VERIFY.md](docs/TO_VERIFY.md)).
-3. Prism 자체의 라이선스 결정. 지식센터의 수정 코드 인용 가운데 GPL 프로젝트의 것이 있어 함께 살핍니다([prism/knowledge/SOURCES.md](prism/knowledge/SOURCES.md)).
-4. 지식센터 자료의 갱신과, 기본 카드의 한국어 요약을 사람이 읽어 보기.
+3. 지식센터 자료의 갱신과, 기본 카드의 한국어 요약을 사람이 읽어 보기.
 
 ## 개발을 이어서 하는 방법
 
@@ -44,6 +50,7 @@ python3.12 -m venv .venv && .venv/bin/pip install --require-hashes -r requiremen
 .venv/bin/python -m prism tools install && .venv/bin/python -m prism tools db   # 약 2.1GB
 .venv/bin/playwright install chromium-headless-shell
 .venv/bin/python -m pytest tests
+git -c alias.gate='!sh memory/gate.sh' gate start   # 발행 문(CLAUDE.md)
 ```
 
 판정 규칙을 바꾸기 전에 [docs/CONTRACT.md](docs/CONTRACT.md)와 [docs/DECISIONS.md](docs/DECISIONS.md)를 읽으세요. 아래는 판정 엔진이 지켜야 하는 요구이며 `tests/test_judge.py`, `tests/test_review.py`, `tests/test_release.py`가 확인합니다. 시험의 기대값을 낮춰 통과시키지 않습니다.

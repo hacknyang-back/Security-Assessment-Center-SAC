@@ -123,11 +123,12 @@ def test_commands_are_read_word_by_word():
     read = lambda name, body: places.orders([name], lambda f: body)  # noqa: E731
     assert read("a.sh", "terraform plan -var-file=x.tfvars -var a=1 --var='b=[\"x\", \"y\"]' -var=\"c=\\\"z\\\"\"\nexport TF_VAR_d='4'; echo $TF_VAR_e\n")[0] == {"a": {"1"}, "b": {"[xy]"}, "c": {"z"}, "d": {"4"}}
     assert read("run.py", 'run(["terraform", "apply", "-var", "p=true"])\n')[0] == {"p": {"true"}}
-    assert read("b.sh", "helm install a . --set a.b=1,c={x,y},ports[0]=22 --set 'd.e=f\\,g'\n")[1] == {"b": {"1"}, "c": {"{xy}"}, "ports": {"22"}, "e": {"fg"}}
+    assert read("b.sh", "helm install a . --set a.b=1,c={x,y},ports[0]=22 --set 'd.e=f\\,g'\n")[1] == {"b": {(("a", "b"), "1")}, "c": {(("c",), "{xy}")}, "ports": {(("ports",), "22")}, "e": {(("d", "e"), "fg")}}
     assert read("c.sh", "sam deploy --parameter-overrides 'ParameterKey=A,ParameterValue=1 ParameterKey=B,ParameterValue=2' --region x=y\n")[2] == {"A": {"1"}, "B": {"2"}}
     assert read("samconfig.yaml", "default:\n  deploy:\n    parameters:\n      parameter_overrides:\n        - A=1\n        - B=2\n      region: x\n")[2] == {"A": {"1"}, "B": {"2"}}
+    assert places.preset("a:\n  b:\n    c: 1\n    d: 2\nb:\n  c: 3\nl:\n- c: 4\n", ("a", "b", "c")) == ["c: 1"] and places.preset("b:\n  c: 3\n", ("sub", "b", "c")) == ["c: 3"] and places.preset("a:\n  c: 1\n", ("a", "b", "c")) == []
     t = time.monotonic()
-    for body in ("-var " * 300_000, "-var '" * 200_000, "--set helm " * 100_000, "-var a=" + '\\"' * 400_000, "TF_VAR_a=" * 200_000, "parameter_overrides " * 100_000, "parameter_overrides" + " A=1" * 200_000, '" ,' * 300_000):
+    for body in ("helm --set a" + "," * 900_000, "TF_VAR_a-" * 100_000, "helm --set " + "{" * 300_000 + "a," * 300_000, "-var " * 300_000, "-var '" * 200_000, "--set helm " * 100_000, "-var a=" + '\\"' * 400_000, "TF_VAR_a=" * 200_000, "parameter_overrides " * 100_000, "parameter_overrides" + " A=1" * 200_000, '" ,' * 300_000):
         read("a.sh", body)
     assert time.monotonic() - t < 30
 
@@ -251,3 +252,102 @@ def test_one_resource_moved_out_of_a_json_stack_is_not_fixed(tmp_path, name, ind
 def test_a_fix_inside_a_json_stack_is_confirmed(tmp_path, after, indent):
     out, vague = verdicts(tmp_path, "AWS-0107", {"t.json": stack({"A": WORLD, "B": INNER}, indent=indent)}, {k: stack(v, ["C"] if "$C" in v.values() else (), indent=indent) for k, v in after.items()})
     assert out == {("verified", None)}, (out, vague)
+
+
+# ---- 6. 검토에서 나온 것: 위를 고치며 정말 고친 것까지 의심하게 된 자리(앞쪽), 비슷한데 아직 놓치던 모양(뒤쪽)
+def sh(*args, given=None):
+    return subprocess.run(args, input=given, capture_output=True, text=True, check=True).stdout
+
+
+def halves(kind):
+    """(개인키, 같은 열쇠의 공개키). 개인키의 본문에는 공개키와 같은 줄이 들어 있을 수 있다."""
+    with tempfile.TemporaryDirectory() as d:
+        if kind == "ec":
+            key = sh("openssl", "ecparam", "-genkey", "-name", "prime256v1", "-noout")
+            return key, sh("openssl", "ec", "-pubout", given=key)
+        if kind == "pkcs8":
+            key = sh("openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048")
+            (p := Path(d, "k")).write_text(key)
+            p.chmod(0o600)
+            return key, sh("ssh-keygen", "-y", "-f", str(p))
+        sh("ssh-keygen", "-q", "-t", kind, *(["-b", "2048"] if kind == "rsa" else []), "-N", "", "-C", "deploy", "-f", d + "/k")
+        return Path(d, "k").read_text(), Path(d, "k.pub").read_text()
+
+
+@need_tools
+@pytest.mark.parametrize("kind", ["rsa", "ed25519", "ec", "pkcs8"])
+def test_the_public_half_is_not_a_leftover_of_the_private_key(tmp_path, kind):
+    key, public = halves(kind)
+    one, two, got = change(tmp_path, {"keys/id": key, "keys/id.pub": public, "a.txt": "x\n"}, {"a.txt": "y\n"}, ["keys/id"])
+    assert two["secrets"]["source"] == [] and {x["change"] for x in got if x["finding"]["area"] == "source"} == {"verified"}
+
+
+CI = {"c/Chart.yaml": CHART["c/Chart.yaml"], "c/templates/p.yaml": CHART["c/templates/p.yaml"].replace("image: x:1", "image: x:{{ .Values.image.tag }}") + "---\n{{ if .Values.ingress.enabled }}\napiVersion: v1\nkind: Service\nmetadata:\n  name: s\nspec:\n  ports: [{port: 80}]\n{{ end }}\n"}
+VALUES = "image:\n  tag: \"%s\"\npod:\n  priv: %s\ningress:\n  enabled: true\n%s"
+SOCK = "services:\n  proxy:\n    image: traefik:3\n%s"
+RUN = "on: push\njobs:\n  d:\n    steps:\n    - run: %s\n"
+STILL = {
+    "노트북이 수백 개": ("B301", {"app/a.py": PICKLE, **{f"course/week{i:03d}/lecture_{i:03d}_exercise.ipynb": BOOK("import pickle, random\n", "pickle.load(open('f','rb'))\nrandom.random()\n", "assert 1\n") for i in range(350)}}, {"app/a.py": "import json\n"}),
+    "명령은 이미지의 판만 바꿈": ("KSV-0017", {**CI, "c/values.yaml": VALUES % ("1.0", "true", ""), "deploy.sh": "helm upgrade a ./c --set image.tag=$GIT_SHA\n"}, {"c/values.yaml": VALUES % ("1.1", "false", "")}),
+    "명령이 주는 값이 기본값과 같고, 이름만 같은 다른 값을 더함": ("KSV-0017", {**CI, "c/values.yaml": VALUES % ("1.0", "true", ""), "deploy.sh": "helm upgrade a ./c --set ingress.enabled=true\n"}, {"c/values.yaml": VALUES % ("1.0", "false", "metrics:\n  enabled: false\n")}),
+    "따옴표 안의 TF_VAR": ("AWS-0180", {"main.tf": BY_VAR % "true", "ci.yml": RUN % 'echo "TF_VAR_p=true" >> "$GITHUB_ENV"'}, {"main.tf": BY_VAR % "false", "ci.yml": RUN % 'echo "TF_VAR_p=false" >> "$GITHUB_ENV"'}),
+    "소켓을 지우고, 자료 폴더만 변수인 서비스를 더함": ("compose-docker-socket", {"compose.yml": SOCK % '    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]\n'}, {"compose.yml": SOCK % '  db:\n    image: mysql:8\n    volumes: ["${DATA_DIR}:/var/lib/mysql"]\n'}),
+    "TF_VAR_가 끝없이 이어진 파일": ("AWS-0180", {"main.tf": DBTF, "x.sh": "TF_VAR_a-" * 17_000}, {"main.tf": DBTF.replace("true", "false")}),
+    "쉼표가 끝없이 이어진 파일": ("AWS-0180", {"main.tf": DBTF, "x.sh": "helm --set a" + "," * 900_000}, {"main.tf": DBTF.replace("true", "false")}),
+}
+
+
+@need_tools
+@pytest.mark.parametrize("name", STILL)
+def test_a_real_fix_is_still_confirmed(tmp_path, name):
+    out, vague = verdicts(tmp_path, *STILL[name])
+    assert out == {("verified", None)}, (out, str(vague)[:500])
+
+
+def test_looking_for_leftovers_does_not_take_minutes(tmp_path):
+    (tmp_path / "r").mkdir()
+    row = "".join(f'"{WORD()}","{i}","x y"\n' for i in range(2000))
+    for n in range(3):
+        (tmp_path / "r" / f"{n}.csv").write_text(row * 200)  # 7MB씩
+    (tmp_path / "ask").write_text(json.dumps({"key": "00" * 32, "tags": [], "raw": [[WORD(), "t"]]}))
+    begin = time.monotonic()
+    r = subprocess.run(["python3", "-I", str(Path(places.__file__).with_name("odd.py")), "words", str(tmp_path / "ask"), str(tmp_path / "r")], capture_output=True, text=True)
+    assert r.returncode == 0 and time.monotonic() - begin < 8, (r.stderr[-300:], time.monotonic() - begin)
+
+
+GH = "on: push\njobs:\n  d:\n    steps:\n    - uses: aws-actions/aws-cloudformation-github-deploy@v1\n      with:\n        name: a\n        template: t.yaml\n        parameter-overrides: %s\n"
+NOT_YET = {
+    "GitHub Actions에서 쉼표로 이어 준 값": ("AWS-0107", {"t.yaml": SAM % "0.0.0.0/0", ".github/workflows/d.yml": GH % '"Stage=prod,C=0.0.0.0/0"'}, {"t.yaml": SAM % "10.0.0.0/8"}),
+    "앞에 ${{ }}가 있는 값": ("AWS-0107", {"t.yaml": SAM % "0.0.0.0/0", ".github/workflows/d.yml": GH % "Stage=${{ env.STAGE }},C=0.0.0.0/0"}, {"t.yaml": SAM % "10.0.0.0/8"}),
+    "앞에 $(명령)이 있는 값": ("AWS-0107", {"t.yaml": SAM % "0.0.0.0/0", "deploy.sh": "aws cloudformation deploy --parameter-overrides Tag=$(git rev-parse HEAD) C=0.0.0.0/0\n"}, {"t.yaml": SAM % "10.0.0.0/8"}),
+    "이름과 값을 두 줄로 적은 TF_VAR": ("AWS-0180", {"main.tf": BY_VAR % "true", "job.yaml": 'steps:\n- env:\n  - name: TF_VAR_p\n    value: "true"\n'}, {"main.tf": BY_VAR % "false"}),
+    "디스크를 적지 않은 시작 템플릿으로": ("AWS-0131", {"web/main.tf": 'resource "aws_instance" "web" {\n  ami = "ami-1"\n}\n', "x.tf": "locals { a = 1 }\n"}, {"asg/lt.tf": 'resource "aws_launch_template" "web" {\n  image_id = "ami-1"\n}\n'}, ["web/main.tf"]),
+    "%time 뒤의 코드": ("B301", {"app/a.py": PICKLE}, {"app/a.py": "import json\n", "notes/x.ipynb": BOOK("import pickle\n", "%time m = pickle.loads(x)\n")}),
+    "?로 끝나는 주석이 붙은 코드": ("B301", {"app/a.py": PICKLE}, {"app/a.py": "import json\n", "notes/x.ipynb": BOOK("import pickle\n", "m = pickle.loads(x)  # safe?\n")}),
+}
+
+
+@need_tools
+@pytest.mark.parametrize("name", NOT_YET)
+def test_close_relatives_are_not_called_fixed(tmp_path, name):
+    out, vague = verdicts(tmp_path, *NOT_YET[name])
+    assert {c for c, _ in out} == {"incomparable"}, (out, vague)
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+@pytest.mark.parametrize("shape", ["한 줄로", "들여 씀"])
+def test_a_key_body_in_another_layout_is_still_a_key(tmp_path, shape, how):
+    key = made("rsa")
+    rows = key.splitlines()[1:]
+    then = "KEY=" + "".join(rows[:-1]) + "\n" if shape == "한 줄로" else "key: |\n" + "".join(f"  {x}\n" for x in rows)
+    got, _, _ = secrets_of(tmp_path, how, {"id.txt": key}, {"id.txt": then})
+    assert "verified" not in got
+
+
+@need_tools
+@pytest.mark.parametrize("how", ["Git", "폴더"])
+def test_a_value_split_with_two_kinds_of_quotes_is_still_there(tmp_path, how):
+    w = WORD()
+    got, _, _ = secrets_of(tmp_path, how, {"conf.py": f'db_password = "{w}"\n'}, {"conf.py": f"""t = "{w[:9]}" + '{w[9:]}'\n"""})
+    assert "verified" not in got

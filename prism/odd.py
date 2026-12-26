@@ -147,9 +147,10 @@ def spell(data):
 
 GLUE = re.compile(rb"[ \t\r\n]*(?:[+.&~]|\|\||\\)?[ \t\r\n]*")  # 두 글을 하나로 잇는 것: "ab" + "cd", 'ab' . 'cd', "ab" "cd"
 VALUE = re.compile(rb"(?m)^[^=:\r\n]{1,80}[=:][ \t]*([^\s\"'`#]{3,490})[ \t]*\r?$")  # .env나 YAML에 따옴표 없이 적은 값
+TEXT = re.compile(rb""""[^"\n]{1,500}"|'[^'\n]{1,500}'|`[^`\n]{1,500}`""")
 PACK = re.compile(rb"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{14,}={0,2}")
 MIX = re.compile(rb"(?<![A-Za-z0-9])(?=[A-Za-z]{0,99}[0-9])(?=[0-9]{0,99}[A-Za-z])[A-Za-z0-9]{11,100}(?![A-Za-z0-9])")
-TRIES, WIDEST, SPENT = 30_000_000, 20 << 20, 240  # 앞뒤를 하나씩 떼어 보는 횟수, 나누어 적은 것 등을 보는 파일의 크기, 쓴 시간(초)의 한도. 넘으면 이런 모양만 보지 않는다. 그대로 적힌 값은 끝까지 찾는다
+TRIES, WIDEST, SPENT = 30_000_000, 1 << 20, 120  # 앞뒤를 하나씩 떼어 보는 횟수, 나누어 적은 것 등을 보는 파일의 크기, 쓴 시간(초)의 한도. 넘으면 이런 모양만 보지 않는다. 그대로 적힌 값은 끝까지 찾는다
 LINE = rb"[ \t]*[A-Za-z0-9+/]{16,}={0,2}[ \t]*"
 ENDS = [x + b"PRIVATE KEY-----" for x in (b"", b"RSA ", b"EC ", b"DSA ", b"OPENSSH ", b"ENCRYPTED ")]
 BODY = re.compile(rb"(?m)^[ \t]*[A-Za-z0-9+/]{40,}={0,2}[ \t]*(\r?\n)(?:" + LINE + rb"\r?\n|[ \t]*[A-Za-z0-9+/]{1,15}={0,2}[ \t]*\r?\n(?=[ \t]*(?:-----END|[^A-Za-z0-9+/ \t]|\r?\n|\Z)))*([ \t]*-----END [A-Z ]*PRIVATE KEY-----)?")
@@ -157,9 +158,9 @@ FLAT = re.compile(rb"[A-Za-z0-9+/]{40,}={0,2}(?:(?:\\r)?\\n[A-Za-z0-9+/]+={0,2})
 
 
 def body(key):
-    """개인키의 본문에서 이 열쇠에만 있는 줄들. 첫 줄은 같은 종류의 열쇠가 모두 같을 수 있어(OpenSSH) 다른 줄이 있으면 뺀다."""
+    """개인키의 본문 줄들. **모두** 있어야 열쇠가 남은 것이다. 첫 줄은 같은 종류의 열쇠가 모두 같을 수 있고(OpenSSH), 앞쪽이나 뒤쪽 몇 줄은 공개키에도 그대로 들어 있다."""
     rows = [x.strip() for x in re.split(rb"\\r|\\n|[\r\n]", key) if re.fullmatch(LINE, x)]
-    return [x for x in rows[1:] if len(x) >= 32] or [x for x in rows if len(x) >= 40][:1]
+    return set(rows) if any(len(x) >= 40 for x in rows) else set()
 
 
 def packed(value):
@@ -189,6 +190,11 @@ def joined(data):
                 if n + k + 1 < len(at) and at[n + k] - at[n] <= 1000 and (two := part(n + k)) and min(len(one), len(two)) >= 3 and not re.search(rb"\s", one + two):
                     yield one + two, at[n]
                     yield two + one, at[n]
+    ends, whole = [(m.start(), m.end(), m[0][1:-1]) for m in TEXT.finditer(data)], b""
+    for (_, last, one), (begin, _, two) in zip(ends, ends[1:]):  # 따옴표의 종류가 달라도: "ab" + 'cd'
+        whole = (whole or one) + two if begin - last <= 80 and len(whole) <= 500 and GLUE.fullmatch(data, last, begin) else b""
+        if whole:
+            yield whole, begin
     rows = [(m[1], m.start()) for m in VALUE.finditer(data)]
     for n, (one, at) in enumerate(rows):
         for two, _ in rows[n + 1:n + 4]:
@@ -229,8 +235,11 @@ def rebuilt(data):
         end, line = m[2], m[1] or b"\\n"
         text = m[0] if not end else m[0][:-len(end)]
         text, pad = text.rstrip(b"\r\n") if m.re is BODY else text.removesuffix(m[1] or b""), re.match(rb"[ \t]*", text)[0]
+        flat = b"".join(re.split(rb"\\r|\\n|\s", text))  # 들여 쓰거나 한 줄로 이었으면 처음의 모양을 모른다. 열쇠를 만드는 도구가 줄을 나누는 길이로 다시 나눈다
         for kind in ENDS if not end else (end.strip()[9:],):
             yield b"-----BEGIN " + kind + line + text + line + pad + b"-----END " + kind, m.start()
+            for wide_ in (64, 70):
+                yield b"\n".join([b"-----BEGIN " + kind, *(flat[n:n + wide_] for n in range(0, len(flat), wide_)), b"-----END " + kind]), m.start()
 
 
 def words(ask, roots):

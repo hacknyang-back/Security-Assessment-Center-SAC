@@ -29,6 +29,34 @@ PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화�
 
 모든 버전에서 나온 결함은 실패하는 시험으로 재현한 뒤 고쳤습니다. v0.5.0에서 찾고 고친 것은 바로 아래와 "보안 검토(v0.5.0)"에, v0.4.0의 것은 "고친 약점(v0.4.0)"에 있습니다.
 
+## v0.6.0에서 고친 약점
+
+0.5.0의 "고쳐짐"에는 드물게 틀리는 자리가 남아 있었습니다. 0.5.0을 내며 비공개 메모에 적어 두었던 것이고, 모두 2026년 12월 26~27일에 고쳤습니다. 하나씩, **고치기 전에 실패하는 시험을 먼저 만들고**, 고친 뒤에는 정말 고친 문제가 여전히 "재점검으로 확인됨"으로 남는지도 함께 시험했습니다. 시험은 모두 `tests/test_really_fixed.py`에 있습니다.
+
+| 무엇으로 찾았나 | 무엇이 문제였나 | 어떻게 고쳤나 | 시험 |
+|---|---|---|---|
+| 0.5.0의 검토 | 서버를 시작 템플릿으로, 파이썬 코드를 노트북으로, Compose의 한 서비스에서 다른 서비스로 문제를 옮기고 값을 변수로 적으면 "고쳐짐"이 되었음. 이름에 같은 낱말이 없고, 점검기는 노트북을 읽지 않음 | 같은 일을 하는 자원의 묶음을 정하고, 노트북에 걸린 규칙과 서비스가 변수로 적은 설정을 "값을 알 수 없는 자리"로 셈 | `test_moving_it_to_another_kind_of_place_is_not_fixing_it`, `test_a_fix_beside_another_kind_of_place_is_confirmed` |
+| 0.5.0의 검토 | 변수의 기본값만 고치고, `terraform apply -var`나 `helm --set`처럼 배포하는 명령에는 위험한 값을 그대로 두면 "고쳐짐"이 되었음 | 저장소의 스크립트, 워크플로, `samconfig.toml`에 적힌 값을 읽어 기본값과 견줌. 명령은 실행하지 않음 | `test_a_value_given_by_the_command_is_not_fixed_by_the_default`, `test_other_commands_do_not_hide_a_fix` |
+| 0.5.0의 검토 | 개인키에서 `-----BEGIN` 줄만 지우면 규칙에 걸리지 않아 "고쳐짐"이 되었음. 본문이 있으면 누구나 되살릴 수 있음 | 본문의 줄이 모두 남아 있으면 남은 것. 원문이 없는 자료에서는 머리말을 붙여 되돌린 뒤 지문을 견줌 | `test_a_key_without_its_first_line_is_still_a_key`, `test_a_new_key_of_the_same_kind_is_not_the_old_one` |
+| 0.5.0의 검토 | 비밀값을 둘로 나누거나, base64로 바꾸거나, 앞뒤에 글자를 붙이면 "고쳐짐"이 되었음 | 이은 것, 푼 것, 앞뒤를 뗀 것까지 지문을 만들어 견줌 | `test_a_value_written_another_way_is_still_there`, `test_a_value_that_is_really_gone_is_confirmed` |
+| 0.5.0의 검토 | JSON으로 적은 CloudFormation에서 자원 하나만 다른 파일로 옮기면 "고쳐짐"이 되었음. 파일이 남아 있어서 그 안에서 고친 줄 알았음 | 자원마다 이름을 남겨, 파일이 아니라 자원이 있는지를 봄 | `test_one_resource_moved_out_of_a_json_stack_is_not_fixed`, `test_a_fix_inside_a_json_stack_is_confirmed` |
+
+### 고친 뒤의 검토에서 나온 것
+
+다 고친 다음 이 코드를 처음 보는 검토자(AI)가 0.5.0과 나란히 돌려 보았습니다. **놓치던 것을 막으려다, 정말 고친 것까지 의심하게 된 곳**이 일곱 군데 나왔습니다. "고쳐짐"을 아끼기만 하면 틀리지는 않지만, 그러면 아무도 결과를 믿지 않게 됩니다. 발행하기 전에 모두 고쳤습니다.
+
+| 무엇이 문제였나 | 어떻게 고쳤나 | 시험 |
+|---|---|---|
+| 개인키를 지우고 공개키만 남겼는데 "값이 남아 있음"이라고 했음. 개인키의 본문에는 공개키와 똑같은 줄이 들어 있음 | 본문의 줄이 하나가 아니라 **모두** 있을 때만 남은 것으로 봄 | `test_the_public_half_is_not_a_leftover_of_the_private_key` |
+| 노트북이 수백 개면 적을 자리가 넘쳐 어떤 것도 "고쳐짐"이 되지 못했음 | 많으면 규칙마다 한 줄로 모음 | `test_a_real_fix_is_still_confirmed` |
+| `--set image.tag=…`처럼 배포할 때마다 바뀌는 값이나, 이름만 같은 다른 자리의 값 때문에 고친 것을 의심했음 | 이름이 아니라 자리(`a.b.c`) 전체를 견주고, 이미지의 판과 개수는 `latest`일 때만 봄 | 같은 시험 |
+| `echo "TF_VAR_p=false" >> …`에서 닫는 따옴표 뒤까지 값으로 읽었음 | 명령이 든 따옴표 앞에서 멈춤 | 같은 시험 |
+| Docker 소켓을 지우면서 `${DATA_DIR}:/var/lib/mysql`을 쓰는 서비스를 더하면 소켓을 옮긴 것으로 봤음 | 소켓이 들 수 있는 자리에 붙인 것만 셈 | 같은 시험 |
+| 큰 CSV 파일 셋이 있는 저장소의 점검이 10초에서 65초로 느려졌음 | 나누어 적은 모양은 1MB까지의 파일에서만, 120초까지만 찾음 | `test_looking_for_leftovers_does_not_take_minutes` |
+| 일부러 쉼표나 `TF_VAR_`를 끝없이 적은 파일 하나로 설정 점검이 1분을 넘겨 "일부 확인"이 되었음 | 길이에 비례하는 시간만 쓰도록 바꿈 | `test_commands_are_read_word_by_word` |
+
+같은 검토에서 다섯 가지와 비슷한데 아직 놓치던 모양도 나왔고, 그 가운데 GitHub Actions의 쉼표로 이은 파라미터, `$(명령)` 뒤의 값, 디스크를 적지 않은 시작 템플릿, `%time` 뒤의 코드, 들여 쓰거나 한 줄로 이은 개인키, 따옴표를 섞어 나눈 값을 함께 고쳤습니다(`test_close_relatives_are_not_called_fixed`, `test_a_key_body_in_another_layout_is_still_a_key`, `test_a_value_split_with_two_kinds_of_quotes_is_still_there`).
+
 ## 진짜 자료로 확인한 것(v0.5.0)
 
 v0.4.0까지의 시험은 모두 통과했지만, 자료가 전부 우리가 만든 견본이었습니다. 이번에는 우리가 만든 공개 저장소 셋(Python, TypeScript, Rust)을 새로 받아 읽기만 했고, 나온 것을 하나씩 코드와 대조했습니다. 그 저장소에서 나온 문제는 여기에 적지 않고 주인에게만 알렸습니다.

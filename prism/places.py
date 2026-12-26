@@ -257,10 +257,10 @@ def used(files, text):
 
 # 배포하는 명령을 적는 파일: 셸, Makefile, 자동 실행(CI), .env, 이름에 점이 없는 실행 파일
 ORDERS = re.compile(r"(?i)(?:.*\.(?:sh|bash|zsh|ps1|bat|cmd|mk|ya?ml|toml|env|groovy|py)|package\.json|\.env.*|jenkinsfile.*|[^.]+)")
-SHELL = r"""(?:[^\s"'\\;|&]|\\?"(?:[^"\\\n]|\\[^"\n])*\\?"|'[^'\n]*'|\\\S)+"""  # 셸이 한 낱말로 읽는 것
+SHELL = r"""(?:\$\{\{[^}\n]*\}\}|\$\([^()\n]*\)|[^\s"'\\;|&]|\\?"(?:[^"\\\n]|\\[^"\n])*\\?"|'[^'\n]*'|\\\S)+"""  # 셸이 한 낱말로 읽는 것
 GAP = r"""(?:=|["']?(?:[ \t]|\\\r?\n)+)"""
 VAR = re.compile(rf"""(?<![\w-])--?var{GAP}(?:"([A-Za-z_][\w-]*)=((?:[^"\\\n]|\\.)*)"|'([A-Za-z_][\w-]*)=([^'\n]*)'|([A-Za-z_][\w-]*)=({SHELL}))""")
-TF_VAR = re.compile(rf"""\bTF_VAR_([A-Za-z_][\w-]*)["'\]]*[ \t]*(?:[:?]?=|:)[ \t]*({SHELL})""")
+TF_VAR = re.compile(rf"""\bTF_VAR_([A-Za-z_][\w-]{{0,100}})["'\]]*(?:[ \t]*(?:[:?]?=|:)[ \t]*|[ \t]*\r?\n[ \t]*value:[ \t]*)({SHELL})""")
 SET = re.compile(rf"""(?<![\w-])--set(?:-string|-json|-literal)?{GAP}({SHELL})""")
 OVERRIDES = re.compile(r"(?i)parameter[-_]overrides")
 PAIR = re.compile(rf"""(?:[\s"'\\\[,=:]|-[ \t])*(\w+)=({SHELL})""")
@@ -272,6 +272,47 @@ def bare(word):
     return even(word.replace("\\", ""))
 
 
+def said(body, m, n):
+    """배포하는 명령에서 찾은 낱말. 따옴표 안에 적은 명령(echo "TF_VAR_p=true" >> …)이면 그 따옴표 앞까지."""
+    word, row = m[n], body[max(body.rfind("\n", 0, m.start(n)) + 1, m.start(n) - 2000):m.start(n)]
+    for q in "\"'":
+        if len(re.findall(rf"(?<!\\){q}", row)) % 2:
+            word = re.split(rf"(?<!\\){q}", word)[0]
+    return word
+
+
+def commas(word):
+    """{a,b}와 \\, 안의 쉼표는 두고 쉼표로 나눈다."""
+    out, deep, last = [], 0, 0
+    for m in re.finditer(r"\\.|[{},]", word):
+        deep += {"{": 1, "}": -1}.get(m[0], 0)
+        if m[0] == "," and deep <= 0:
+            out.append(word[last:m.start()])
+            last = m.end()
+    return [*out, word[last:]]
+
+
+# 이미지의 판이나 개수. 배포할 때마다 바뀌고, 문제가 되는 것은 latest뿐이다
+PLAIN = re.compile(r"(?i)(?:image)?_?-?(?:tag|digest|version|revision|commit|sha|replicas?|replica_?-?count)")
+
+
+def preset(body, path):
+    """values.yaml에서 a.b.c 자리에 적은 줄과 그 아래. 없으면 []. 딸린 차트에 주는 값은 차트의 이름을 떼고도 찾는다."""
+    rows, at = named(body)
+    deep = lambda row: len(row) - len(row.lstrip(" -"))  # noqa: E731
+    stop = lambda n: next((k for k in range(n + 1, len(rows)) if rows[k].strip() and deep(rows[k]) <= deep(rows[n])), len(rows))  # noqa: E731
+    for names in (path, path[1:]):
+        begin, end, n = 0, len(rows), None
+        for name in names:
+            inside = [k for k in at.get(name, ()) if begin <= k < end]
+            if not (n := min(inside, key=lambda k: deep(rows[k]), default=None)) and n != 0:
+                break
+            begin, end = n + 1, stop(n)
+        if n is not None and names:
+            return [" ".join(x.split()) for x in rows[n:end] if x.strip() and x.strip()[0] != "#"]
+    return []
+
+
 def orders(files, text):
     """배포하는 명령에서 바로 주는 값: (Terraform의 변수, 차트의 값, CloudFormation의 파라미터) 저마다 {이름: 값들}. 셸의 변수로 주면 그 이름이 값이 되어 기본값과 다르다.
     어느 폴더에 쓰는 명령인지는 알 수 없어 이름만 견준다."""
@@ -280,13 +321,13 @@ def orders(files, text):
         if not ORDERS.fullmatch(PurePosixPath(f).name) or not re.search(r"TF_VAR_|-var|--set|(?i:parameter[-_]overrides)|ParameterKey=", body := text(f)):
             continue
         body = re.sub(r"""(["'])[ \t]*,[ \t]*\1""", " ", body)  # ["terraform", "apply", "-var", "p=true"]
-        for k, v in [(m[1] or m[3] or m[5], m[2] or m[4] or m[6] or "") for m in VAR.finditer(body)] + TF_VAR.findall(body):
+        for k, v in [(m[1] or m[3] or m[5], m[2] or m[4] or (m[6] and said(body, m, 6)) or "") for m in VAR.finditer(body)] + [(m[1], said(body, m, 2)) for m in TF_VAR.finditer(body)]:
             tf.setdefault(k, set()).add(bare(v))
-        for word in SET.findall(body) if "helm" in body else ():
-            for one in re.split(r"(?<!\\),(?![^{]*\})", re.sub(r"[\"']", "", word)):
+        for word in (said(body, m, 1) for m in SET.finditer(body)) if "helm" in body else ():
+            for one in commas(re.sub(r"[\"']", "", word)):
                 k, eq, v = one.partition("=")
-                if eq and (k := re.sub(r"\[\d+\]$", "", k).rpartition(".")[2]):
-                    helm.setdefault(k, set()).add(bare(v))
+                if eq and (path := tuple(x for x in re.sub(r"\[\d+\]", "", k).split(".") if x)) and not (PLAIN.fullmatch(path[-1]) and "latest" not in v):
+                    helm.setdefault(path[-1], set()).add((path, bare(v)))
         parts = [body[m.end():m.end() + 20_000] for m, _ in zip(OVERRIDES.finditer(body), range(200))]
         if f.endswith(".toml"):
             try:
@@ -303,8 +344,9 @@ def orders(files, text):
             at = 0
             while m := PAIR.match(part, at):
                 at = m.end()
-                if m[1] != "ParameterKey":
-                    stack.setdefault(m[1], set()).add(bare(m[2]))
+                for k, v in (x.split("=", 1) for x in re.split(r",(?=\w{1,255}=)", f"{m[1]}={m[2]}")):  # 이름=값을 쉼표로 이어 적기도 한다
+                    if k not in ("ParameterKey", "ParameterValue"):
+                        stack.setdefault(k, set()).add(bare(v))
         for k, v in BY_KEY.findall("\n".join([body, *parts])):
             stack.setdefault(k, set()).add(bare(v))
     return tf, helm, stack
@@ -318,8 +360,14 @@ def chosen(files, text, charts, told=None):
 
     @functools.lru_cache(maxsize=None)
     def open_(chart, key):
-        mine = under(base[chart], key)
-        return "" if not mine else swapped("\n".join(mine)) if any((x := under(body, key)) and x != mine for body in others) or any({v} != {value(x) for x in mine} for v in (told or {}).get(key, ())) else None
+        if not (mine := under(base[chart], key)):
+            return ""
+        if any((x := under(body, key)) and x != mine for body in others):
+            return swapped("\n".join(mine))
+        # 명령에서 주는 값은 자리(a.b.c)까지 견준다. enabled처럼 여러 곳에 쓰는 이름이 많다
+        was = {path: preset(base[chart], path) for path, _ in (told or {}).get(key, ())}
+        given = sorted({"\n".join([".".join(path), *was[path]]) for path, v in (told or {}).get(key, ()) if [v] != [value(x) for x in was[path]]})
+        return swapped("\n".join(given)) if given else None
     for f in files:
         chart = next((str(d) for d in PurePosixPath(f).parents if str(d) in charts), None) if "templates/" in f else None
         for key in keys_of(text(f)) if chart is not None else ():
@@ -488,7 +536,7 @@ def look(files, text, seen, tf, broken, late=frozenset()):
                     of, about = f" (module {names[0][:80]})", "to:" + made(os.path.normpath(PurePosixPath(d) / src))
                 elif word not in ("locals", "json"):
                     continue  # provider, output, variable, terraform은 자원의 설정이 아니다
-                if block.startswith("aws_launch_template.") and re.search(r"(?m)^[ \t]*ebs[ \t]*\{", body) and not re.search(r'(?m)^[ \t]*encrypted[ \t]*=[ \t]*"?true', body):
+                if block.startswith("aws_launch_template.") and not re.search(r'(?m)^[ \t]*encrypted[ \t]*=[ \t]*"?true', body):
                     vague["tf", f, f"시작 템플릿의 디스크 암호화는 점검기가 보지 않음{of}", about] += 1  # 서버(aws_instance)의 디스크는 본다. 그리로 옮기면 발견만 사라진다
                 rows, more = asked(d, dull(body))
                 for name, mark in rows:
@@ -712,7 +760,9 @@ def python(cell):
     rows = cell.split("\n")
     if rows[0].startswith("%%") and rows[0][2:].split()[:1] not in (["time"], ["timeit"], ["capture"], ["prun"], ["python"], ["python3"], ["writefile"]):
         return ""
-    return "\n".join(re.sub(r"\S.*", "pass", row) if row.lstrip()[:1] in ("%", "!", "?") or row.rstrip()[-1:] == "?" else row for row in rows)
+    rows = [re.sub(r"^(\s*)%(?:time|timeit|prun)[ \t]+(?:-\w+[ \t]*\d*[ \t]+)*(?=\S)", r"\1", row) for row in rows]  # %time 뒤는 파이썬이다
+    rows = [re.sub(r"\S.*", "pass", row) if row.lstrip()[:1] in ("%", "!", "?") else row for row in rows]
+    return "\n".join(re.sub(r"\S.*", "pass", row) if row.rstrip()[-1:] == "?" and "#" not in row else row for row in rows)  # 이름?은 도움말이다
 
 
 def notebooks(root, books, to):

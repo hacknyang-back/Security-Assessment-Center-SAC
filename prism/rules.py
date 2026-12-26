@@ -248,6 +248,11 @@ def _compose_items(path, rel):
                "docker_socket": "docker.sock" in str(svc.get("volumes") or ""), "built": "build" in svc, "vague": [k for k, v in vague.items() if v or "extends" in svc]}
 
 
+def _target(v):
+    """볼륨이 붙는 컨테이너 안의 위치. 통째로 변수면 그 변수."""
+    return str(v.get("target") or "$") if isinstance(v, dict) else (re.sub(r"\$\{[^}]*\}", "$", str(v)).split(":") + ["$"])[1]
+
+
 def vague(root):
     """다른 파일이나 변수에 맡겨, 읽었지만 알 수 없는 Compose의 설정과 보안 그룹의 규칙([종류, 파일, 이름, 수, 서비스])과, 있는 서비스([파일, 이름]). 발견이 사라졌을 때 이리로 옮겨진 것인지 가린다(findings.unseen)."""
     root, out, kept = Path(root), [], []
@@ -268,7 +273,7 @@ def vague(root):
                     + sum(bool(re.fullmatch(r"\$\w+|\$\{[^}]*\}.*", str(v.get("source") if isinstance(v, dict) else v))) for v in svc.get("volumes") or [])
                 for k, n in {"ports": sum("$" in _port(x)[0] for x in svc.get("ports") or []), "volumes": sum(bool(re.fullmatch(r"\$\w+|\$\{[^}]*\}.*", str(v.get("source") if isinstance(v, dict) else v))) for v in svc.get("volumes") or []),
                              "namespace": sum("$" in str(svc.get(k) or "") for k in ("network_mode", "pid")), **{k: int("$" in str(svc.get(k) or "")) for k in ("privileged", "cap_add")}}.items():
-                    many["set:" + k, var[1]] += n  # 다른 서비스의 문제를 이 서비스가 변수로 이어받았을 수 있다
+                    many["set:" + k, var[1]] += n if k != "volumes" else sum(bool(re.search(r"\$|docker\.sock|^/?$|^/(?:var/)?run/?$", _target(v))) for v in svc.get("volumes") or [] if "$" in str(v))  # 소켓이 들 수 없는 자리(/var/lib/mysql)에 붙인 것은 빼고 다른 서비스의 문제를 이 서비스가 변수로 이어받았을 수 있다
                 pairs = svc.get("environment") or {}
                 many[base] += (n := sum(named(k) and str(v).startswith("${") and weak(str(v).partition("-")[2]) for k, v in (pairs.items() if isinstance(pairs, dict) else [str(x).partition("=")[::2] for x in pairs])))
                 many["set:password", base[1]] += n
