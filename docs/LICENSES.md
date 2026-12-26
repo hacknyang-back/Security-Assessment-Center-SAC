@@ -15,7 +15,7 @@
 | Python | regex | Apache-2.0 AND CNRI-Python |
 | Python | typing_extensions | PSF-2.0 |
 | 화면 | react, react-dom, scheduler | MIT |
-| 화면 | HackNyang Shared Foundation(HSF) 1.0.0, 고치지 않고 복사(`web/public/hn`, LICENSE와 NOTICE 포함) | Apache-2.0 |
+| 화면 | HackNyang Shared Foundation(HSF) 1.3.0, 고치지 않고 복사(`web/public/hn`, LICENSE와 NOTICE 포함) | Apache-2.0 |
 
 빌드한 화면에 묶이는 react, react-dom, scheduler의 라이선스 원문은 `web/public/THIRD_PARTY_LICENSES.txt`에 있고 빌드 결과에 함께 들어갑니다.
 
@@ -29,8 +29,8 @@
 | CVE List, CWE, ATT&CK(MITRE) | 저작권 표시와 허가문을 함께 넣는 조건으로 자유 이용 |
 | NVD(NIST) | 미국 정부 자료. "NVD API를 쓰지만 NVD가 보증하지 않는다"는 문구 표시 |
 | GitHub Advisory Database | CC BY 4.0 |
-| 해설 글과 원리를 보여 주는 코드 | 새로 씀 |
-| 공개된 수정 내용을 짧게 줄인 코드(37개 카드) | 각 프로젝트의 라이선스. GPL 프로젝트도 있어 Prism의 라이선스를 정할 때 함께 살핌 |
+| 해설 글과 원리를 보여 주는 코드(71개 카드) | 새로 씀. Apache-2.0 |
+| 공개된 수정 내용을 짧게 줄인 코드(23개 카드) | 이 인용은 Prism의 Apache-2.0에 들어 있지 않고 각 프로젝트의 라이선스(Apache-2.0, MIT, BSD, PHP, OpenSSL, 퍼블릭 도메인)를 따름. GPL에서 온 것은 v0.6.0에서 모두 새로 쓴 예시로 바꿈 |
 
 ## 따로 내려받는 점검기(저장소와 배포물에 넣지 않음)
 
@@ -44,4 +44,6 @@
 - Python: certifi(MPL-2.0), greenlet(MIT AND PSF-2.0), httpcore·httpx(BSD-3-Clause), iniconfig·pluggy·pytest(MIT), packaging(Apache-2.0 OR BSD-2-Clause), playwright(Apache-2.0)
 - 화면 빌드: Vite, TypeScript, @vitejs/plugin-react와 그 의존성. MIT 32개, Apache-2.0 23개, MPL-2.0 12개, ISC 1개, BSD-3-Clause 1개. 빌드 결과에는 들어가지 않습니다.
 
-Prism 자체의 라이선스는 아직 정하지 않았습니다. 저장소에 LICENSE 파일이 없습니다.
+## Prism 자체
+
+코드와 글은 [Apache License 2.0](../LICENSE)입니다. HackNyang 이름과 고양이 그림은 들어 있지 않습니다([이름과 그림](../BRAND.md)). 함께 넣은 다른 사람의 것은 [NOTICE](../NOTICE)에 모았습니다. 발행 문(`memory/gate.sh`)은 HackNyang Dev Kit의 것이고 같은 Apache-2.0입니다(`memory/LICENSE`).

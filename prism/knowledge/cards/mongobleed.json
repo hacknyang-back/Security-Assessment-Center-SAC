@@ -145,15 +145,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "cpp",
-  "vulnerable": "// 준비한 공간의 길이를 돌려줌\ncounterHitDecompress(input.length(), output.length());\nreturn {output.length()};",
-  "fixed": "// 압축 라이브러리가 알려 준 \"실제로 푼 길이\"를 돌려줌\ncounterHitDecompress(input.length(), output.length());\nreturn {length};",
-  "why": "고친 곳은 단 한 줄입니다. 그릇의 크기와 담긴 양은 다릅니다. 함수가 길이를 돌려줄 때는 어느 쪽인지 이름과 시험으로 분명히 합니다.",
+  "vulnerable": "// 상대가 적어 낸 크기로 그릇을 준비. 전에 쓰던 자료가 남아 있음\nstd::span<char> box = pool.borrow(claimed_size);\nunpack(message, box);\nreturn box;                    // 채우지 않은 곳까지 통째로 돌려줌",
+  "fixed": "std::span<char> box = pool.borrow(claimed_size);\nstd::size_t filled = unpack(message, box);\nreturn box.first(filled);      // 정말 채운 만큼만 돌려줌",
+  "why": "실제로 고친 곳도 단 한 줄입니다. 그릇의 크기와 담긴 양은 다릅니다. 함수가 길이를 돌려줄 때는 어느 쪽인지 이름과 시험으로 분명히 합니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -292,5 +292,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

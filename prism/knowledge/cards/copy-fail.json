@@ -161,16 +161,16 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "c",
-  "vulnerable": "/* 속도를 위해 결과 칸(rx) 뒤에 입력 쪽 페이지를 이어 붙임 */\nsg_chain(rx_sgl, n + 1, tx_tag);     /* 파일의 공용 페이지일 수 있음 */\n\n/* 읽을 곳과 쓸 곳이 같다 */\naead_request_set_crypt(req, rx_sgl, rx_sgl, len, iv);",
-  "fixed": "/* 이어 붙이지 않고, 읽을 곳과 쓸 곳을 나눈다 */\naead_request_set_crypt(req, tx_sgl, rx_sgl, len, iv);\n/*                          읽기만   쓰기는 사용자 버퍼에만 */",
+  "vulnerable": "/* 읽기만 해야 할 파일 조각을 결과를 담는 목록에 넣음 */\nadd_piece(&result, file_piece);\n\n/* 푼 결과를 쓰다가 파일 조각까지 덮어쓴다 */\ndecrypt(&result, &result, key);",
+  "fixed": "/* 파일 조각은 입력 목록에만 넣는다 */\nadd_piece(&input, file_piece);\n\n/* 입력은 읽기만 하고, 쓰기는 결과 목록에만 한다 */\ndecrypt(&input, &result, key);",
   "why": "받은 자료를 제자리에서 바꾸면 복사가 줄어 빠르지만 그 자리가 내 것일 때만 안전합니다. 수정은 새 검사를 더한 것이 아니라 2017년의 속도 개선을 되돌려 읽는 곳과 쓰는 곳을 다시 나눈 것입니다.",
   "src": [
    "xint",
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "서버의 일반 사용자 계정이 필요함",
@@ -325,5 +325,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }

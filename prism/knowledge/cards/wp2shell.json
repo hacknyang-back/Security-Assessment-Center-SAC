@@ -163,15 +163,15 @@
   ]
  },
  "code": {
-  "kind": "patch",
+  "kind": "principle",
   "lang": "php",
-  "vulnerable": "// 1) 틀린 요청이 오면 한 목록에만 자리를 남김\nif ( is_wp_error( $single_request ) ) {\n    $has_error    = true;\n    $validation[] = $single_request;   // $matches에는 빠짐: 순서가 밀림\n    continue;\n}\n// 2) 배열이 아니면 숫자로 바꾸지 않고 문장에 이어 붙임\n$author__not_in = implode( ',', (array) $query_vars['author__not_in'] );\n$where .= \" AND post_author NOT IN ($author__not_in) \";",
-  "fixed": "if ( is_wp_error( $single_request ) ) {\n    $has_error    = true;\n    $matches[]    = $single_request;   // 두 목록의 자리를 맞춤\n    $validation[] = $single_request;\n    continue;\n}\n// 어떤 모양으로 오든 숫자 목록으로 바꾼 뒤에만 사용\n$ids = wp_parse_id_list( $query_vars['author__not_in'] );\nif ( count( $ids ) > 0 ) {\n    $where .= sprintf( ' AND post_author NOT IN (%s) ', implode( ',', $ids ) );\n}",
-  "why": "줄 하나(`$matches[]`)가 빠진 것이 시작이었습니다. 검사와 실행을 서로 다른 목록으로 나눠 번호로 맞추면 언젠가 어긋납니다. 요청 하나에 검사 결과를 묶어 함께 들고 다니는 편이 안전합니다.",
+  "vulnerable": "// 1) 검사 결과와 할 일을 따로 담고, 나중에 번호로 짝을 맞춤\nforeach ($orders as $order) {\n    $checks[] = check($order);\n    if (is_readable_order($order)) {\n        $jobs[] = job_for($order);   // 틀린 주문은 빠져 번호가 밀림\n    }\n}\n// 2) 목록이 아니라 글자로 오면 그대로 문장에 들어감\n$sql = 'SELECT id FROM notes WHERE owner NOT IN (' . implode(',', (array) $skip) . ')';",
+  "fixed": "// 1) 주문 하나에 검사 결과와 할 일을 묶어 함께 들고 다님\nforeach ($orders as $order) {\n    $job = is_readable_order($order) ? job_for($order) : null;\n    $rows[] = ['check' => check($order), 'job' => $job];\n}\n// 2) 어떤 모양으로 와도 숫자로 바꾼 뒤에만 사용\n$ids = array_map('intval', is_array($skip) ? $skip : explode(',', $skip));\n$sql = 'SELECT id FROM notes WHERE owner NOT IN (' . implode(',', $ids) . ')';",
+  "why": "틀린 요청 하나가 한쪽 목록에서만 빠진 것이 시작이었습니다. 실제 수정은 빠졌던 목록에도 자리를 채워 두 목록을 맞췄습니다. 검사와 실행을 서로 다른 목록으로 나눠 번호로 맞추면 언젠가 어긋나므로, 오른쪽처럼 하나로 묶어 들고 다니는 편이 안전합니다.",
   "src": [
    "patch"
   ],
-  "notice": "공개된 수정 내용을 짧게 줄인 것입니다. 변수와 흐름을 단순하게 바꿨으므로 실제 소스와 글자가 똑같지 않습니다."
+  "notice": "이 카드를 위해 새로 쓴 짧은 예시입니다. 실제 제품의 코드를 옮긴 것이 아닙니다. 원래 수정 내용은 링크에서 보세요."
  },
  "conditions": {
   "login": "필요 없음",
@@ -324,5 +324,5 @@
    "checked": "2026-12-23"
   }
  ],
- "updated": "2026-12-23"
+ "updated": "2026-12-26"
 }
