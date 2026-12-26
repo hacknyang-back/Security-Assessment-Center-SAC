@@ -10,6 +10,7 @@ import os
 import re
 import resource
 import sys
+import tomllib
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -254,7 +255,62 @@ def used(files, text):
     return of
 
 
-def chosen(files, text, charts):
+# 배포하는 명령을 적는 파일: 셸, Makefile, 자동 실행(CI), .env, 이름에 점이 없는 실행 파일
+ORDERS = re.compile(r"(?i)(?:.*\.(?:sh|bash|zsh|ps1|bat|cmd|mk|ya?ml|toml|env|groovy|py)|package\.json|\.env.*|jenkinsfile.*|[^.]+)")
+SHELL = r"""(?:[^\s"'\\;|&]|\\?"(?:[^"\\\n]|\\[^"\n])*\\?"|'[^'\n]*'|\\\S)+"""  # 셸이 한 낱말로 읽는 것
+GAP = r"""(?:=|["']?(?:[ \t]|\\\r?\n)+)"""
+VAR = re.compile(rf"""(?<![\w-])--?var{GAP}(?:"([A-Za-z_][\w-]*)=((?:[^"\\\n]|\\.)*)"|'([A-Za-z_][\w-]*)=([^'\n]*)'|([A-Za-z_][\w-]*)=({SHELL}))""")
+TF_VAR = re.compile(rf"""\bTF_VAR_([A-Za-z_][\w-]*)["'\]]*[ \t]*(?:[:?]?=|:)[ \t]*({SHELL})""")
+SET = re.compile(rf"""(?<![\w-])--set(?:-string|-json|-literal)?{GAP}({SHELL})""")
+OVERRIDES = re.compile(r"(?i)parameter[-_]overrides")
+PAIR = re.compile(rf"""(?:[\s"'\\\[,=:]|-[ \t])*(\w+)=({SHELL})""")
+BY_KEY = re.compile(rf"ParameterKey=(\w+),ParameterValue=({SHELL})")
+
+
+def bare(word):
+    """셸의 낱말에서 따옴표를 벗긴 값. 견줄 모양으로 돌려준다."""
+    return even(word.replace("\\", ""))
+
+
+def orders(files, text):
+    """배포하는 명령에서 바로 주는 값: (Terraform의 변수, 차트의 값, CloudFormation의 파라미터) 저마다 {이름: 값들}. 셸의 변수로 주면 그 이름이 값이 되어 기본값과 다르다.
+    어느 폴더에 쓰는 명령인지는 알 수 없어 이름만 견준다."""
+    tf, helm, stack = {}, {}, {}
+    for f in sorted(files):
+        if not ORDERS.fullmatch(PurePosixPath(f).name) or not re.search(r"TF_VAR_|-var|--set|(?i:parameter[-_]overrides)|ParameterKey=", body := text(f)):
+            continue
+        body = re.sub(r"""(["'])[ \t]*,[ \t]*\1""", " ", body)  # ["terraform", "apply", "-var", "p=true"]
+        for k, v in [(m[1] or m[3] or m[5], m[2] or m[4] or m[6] or "") for m in VAR.finditer(body)] + TF_VAR.findall(body):
+            tf.setdefault(k, set()).add(bare(v))
+        for word in SET.findall(body) if "helm" in body else ():
+            for one in re.split(r"(?<!\\),(?![^{]*\})", re.sub(r"[\"']", "", word)):
+                k, eq, v = one.partition("=")
+                if eq and (k := re.sub(r"\[\d+\]$", "", k).rpartition(".")[2]):
+                    helm.setdefault(k, set()).add(bare(v))
+        parts = [body[m.end():m.end() + 20_000] for m, _ in zip(OVERRIDES.finditer(body), range(200))]
+        if f.endswith(".toml"):
+            try:
+                todo, parts = [tomllib.loads(text(f))], []
+                while todo:
+                    x = todo.pop()
+                    for k, v in x.items() if isinstance(x, dict) else ():
+                        if OVERRIDES.fullmatch(k):
+                            parts.append(" ".join(map(str, v)) if isinstance(v, list) else str(v))
+                        todo.append(v)
+            except (ValueError, RecursionError):  # 깨진 파일은 글자로 본다
+                pass
+        for part in parts:
+            at = 0
+            while m := PAIR.match(part, at):
+                at = m.end()
+                if m[1] != "ParameterKey":
+                    stack.setdefault(m[1], set()).add(bare(m[2]))
+        for k, v in BY_KEY.findall("\n".join([body, *parts])):
+            stack.setdefault(k, set()).add(bare(v))
+    return tf, helm, stack
+
+
+def chosen(files, text, charts, told=None):
     """차트의 틀이 쓰는 값 가운데 배포할 때 정하는 것 {(틀, 적을 이름): 수}. 점검기는 values.yaml의 기본값만 넣어 본다. 기본값에 없거나, 다른 values 파일(values-prod.yaml 등)에 다르게 적었으면 실제 값을 알 수 없다."""
     out, base = Counter(), {c: text(f) if (f := "values.yaml" if c == "." else c + "/values.yaml") in files else "" for c in charts}
     keys_of = used(files, text)
@@ -263,7 +319,7 @@ def chosen(files, text, charts):
     @functools.lru_cache(maxsize=None)
     def open_(chart, key):
         mine = under(base[chart], key)
-        return "" if not mine else swapped("\n".join(mine)) if any((x := under(body, key)) and x != mine for body in others) else None
+        return "" if not mine else swapped("\n".join(mine)) if any((x := under(body, key)) and x != mine for body in others) or any({v} != {value(x) for x in mine} for v in (told or {}).get(key, ())) else None
     for f in files:
         chart = next((str(d) for d in PurePosixPath(f).parents if str(d) in charts), None) if "templates/" in f else None
         for key in keys_of(text(f)) if chart is not None else ():
@@ -279,14 +335,14 @@ def look(files, text, seen, tf, broken, late=frozenset()):
     missed, vague, kept = set(), Counter(), set()
     charts = {str(PurePosixPath(f).parent) for f in files if PurePosixPath(f).name == "Chart.yaml"}
     drawn = {c for c in charts for x in seen if x.startswith("templates/" if c == "." else c + "/templates/")}
-    told = {}  # 배포할 때 넣을 값을 적은 파일(params.json)에 있는 이름과 값
+    by_command, by_set, told = orders(files, text)  # told에는 배포할 때 넣을 값을 적은 파일(params.json)에 있는 이름과 값도 더한다
     for f in files:
         if f.endswith(".json") and ("ParameterKey" in (body := text(f)) or '"Parameters"' in body and '"Resources"' not in body):
             for part in re.findall(r"\{[^{}]*\}", body):
                 key, val = (m and m[1] for m in (re.search(r'"ParameterKey"\s*:\s*"(\w+)"', part), re.search(r'"ParameterValue"\s*:\s*("(?:[^"\\]|\\.)*"|[^\s,}]+)', part)))
                 for k, v in [(key, val or "?")] if key else re.findall(r'"(\w+)"\s*:\s*("(?:[^"\\]|\\.)*"|[^\s,}]+)', part):
                     told.setdefault(k, set()).add(even(v))
-    for (f, name), n in chosen(files, text, charts).items():
+    for (f, name), n in chosen(files, text, charts, by_set).items():
         vague["yaml", f, name, "ref"] += n
     notebooks = any(f.endswith(".ipynb") for f in files)
     for f in sorted(files):
@@ -353,7 +409,7 @@ def look(files, text, seen, tf, broken, late=frozenset()):
         words = {w for x in reach(d) if x in folders for f in folders[x] for word, names, *_ in own[f][2] if word == "resource" and names for w in names[0].split("_")[1:]}
         return ",".join([*(f"~{w[:20]}" for w in sorted(words)[:60]), *sorted(map(note, reach(d)))])[:4000]
     read = {x for d in folders if d in tf for x in reach(d)}  # 점검한 폴더가 부르는 폴더도 본 것이다. 결과에는 문제가 있을 때만 나온다
-    given, auto = {}, {}  # 배포할 때 골라 쓰는 값(envs/prod.tfvars, Terragrunt의 inputs). 점검기는 읽지 않고 기본값으로 본다. 어느 폴더에 줄지는 명령에만 적혀 있다
+    given, auto = by_command, {}  # 배포할 때 골라 쓰는 값(envs/prod.tfvars, Terragrunt의 inputs). 점검기는 읽지 않고 기본값으로 본다. 어느 폴더에 줄지는 명령에만 적혀 있다
     for f in files if folders else ():
         name = PurePosixPath(f).name
         if f.endswith((".tfvars", ".tfvars.json")) or name.endswith(".hcl") and "terragrunt" in name:
@@ -701,6 +757,6 @@ if __name__ == "__main__":
         with open(root / rel, "rb") as f:
             return f.read(MAX_BYTES).decode("utf-8-sig", "replace").replace("\r\n", "\n")
     every = {Path(d, n).relative_to(root).as_posix() for d, _, names in os.walk(root) for n in names}
-    late_ = {rel: p for p in Path(given_["late"]).rglob("*") if p.is_file() and re.search(r"\.tfvars(?:\.json)?$|values[^/]*\.ya?ml$", rel := p.relative_to(given_["late"]).as_posix())} if given_.get("late") else {}
+    late_ = {rel: p for p in Path(given_["late"]).rglob("*") if p.is_file() and re.search(r"\.tfvars(?:\.json)?$|values[^/]*\.ya?ml$|samconfig[^/]*\.(?:toml|ya?ml)$|(?:^|/)(?:\.env[^/]*|Makefile)$|\.sh$", rel := p.relative_to(given_["late"]).as_posix())} if given_.get("late") else {}
     missed_, vague_, kept_, own_ = look(every | set(late_), lambda f: late_[f].read_bytes()[:MAX_BYTES].decode("utf-8-sig", "replace") if f in late_ else text_(f), set(given_["seen"]), set(given_["tf"]), set(given_["broken"]), set(late_))
     json.dump({"missed": missed_, "vague": [[*k[:3], n, k[3]] for k, n in sorted(vague_.items())], "kept": kept_, "names": facts(every, text_, own_, given_["at"])}, sys.stdout)
