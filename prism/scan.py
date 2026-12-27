@@ -22,9 +22,9 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from . import config, context, deps, image, odd, places, rules, tools
+from . import config, context, deps, image, odd, places, rules, skills, tools
 from .image import bad_name  # noqa: F401 - service.py와 outside.py도 여기서 가져간다
-from .mask import mask_path
+from .mask import mask, mask_path
 
 EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt", "target", ".tox",
                 ".mypy_cache", ".pytest_cache", ".gradle", ".cache"}
@@ -44,7 +44,7 @@ HASHES = {32: "md5", 40: "sha1", 64: "sha256", 96: "sha384", 128: "sha512"}  # 1
 JS_CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+=(?:void|function|new|typeof|null|this|class|async|true|false)")
 PROVE = 60  # 비밀값이 아님을 증명하는 데 쓰는 시간(초). 넘으면 비밀값으로 남긴다
 REMERGE = (2, 35)  # git log --diff-merges=remerge가 생긴 Git 버전. Ubuntu 22.04의 Git은 2.34다
-TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600, "context": 120, "deps": 60, "places": 60, "odd": 600}
+TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600, "context": 120, "deps": 60, "places": 60, "odd": 600, "skills": 120}
 
 
 # 대상의 .gitattributes가 파일을 빼거나(export-ignore) 바꾸거나(filter 등) 이력에서 감추지(-diff) 못하게 덮는다. info/attributes가 가장 우선한다.
@@ -209,6 +209,7 @@ class Tree:
         self.excluded, self.skipped, self.ignored = [], [], []
         self.blocked = []  # 열 수 없는 폴더와 파일. 그 안에 무엇이 있는지 모른다
         self.lost, self.hidden, self.more = set(), set(), False  # 건너뛴 곳 모두, 빼고 본 폴더에 든 파일의 이름, 너무 많아 다 적지 못했는가
+        self.links = {}  # 따라가지 않은 링크가 가리키는 곳(위치 → 적힌 글). 읽지는 않는다. 같은 저장소 안을 가리키는지 볼 때만 쓴다
         self.side = {}  # 사본에 넣지 않은 점검기 설정 파일(위치 → 따로 둔 사본). 비밀값은 여기서도 찾는다
         self.unseen = 0  # 내용을 보지 못한 파일 수(링크는 내용이 다른 곳에 있어 세지 않는다)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -218,6 +219,10 @@ class Tree:
         self.lost.add(rel)
         if len(self.skipped) < 500:
             self.skipped.append({"path": rel, "why": why})
+
+    def link(self, rel, to):
+        if len(self.links) < 5000:
+            self.links[rel] = to[:1000]
 
     def hide(self, folder, name):
         """빼고 본 폴더에 든 파일. 앞에서 문제가 있던 파일이 이리로 옮겨졌으면 고친 것이 아니다. 남의 코드가 드는 폴더(node_modules 등)는 세지 않는다."""
@@ -283,6 +288,7 @@ class Tree:
                         self.skip(rel, "이상한 파일 이름")
                     elif e.is_symlink():
                         self.skip(rel, "링크(따라가지 않음)")
+                        self.link(rel, os.readlink(e.path))
                     elif e.is_dir(follow_symlinks=False):
                         if e.name == ".git":
                             continue
@@ -354,6 +360,7 @@ class Tree:
                     self.skip(m.name[:200], "폴더 밖을 가리키는 경로")
                 elif m.issym() or m.islnk():
                     self.skip(m.name, "링크(따라가지 않음)")
+                    self.link(m.name, m.linkname if m.issym() else "/")
                 elif m.isfile():
                     out = self.allow(m.name, m.size)
                     if out:
@@ -1042,6 +1049,7 @@ class Scan:
     def scan_rules(self, tree):
         r = self.run([sys.executable, "-I", rules.__file__, str(tree.root)], "rules")
         if r.status != "ok" or r.code != 0:
+            self.vague = None  # 값을 모르는 자리를 세지 못했다. 다른 점검기의 발견이 사라져도 그리로 옮겼는지 알 수 없다
             self.area("rules", r.status if r.status != "ok" else "failed", f"Prism 규칙 {r.note or '실행 실패'}", tool="prism-rules", version=rules.VERSION)
             return
         out = json.loads(r.out)
@@ -1057,6 +1065,26 @@ class Scan:
         self.findings += number(rows)
         self.area("rules", "partial" if errors else "ok" if out["files"] else "not_applicable", "; ".join(errors[:5]) or ("" if out["files"] else "Compose, Terraform 파일 없음"), tool="prism-rules", version=rules.VERSION,
                   coverage={"what": "Compose, Terraform 보안 그룹(Prism 규칙 %d개)" % len(rules.RULES)})
+
+    def scan_skills(self, tree):
+        """AI 도구가 읽는 파일(skills.py). 실행하지 않고, 적힌 글을 따르지 않는다."""
+        out = self.ask(skills, "skills", tree, {"lost": sorted(tree.lost | set(tree.excluded)), "links": tree.links})
+        if out is None:
+            self.area("skills", "failed", "AI 도구 파일을 끝까지 읽지 못함", tool="prism-skills", version=skills.VERSION)
+            return
+        rows = []
+        for x in out["found"]:
+            text = mask(x["text"])
+            f = {"tool": "prism", "rule": x["rule"], "area": "skills", "category": "ai", "severity": x["severity"], "severity_raw": None, "target": "declaration", "grade": "measured",
+                 "file": x["file"], "line": x["line"], "resource": mask(x["about"]) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
+            f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{x['about']}" if x["about"] else "")
+            rows.append(f)
+        self.findings += number(rows)
+        self.input["skills"] = [b | {"digest": tag(self.key, b["digest"]), "files": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, x in b["files"].items()), "unread": lines(b["unread"]), "many": len(b["files"])} for b in out["bundles"]]
+        shut = [x for b in out["bundles"] for x in b["unread"]]
+        why = [f"읽지 못한 파일 {len(shut)}개: {', '.join(shut[:5])}"] * bool(shut) + out["errors"][:5]
+        self.area("skills", "partial" if why else "ok" if out["bundles"] else "not_applicable", "; ".join(why) or ("" if out["bundles"] else "AI 도구 파일 없음"), tool="prism-skills", version=skills.VERSION,
+                  coverage={"files": sum(len(b["files"]) for b in out["bundles"]), "what": "AI 스킬, 에이전트, 명령, 훅, MCP 설정, 지시 파일"})
 
     def languages(self, tree):
         count, names = Counter(), set()
@@ -1127,7 +1155,7 @@ class Scan:
                 try:
                     tree, bare = self.prepare_source(*source)
                 except Exception as e:
-                    for a in ("prepare", "source", "history", "deps", "config", "code", "rules"):
+                    for a in ("prepare", "source", "history", "deps", "config", "code", "rules", "skills"):
                         self.area(a, "aborted" if self.cancel.is_set() else "failed", reason(e))
             if tree:
                 self.guard("source", self.scan_dir_secrets, "source", tree,
@@ -1143,15 +1171,16 @@ class Scan:
                 self.guard("deps", self.scan_deps_config, tree)
                 self.guard("code", self.scan_code, tree)
                 self.guard("rules", self.scan_rules, tree)
+                self.guard("skills", self.scan_skills, tree)
                 self.input["languages"] = self.languages(tree)
                 self.input["kept"], self.input["counted"] = lines(self.kept), 3
                 self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
-                for a in ("source", "uncommitted", "deps", "config", "code", "rules"):
+                for a in ("source", "uncommitted", "deps", "config", "code", "rules", "skills"):
                     shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []
                     if shut and self.areas.get(a, {} if a != "uncommitted" else {"status": "ok"}).get("status") in ("ok", "not_applicable"):
                         self.areas[a] = self.areas.get(a, {}) | {"status": "partial", "reason": f"열 수 없는 폴더나 파일 {len(shut)}개: {', '.join(shut[:3])}. 그 안에 무엇이 있는지 모름"}
             elif not source:
-                for a in ("source", "history", "deps", "config", "code", "rules"):
+                for a in ("source", "history", "deps", "config", "code", "rules", "skills"):
                     self.area(a, "not_checked", "소스를 넣지 않음")
             if image:
                 self.guard("image", self.scan_image, image)

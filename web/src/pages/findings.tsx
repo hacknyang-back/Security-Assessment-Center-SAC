@@ -73,7 +73,7 @@ export function FindingTable({ rows, onChange }: { rows: Finding[]; onChange: ()
             </tr>
             {open === f.id && <tr className="more"><td colSpan={6}>
               {f.status === 'aside' && <p>점검기가 적었지만 그 자리의 앞뒤를 다시 읽어 맞지 않음을 확인했습니다: <b>{f.aside}</b>. {f.category !== 'secret' && '생각이 다르면 열림으로 되돌리세요.'}</p>}
-              {f.message && <p>{f.message}</p>}{f.step && <p>만든 단계: <code>{f.step}</code></p>}{f.fixed && <p>수정된 버전: <b>{f.fixed}</b></p>}
+              {f.message && (f.category === 'ai' ? <p>찾은 줄: <code>{f.message}</code></p> : <p>{f.message}</p>)}{f.category === 'ai' && f.resource && <p>이름: <code>{f.resource}</code></p>}{f.step && <p>만든 단계: <code>{f.step}</code></p>}{f.fixed && <p>수정된 버전: <b>{f.fixed}</b></p>}
               <ExplainBox e={f.explain} />
               {f.status_by && f.status !== 'aside' && <p>{f.status_label}: {f.status_by}, <Time at={f.status_at} />{f.status_reason && `, 이유: ${f.status_reason}`}{f.accept_until && `, ${f.accept_until}까지`}</p>}
               {f.status === 'fp_review' && <Review f={f} onChange={onChange} />}

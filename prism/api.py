@@ -448,7 +448,7 @@ def run_json(run, full=False):
            "progress": run.progress, "error": run.error}
     if full and run.report:
         rep = run.report
-        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague", "kept", "counted")} | {
+        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague", "kept", "counted", "skills")} | {
             "source": rep["input"].get("source") and {k: v for k, v in rep["input"]["source"].items() if k != "sketch"},
             "image": {k: v for k, v in (rep["input"].get("image") or {}).items()} or None}
         out["areas"] = {a: {**v, **({"read": [{x: y for x, y in r.items() if x != "names"} for r in v["read"]]} if v.get("read") else {}), "label": F.AREAS.get(a, a), "status_label": F.STATUS.get(v["status"], v["status"])} for a, v in rep["areas"].items()}
@@ -500,7 +500,9 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     tasks, cards = F.tasks(data + outside.confirmed(s, p) + cloud.tasks(s, p)), {f["key"]: learn.for_finding(f) for f in data}
     for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
         t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
-    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": tasks, "unchecked": F.unchecked(rep),
+    past = s.scalars(select(db.ScanRun).where(db.ScanRun.project_id == p.id, db.ScanRun.id < run.id, db.ScanRun.status.in_(("ok", "partial"))).order_by(db.ScanRun.id.desc()).limit(5)) if inp.get("skills") else ()
+    before = next((r.report for r in past if "skills" in r.report["areas"] and F.same_source(r.report, rep)), None)
+    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov, before), "skills": F.skill_rows(rep, before), "tasks": tasks, "unchecked": F.unchecked(rep),
             "counts": F.counts(rep), "findings": rows, "support": F.SUPPORT, "provisional": prov,
             "dismissed": sum(r["status"] == "false_positive" for r in rows)}
 

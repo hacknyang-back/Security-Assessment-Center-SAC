@@ -8,7 +8,7 @@ import os
 import re
 import resource
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import hcl2
@@ -420,14 +420,40 @@ MODULES = {m: tuple(sorted({r for k, rs in DANGER.items() if k.startswith(m + ".
 # 이름을 적어 넘기는 설정: 규칙과, 위험하지 않은 상수인가
 OPTIONS = {"shell": (SHELL, lambda v: not v), "verify": (("B501",), bool), "Loader": (("B506",), lambda v: False), "autoescape": (("B701",), bool), "debug": (("B201",), lambda v: not v), "filter": (("B202",), lambda v: v in ("data", "tar")), "usedforsecurity": (("B324",), lambda v: v is False),
            "check_hostname": (("B501", "B502"), bool), "verify_mode": (("B501", "B502"), lambda v: False), "cert_reqs": (("B501", "B502"), lambda v: False), "ssl_version": (("B502", "B503"), lambda v: False)}
+QUERY, BUILDS = {"execute", "executemany", "executescript", "raw", "read_sql", "read_sql_query"}, {"select", "insert", "update", "delete", "text", "exists", "union", "union_all"}  # SQL을 받는 기능, SQL을 안전하게 만드는 기능(SQLAlchemy)
+SQL = re.compile(r"(?is)select\s.*from\s|delete\s+from\s|insert\s+into\s.*values\s|update\s.*set\s|with\s.*select\s")  # Bandit이 SQL이라고 알아보는 글
 VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
 
 
 def veiled(mod):
     """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
     나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
-    alias, called, out = {}, set(), Counter()
+    alias, called, out, given = {}, set(), Counter(), defaultdict(list)
     nodes = list(ast.walk(mod))
+    for x in nodes:
+        if isinstance(x, ast.Assign):
+            for t in x.targets:
+                if isinstance(t, ast.Name):
+                    given[t.id].append(x.value)
+        elif isinstance(x, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr)) and isinstance(x.target, ast.Name) and x.value:
+            given[x.target.id].append(x.value)
+
+    def fixed_sql(x, deep=0):
+        """세지 않아도 되는 SQL인가: 글로만 적었거나, 글로만 적은 변수이거나, 자리표로 값을 넣어 주는 기능으로 만들었거나, 이은 글이 그 자리에 보여 점검기가 알아보는 것."""
+        if isinstance(x, ast.Constant) or isinstance(x, (ast.BinOp, ast.JoinedStr, ast.Call)) and SQL.search("".join(v.value for v in ast.walk(x) if isinstance(v, ast.Constant) and isinstance(v.value, str))):
+            return True
+        if isinstance(x, ast.Name):
+            return deep < 4 and len(given[x.id]) in range(1, 20) and all(fixed_sql(v, deep + 1) for v in given[x.id])
+        if isinstance(x, ast.JoinedStr):
+            return not any(isinstance(v, ast.FormattedValue) for v in x.values)
+        if isinstance(x, ast.BinOp) and isinstance(x.op, ast.Add) and deep < 40:
+            return fixed_sql(x.left, deep + 1) and fixed_sql(x.right, deep + 1)
+        while isinstance(x, (ast.Call, ast.Attribute)):  # select(User).where(…).limit(1)
+            f = x.func if isinstance(x, ast.Call) else x
+            if isinstance(x, ast.Call) and (f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")) in BUILDS and (deep > 4 or all(isinstance(a, (ast.Name, ast.Attribute, ast.Call)) and getattr(f, "id", getattr(f, "attr", "")) != "text" or fixed_sql(a, deep + 1) for a in x.args)):
+                return True
+            x = f.value if isinstance(f, ast.Attribute) else None
+        return False
     for x in nodes:
         if isinstance(x, ast.Import):
             alias |= {a.asname or a.name.partition(".")[0]: a.name if a.asname else a.name.partition(".")[0] for a in x.names}
@@ -451,6 +477,8 @@ def veiled(mod):
     for x in nodes:
         if isinstance(x, ast.Call):
             called.add(id(x.func))
+            if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(x.args[0]):
+                out["B608"] += 1
             what = name(x.func)
             for k in x.keywords:
                 option(k.arg, k.value, what not in ("dict", "functools.partial"))

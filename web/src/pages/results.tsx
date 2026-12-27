@@ -8,6 +8,7 @@ type Results = {
   run: Run; table: { where: string; result: string; note: string }[]; counts: Record<string, number | null>
   tasks: { class: number; reason: string; title: string; count: number; where: string[]; explain: Explain; learn: Learn[] }[]
   unchecked: { area: string; status: string; reason: string; where?: string }[]; findings: Finding[]; support: string[][]; provisional: Judgment | null; dismissed: number
+  skills: { path: string; kind: string; digest: string; many: number; change: string; changed: string[]; unread: string[]; state: string }[]
 }
 type Compare = { rows: { change: string; change_label: string; why?: string; tool: string; rule: string; area_label: string; file?: string; line?: number; title?: string }[]; counts: Record<string, number>; before: Record<string, number | null>; after: Record<string, number | null> }
 
@@ -69,6 +70,12 @@ export default function ResultsPage() {
       <Panel title="어디에서 무엇이 나왔나" meta={r.provisional ? 'C1~C4는 이 점검만으로 본 임시 판정입니다' : undefined} flush>
         <div className="hn-table-wrap"><table className="hn-table stack"><thead><tr><th>점검한 곳</th><th>결과</th><th>설명</th></tr></thead>
           <tbody>{r.table.map(x => <tr key={x.where}><td data-label="점검한 곳"><b>{x.where}</b></td><td data-label="결과">{x.result}</td><td data-label="설명">{x.note}</td></tr>)}</tbody></table></div>
+        {r.skills.length > 0 && <details className="pad"><summary>AI 도구 파일 {r.skills.length}묶음 보기</summary>
+          <p>읽기만 했고 실행하지 않았습니다. Prism은 찾아서 알릴 뿐, AI 도구가 이 파일을 실행하는 것을 막지는 못합니다. 찾은 줄이 없어도 안전하다는 뜻은 아닙니다.</p>
+          <div className="hn-table-wrap"><table className="hn-table stack"><thead><tr><th>묶음</th><th>종류</th><th>앞 점검과 견줌</th><th>읽었나</th></tr></thead>
+            <tbody>{r.skills.map(x => <tr key={x.path}><td data-label="묶음"><code>{x.path}</code><small>파일 {x.many}개, 지문 {x.digest}</small></td><td data-label="종류">{x.kind}</td>
+              <td data-label="앞 점검과 견줌"><span className={`hn-badge ${x.change === '바뀜' ? 'warn' : ''}`}>{x.change}</span>{x.changed.map(f => <code key={f} className="block">{f}</code>)}</td>
+              <td data-label="읽었나">{x.state || '-'}{x.unread.map(f => <code key={f} className="block">{f}</code>)}</td></tr>)}</tbody></table></div></details>}
         {r.dismissed > 0 && <p className="pad">오탐으로 처리한 발견 {r.dismissed}건은 할 일에서 뺐습니다. 이유와 처리자는 아래 표에 남아 있습니다.</p>}
       </Panel>
       <Panel title="확인하지 못한 것" flush meta={`${r.unchecked.length}가지`}>
