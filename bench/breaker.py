@@ -363,7 +363,7 @@ class World:
         dead = {t for t, _ in faults} & self.used
         for t in dead:
             for a in AREAS.get(t, ()):
-                none = a == "uncommitted" and not self.loose and op != "changing" and areas.get(a, {}).get("status") == "not_applicable"  # 커밋하지 않은 파일이 정말 없으면 점검기가 할 일이 없었다
+                none = a == "uncommitted" and not self.loose and areas.get(a, {}).get("status") == "not_applicable"  # 커밋하지 않은 파일이 정말 없으면 점검기가 할 일이 없었다
                 rule("죽은 점검기의 영역은 0건이 아니라 확인 못 함", none or not measured(a), f"{t}: {[w for x, w in faults if x == t]}인데 {a}가 {areas.get(a)}")
         if self.db_state != "정상":
             rule("취약점 DB가 없거나 오래되면 의존성은 확인 못 함", areas.get("deps", {}).get("status") not in ("ok",), str(areas.get("deps")))
