@@ -462,6 +462,7 @@ def migrate():
     """Alembic으로 최신 스키마까지 올린다."""
     from alembic import command
     from alembic.config import Config
+    from alembic.script import ScriptDirectory
     from pathlib import Path
 
     cfg = Config()
@@ -471,11 +472,15 @@ def migrate():
     with _engine.begin() as conn:
         old = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() if inspect(conn).has_table("alembic_version") else None
         cfg.attributes["connection"] = conn
+        todo = config.path("rewrite.todo")  # 파일을 새로 적는 일이 남았다는 표시. 올린 직후에 꺼져도 다음에 시작할 때 한다
+        if old and old != ScriptDirectory.from_config(cfg).get_current_head():
+            todo.touch(mode=0o600)
         command.upgrade(cfg, "head")
     with _engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-        if old and conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() != old:  # 올리면서 가린 원문이 파일의 빈 곳이나 옆 파일(-wal)에 남지 않게 새로 적는다
+        if todo.exists():  # 올리면서 가린 원문이 파일의 빈 곳이나 옆 파일(-wal)에 남지 않게 새로 적는다
             try:
                 conn.exec_driver_sql("VACUUM")
             except OperationalError:  # 디스크가 모자라면 그대로 쓴다. 자료는 바뀌지 않는다
                 pass
             conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+            todo.unlink(missing_ok=True)

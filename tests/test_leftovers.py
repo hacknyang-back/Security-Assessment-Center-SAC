@@ -261,3 +261,51 @@ def test_a_program_stops_when_the_server_is_killed(tmp_path):
     p.wait()
     time.sleep(1)
     assert not _procs(mark)
+
+
+from tests.test_outside import rows as found_by  # noqa: E402
+
+
+# ---- 다른 도구의 결과: 폴더 이름만 같은 두 서비스
+def sarif_of(*rows):
+    return json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "semgrep", "rules": []}}, "invocations": [{"executionSuccessful": True}], "results": [
+        {"ruleId": rule, "message": {"text": f"문제 {rule}"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": file}, "region": {"startLine": line}}}]} for rule, file, line in rows]}]}).encode()
+
+
+@pytest.mark.parametrize("folder,want", [("src", "unknown"), ("app", "unknown"), ("billing/invoices", "gone")])
+def test_two_services_that_both_use_src_are_not_one(web, folder, want):  # noqa: F811
+    P = project(web)
+    for rows in ((("sql", f"{folder}/a.py", 3), ("exec", f"{folder}/b.py", 9)), (("xss", f"{folder}/z.py", 5),)):
+        web("POST", f"{P}/outside", files={"file": ("r.sarif", sarif_of(*rows))}, data={"save": "true"})
+    assert {x["state"] for x in found_by(web, P) if x["rule"] in ("sql", "exec")} == {want}
+
+
+def test_the_old_file_is_rewritten_even_if_the_first_start_was_cut(tmp_path, monkeypatch):
+    """올리면서 가린 원문이 파일의 빈 곳에 남지 않게 새로 적는 일. 중간에 꺼졌으면 다음에 시작할 때 한다."""
+    from prism import config, db
+    monkeypatch.setattr(config, "HOME", tmp_path)
+    db.reset()
+    db.migrate()
+    db.reset()
+    import sqlite3
+    c = sqlite3.connect(tmp_path / "prism.db")
+    c.execute("CREATE TABLE junk (x)")
+    c.execute("INSERT INTO junk VALUES (?)", ("LEFTOVER" * 5000,))
+    c.commit()
+    c.execute("PRAGMA secure_delete=OFF")
+    c.execute("DROP TABLE junk")
+    c.commit()
+    c.close()
+    assert b"LEFTOVER" in (tmp_path / "prism.db").read_bytes()
+    (tmp_path / "rewrite.todo").touch()
+    db.migrate()
+    db.reset()
+    assert b"LEFTOVER" not in (tmp_path / "prism.db").read_bytes() and not (tmp_path / "rewrite.todo").exists()
+
+
+@need_tools
+def test_a_large_file_in_the_history_is_read_whole(tmp_path):
+    from tests.test_review import new_repo
+    keys = [key() for _ in range(6000)]
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", {"a.txt": " ".join(keys)}))), None)
+    assert not {S.tag(KEY, k) for k in keys} - set(out["secrets"]["history"])

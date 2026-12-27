@@ -334,7 +334,7 @@ def everyone_in(cidr, holes, some):
         if some is not None and out:
             return some > 0
         private = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")]
-        if all(any(p.version == x.version and p.subnet_of(x) for x in out) for p in private[:3]):  # 파드의 주소를 모르므로, 쓰일 수 있는 사설망 셋을 모두 뺐을 때만 막는 것으로 본다
+        if all(any(p.version == x.version and p.subnet_of(x) for x in out) for p in (private[4:] if ":" in cidr else private[:3])):  # 파드의 주소를 모르므로, 쓰일 수 있는 사설망 셋을 모두 뺐을 때만 막는 것으로 본다
             return False
         return None if any(p.version == x.version and x.subnet_of(p) and x.num_addresses >= 256 for x in out for p in private) else True
     # 10.0.0.0/8처럼 파드가 쓰는 주소를 통째로 연 것은 모두에게 연 것이다. 파드 하나나 서브넷 하나를 고른 것은 아니다

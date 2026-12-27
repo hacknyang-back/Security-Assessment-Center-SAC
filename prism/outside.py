@@ -75,6 +75,9 @@ def common(folder):
                                                 "/opt/atlassian/pipelines/agent/build", "/home/runner/work", "/var/www/html", "/home/app"}
 
 
+PLAIN_NAMES = set("src app lib test tests server client web api backend frontend cmd pkg internal scripts config public main core common utils src/main src/lib src/app src/components src/api src/utils".split())  # 어느 저장소에나 있는 폴더. 같은 서비스라는 증거가 되지 않는다
+
+
 def settle(t, rows, homes, roots, last, mark):
     """파일 위치를 앞 결과와 같은 자리로 맞춘다. 같은 도구도 부른 폴더에 따라 a/b.py, repo/a/b.py, /home/…/a/b.py로 다르게 적는다.
     맞추지 않으면 모든 문제가 '없어짐'과 '처음 나옴'으로 갈리고, 잘못 맞추면 다른 파일의 문제가 하나로 합쳐진다. 그래서 가장 잘 맞는 자리가 하나뿐일 때만 옮긴다.
@@ -119,7 +122,7 @@ def settle(t, rows, homes, roots, last, mark):
     same, score = len(fits(("same", ""))), {m: len(fits(m)) for m, _ in heads.most_common(20)}
     top = max(score.values(), default=0)
     best = [m for m, n in score.items() if n == top]
-    folders = {f.data["file"].rpartition("/")[0] for k, f in rows.items() if "/" in f.data["file"] and last in homes.get(k, ())}
+    folders = {f.data["file"].rpartition("/")[0] for k, f in rows.items() if "/" in f.data["file"] and last in homes.get(k, ())} - PLAIN_NAMES
     near = any(p.rpartition("/")[0] in folders for _, p in some)  # 맞는 것이 하나도 없어도 바로 앞 결과와 같은 폴더의 파일이면 같은 자리에서 돌린 것이다
     chosen, stated = set(some), bool(t["base"]) and mark(t["base"]) not in roots and not common(t["base"])
 
