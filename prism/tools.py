@@ -72,17 +72,21 @@ def check(name):
             "sha256": got, "path": str(p), "license": t["license"]}
 
 
+LOOSE = "(?i)^true|false|null$"  # 값이 true·false·null인 것을 빼려던 줄. 괄호가 없어 null로 끝나거나 안에 false가 든 진짜 비밀값도 버린다
+
+
 @functools.lru_cache(maxsize=1)
 def secret_rules(path, _sha256):
-    """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록만 뺀 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
+    """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록을 빼고, 너무 넓은 허용 줄 하나(LOOSE)를 바로잡은 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
     그 자리에 넣은 비밀값도 커밋된 것이다. 규칙은 해시를 확인한 실행 파일 안에 글로 들어 있어 거기서 꺼낸다. 규칙이 온전하지 않으면 점검하지 않는다."""
     data = Path(path).read_bytes()
     text = data[data.rindex(b"# Allowlists instruct gitleaks", 0, data.index(b'title = "gitleaks config"')):]
     text = text[:re.search(rb"[^\t\n\x20-\x7e\x80-\xff]", text).start()].decode()
     paths = r"paths = \[\n(?:[ \t]+[^\n]*\n)+\]\n"
     out = re.sub(rf"\[\[rules\.allowlists\]\]\n{paths}(?=\n|\[|$)", "", re.sub(rf"(\[allowlist\]\n(?:\w+ = \"[^\n]*\n)?){paths}", r"\1", text, count=1))
+    out = out.replace(f"'''{LOOSE}'''", "'''(?i)^(?:true|false|null)$'''", 1)
     doc = tomllib.loads(out)
-    if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
+    if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or LOOSE in doc["allowlist"]["regexes"] or "(?i)^(?:true|false|null)$" not in doc["allowlist"]["regexes"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
         raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
     return out
 

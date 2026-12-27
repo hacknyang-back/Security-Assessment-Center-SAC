@@ -309,3 +309,13 @@ def test_a_large_file_in_the_history_is_read_whole(tmp_path):
     keys = [key() for _ in range(6000)]
     out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", {"a.txt": " ".join(keys)}))), None)
     assert not {S.tag(KEY, k) for k in keys} - set(out["secrets"]["history"])
+
+
+# ---- 때에 따라 틀리던 시험이 알려 준 것: 값이 null로 끝나거나 안에 false가 있으면 Gitleaks가 말없이 버렸다(허용 목록의 ^true|false|null$)
+@need_tools
+def test_a_secret_that_happens_to_spell_null_is_still_a_secret(tmp_path):
+    from tests.test_review import new_repo
+    keys = ["ghp_" + x for x in ("5YPmMZ6q7NR1pSoMnwEipqNlKGSDuTaENuLL", "a81Fk2false9QwLm3Zx7Vb5Nc1Rt8Yp4Hs6J", "truE8kQ2mZx7Vb5Nc1Rt8Yp4Hs6Ja81Fk29a")]
+    files = {f"a{n}.py": f'token = "{k}"\n' for n, k in enumerate(keys)} | {"b.py": "token = None\npassword = 'null'\napi_key = 'false'\nsecret_key = 'true'\napi_token = \"\"\n"}
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
+    assert {S.tag(KEY, k) for k in keys} == set(out["secrets"]["source"]) == set(out["secrets"]["history"])
