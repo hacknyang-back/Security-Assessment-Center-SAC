@@ -160,6 +160,9 @@ def unchecked(report):
     for g in report["areas"].get("deps", {}).get("gaps") or []:
         items.append({"area": "의존성", "status": "확인 못 함", "where": g["file"],
                       "reason": g["why"] + (": " + ", ".join(g["names"][:8]) + (f" 외 {len(g['names']) - 8}개" if len(g["names"]) > 8 else "") if g.get("names") else "")})
+    if loose := report["input"].get("uncommitted"):  # 커밋과 다른 파일은 비밀값만 본다. 코드에서 찾은 것이 없다는 말은 커밋한 것에만 맞다
+        items.append({"area": "커밋하지 않은 파일", "status": "비밀값만 확인", "where": ", ".join(loose[:5]) + (" 등" if len(loose) > 5 else ""),
+                      "reason": f"커밋과 다른 파일 {len(loose)}개{' 이상' if len(loose) >= 200 else ''}의 코드, 설정, 의존성, AI 도구 파일은 보지 않음. 커밋한 뒤 다시 점검하세요"})
     if spots := vague(report):
         names = list(dict.fromkeys(f"{f}: {MARK.sub('', n)}" for _, f, n, _ in spots))
         items.append({"area": "설정과 코드", "status": "일부 확인", "reason": f"읽었지만 값이나 내용을 알 수 없는 곳 {len(names)}곳: " + "; ".join(names[:5]) + (" 등" if len(names) > 5 else "")})
