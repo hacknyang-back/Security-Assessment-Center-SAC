@@ -597,6 +597,10 @@ class Scan:
                         "raw": secret if len(secret) in HASHES and re.fullmatch(r"[0-9a-fA-F]+", secret) or PurePosixPath(str(x.get("File"))).name == "go.sum" else None})  # 해시와 견준 뒤 버린다
             if str(x.get("File")).endswith((".js", ".mjs", ".cjs")) and JS_CODE.fullmatch(secret) and not re.search(r"[\"'`]", around):
                 out[-1]["aside"] = "따옴표 안의 글자가 아니라 JavaScript의 식(이름에 값을 넣는 코드)임"
+            if re.match(r"pk_(?:live|test)_", secret):
+                out[-1]["aside"] = "Stripe의 공개용(publishable) 키. 브라우저에 내려보내라고 만든 값이라 비밀이 아님"
+        others = {(x["file"], x["commit"], x["line"], x["secret"]) for x in out if not x["rule"].startswith("prism-")}
+        out = [x for x in out if not x["rule"].startswith("prism-") or (x["file"], x["commit"], x["line"], x["secret"]) not in others]  # 기본 규칙이 이미 찾은 값은 한 번만 적는다
         self.trouble = "Gitleaks가 일부를 읽지 못함(찾은 것은 보이지만 '없음'은 말할 수 없음)" if r.err.strip() else ""
         return out, info
 

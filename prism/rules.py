@@ -18,6 +18,7 @@ VERSION = "prism-rules/1"
 DB = {3306, 5432, 1433, 1521, 27017, 6379, 9200, 5984, 11211}
 ADMIN = {22, 3389, 2375, 2376, 5900, 6443, 10250}
 WEAK = ("root", "admin", "password", "1234", "changeme", "test", "secret", "qwerty")
+STARTS = {"postgres", "mysql", "mariadb", "mongo", "mongodb", "redis", "guest", "example", "pass", "rabbitmq", "elastic", "grafana", "minio", "docker", "default", "letmein"}  # 값 전체가 이것이면 쉬운 비밀번호다. 다른 말에 섞인 것은 보지 않는다
 MAX_BYTES, MAX_NODES = 1 << 20, 100_000
 RULES = {
     "compose-privileged": ("exposure", "HIGH", "권한 상승 컨테이너(privileged)"),
@@ -119,7 +120,7 @@ def _compose(path):
         env = env if isinstance(env, dict) else dict(str(e).split("=", 1) for e in env if "=" in str(e))
         for k, v in env.items():
             if any(w in k.upper() for w in ("PASSWORD", "PASSWD", "PWD")) and v and not str(v).startswith("${") and not (k.upper().endswith("_FILE") and str(v).startswith(("/", "./"))) \
-                    and any(w in str(v).lower() for w in WEAK):
+                    and (any(w in str(v).lower() for w in WEAK) or str(v).lower() in STARTS):
                 yield "compose-default-password", f"{name}.{k}", str(v), name  # 값은 남기지 않는다. 바뀐 것만 알 수 있게 부른 쪽이 키로 가린다
         for vol in svc.get("volumes") or []:
             if "docker.sock" in str(vol if not isinstance(vol, dict) else vol.get("source", "")):

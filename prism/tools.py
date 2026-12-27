@@ -106,6 +106,24 @@ keywords = ["pass", "pwd", "비밀번호"]
 regexes = [{_NOT_PASSWORDS}]
 
 [[rules]]
+id = "prism-connection-password"
+description = "접속 문자열에 적은 비밀번호"
+regex = """ + "\'\'\'" + r"""(?i)(?:server|host|data source|user id|uid|database|username)=[^\r\n]{0,300}?;\s*(?:password|pwd)=([^\s"'\x60;&<>{}$\\]{6,100})(?:[;"'\\]|$)|\b(?:password|pwd)=([^\s"'\x60;&<>{}$\\]{6,100});\s*(?:server|host|data source|user id|uid|database|username)=""" + "\'\'\'" + r"""
+entropy = 2.5
+keywords = ["password=", "pwd="]
+[[rules.allowlists]]
+regexes = ['^\D+$', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
+
+[[rules]]
+id = "prism-netrc-password"
+description = ".netrc에 적은 비밀번호"
+path = '(?i)(?:^|/)[._]netrc$'
+regex = """ + "\'\'\'" + r"""\bpassword\s+([^\s<>{}$]{4,200})(?:\s|$)""" + "\'\'\'" + r"""
+keywords = ["password"]
+[[rules.allowlists]]
+regexes = ['(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^password$']
+
+[[rules]]
 id = "prism-url-password"
 description = "접속 주소에 적은 비밀번호"
 regex = """ + "\'\'\'" + r"""(?i)\b[a-z][a-z0-9+.-]{1,30}://[^\s"'\x60:/@<>{}$%]{0,64}:([^\s"'\x60/@<>{}$]{8,100})@[\w\[]""" + "\'\'\'" + r"""

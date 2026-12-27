@@ -113,6 +113,13 @@ CODE = {  # 이름: (규칙, 까닭이 붙는 코드, 붙으면 안 되는 비�
         'T = "a"\ndef f(c, u):\n    q = "SELECT x FROM %s WHERE a = " % T\n    c.execute(q + u)\n',
         'T = "a"\nclass R:\n    Q = "SELECT x FROM " + T + " WHERE a = \'%s\'"\n    def f(self, c, u):\n        c.execute(self.Q % u)\n', 'T = "a"\nQ = "SELECT x FROM " + T + " WHERE a = \'%s\'"\n',
         'T = "a"\ndef f(c, u):\n    q = []\n    q.append("SELECT x FROM " + T)\n    q.append(u)\n    c.execute("".join(q))\n', 'T = "a"\ndef f(c, u, more):\n    c.execute(more("SELECT x FROM " + T, u))\n']),
+    "한 번만 정한 이름": ("B608", 'def f(c, ids):\n    marks = ",".join("?" * len(ids))\n    c.execute(f"SELECT x FROM t WHERE i IN ({marks})", ids)\n', [
+        'def f(c, u):\n    m = "a"\n    m += u\n    c.execute(f"SELECT x FROM {m}")\n', 'def f(c, m="a"):\n    c.execute(f"SELECT x FROM {m}")\n', 'def f(c, u):\n    for m in u:\n        c.execute(f"SELECT x FROM {m}")\n',
+        'def f(c, u):\n    m = ["a"]\n    m.append(u)\n    k = ",".join(m)\n    c.execute(f"SELECT x FROM {k}")\n', 'def f(c, u):\n    m = u\n    c.execute(f"SELECT x FROM {m}")\n']),
+    "정해 둔 표에서 고른 이름": ("B608", 'BY = {"name": "name", "date": "made"}\ndef f(c, k):\n    o = BY.get(k, "name")\n    c.execute(f"SELECT x FROM t ORDER BY {o} {BY[k]}")\n', [
+        'BY = {"name": "name"}\ndef f(c, k):\n    o = BY.get(k, k)\n    c.execute(f"SELECT x FROM t ORDER BY {o}")\n', 'BY = {"name": "name"}\ndef g(k, v):\n    BY[k] = v\ndef f(c, k):\n    c.execute(f"SELECT x FROM t ORDER BY {BY[k]}")\n',
+        'BY = {"name": "name"}\ndef g(more):\n    BY.update(more)\ndef f(c, k):\n    c.execute(f"SELECT x FROM t ORDER BY {BY[k]}")\n', 'BY = {"name": "name"}\ndef g(h):\n    h(BY)\ndef f(c, k):\n    c.execute(f"SELECT x FROM t ORDER BY {BY[k]}")\n',
+        'BY = {"name": "name", "x": input()}\ndef f(c, k):\n    c.execute(f"SELECT x FROM t ORDER BY {BY[k]}")\n', 'def f(c, k, BY):\n    c.execute(f"SELECT x FROM t ORDER BY {BY[k]}")\n']),
     "고정된 코드": ("B102", 'S = "x = 1"\nexec(compile(S, "a", "exec"))\n', ['exec(input())\n', 'def compile(*a):\n    return input()\nexec(compile("x", "a", "exec"))\n',
         'S = "x = 1"\ndef f(x):\n    globals()["S"] = x\nexec(S)\n', 'S = "x = 1"\nsetattr(M, "S", input())\nexec(S)\n']),
     "빈 비밀번호 칸": ("B105", 'D = {"password": None, "a": 1}\n', ['D = {"password": "hunter2-hunter2"}\n', 'D = {"password": ""}\n']),

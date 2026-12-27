@@ -377,3 +377,30 @@ def test_secrets_in_notebooks_and_escaped_text_are_found(tmp_path):
     out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
     got = {(f["file"], f["secret"]) for f in out["findings"] if f["area"] == "source"}
     assert got == {("a.ipynb", S.tag(KEY, v)) for v in keys.values()} | {("b.json", S.tag(KEY, keys[k])) for k in ("generic", "stripe")}
+
+
+@need_tools
+def test_passwords_in_connection_strings_and_netrc_are_found(tmp_path):
+    from tests.test_review import new_repo
+    a, b, c = "Tr!" + LETTERS(8) + "7", LETTERS(12) + "4", "q7" + LETTERS(9)
+    files = {"a.json": json.dumps({"ConnectionStrings": {"Shop": f"Server=db.internal;Database=shop;User Id=app;Password={a};Encrypt=true"}}), "b.config": f'<add name="x" connectionString="Server=db;Uid=app;Pwd={b}" />\n',
+             "c/.netrc": f"machine git.example.com\n  login deploy\n  password {c}\n", "d.json": '{"a": "Server=db;User Id=app;Password=${DB_PASS1};x=1", "b": "Server=db;Password=<your-pass-1>;", "c": "Server=db;Password={0};"}\n', "e/.netrc": "machine a login b password <token1>\n"}
+    files["a.json"] = files["a.json"][:-2] + f', "Two": "Server=db;Database=x;Password={(two := LETTERS(9) + '1' + LETTERS(9))};"}}}}'  # 기본 규칙도 보는 모양. 한 번만 적는다
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
+    assert sorted((f["file"], f["secret"]) for f in out["findings"] if f["area"] == "source") == sorted((f, S.tag(KEY, x)) for f, x in [("a.json", a), ("a.json", two), ("b.config", b), ("c/.netrc", c)])
+
+
+@need_tools
+def test_a_publishable_key_is_not_a_secret(tmp_path):
+    from tests.test_review import new_repo
+    w, x = LETTERS(20) + "4821", LETTERS(20) + "9317"
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", {"a.js": f"export const publishable_api_key = 'pk_live_{w}'\n", "b.js": f"const key = 'sk_live_{x}'\n"}))), None)
+    fs = {f["file"]: f["aside"] for f in out["findings"] if f["area"] == "source"}
+    assert "공개용" in fs["a.js"] and fs["b.js"] is None and out["secrets"]["source"] == [S.tag(KEY, "sk_live_" + x)]
+
+
+@pytest.mark.parametrize("env,want", [("      - POSTGRES_PASSWORD=postgres", 1), ("      MYSQL_PASSWORD: mysql", 1), ("      RABBITMQ_DEFAULT_PASSWORD: guest", 1), ("      MARIADB_PASSWORD: Tr9kQm2xVb7", 0), ("      PASSWORD_HOST: postgres.internal", 0), ("      - POSTGRES_PASSWORD=${PW:?}", 0)])
+def test_the_password_an_image_starts_with_is_weak(tmp_path, env, want):
+    from prism import rules
+    (tmp_path / "compose.yml").write_text("services:\n  db:\n    image: a:1\n    environment:\n" + env + "\n")
+    assert sum(x["rule"] == "compose-default-password" for x in rules.run(str(tmp_path))[0]) == want

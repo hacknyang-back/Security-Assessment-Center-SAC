@@ -144,7 +144,7 @@ def main():
         for a, c in x["areas"].items():
             print(f"| {a} | " + " | ".join(str(c.get(k, 0) + (c.get("확인 못 함이라고 말함", 0) if k == "확인 못 함" else 0)) for k in cols) + " |")
         for (kind, bad), n in Counter((f"{w['area']} / {w['kind']}", w["bad"]) for w in x["wrong"]).most_common(40):
-            print(f"- {'놓침' if bad else '잘못 말함'} {n}: {kind}")
+            print(f"- {'못 찾음(확인 못 함 포함)' if bad else '버전을 몰라 확인 못 함' if bad is None else '잘못 말함'} {n}: {kind}")
 
 
 if __name__ == "__main__":
