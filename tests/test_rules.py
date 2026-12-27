@@ -13,7 +13,7 @@ SHORT = {
     "겹친 장애": [["plain"], ["add", 0, "비밀값"], ["add", 1, "컴포즈 소켓"], ["add", 2, "eval"], ["scan", []], ["move", 1], ["overlap", [["trivy", "죽음"], ["bandit", "늦음"]]], ["changing", [["gitleaks", "강제로 죽음"]]], ["scan", []]],
     "규칙이 죽은 점검": [["add", 0, "pickle"], ["scan", []], ["veil", 0], ["scan", [["rules", "죽음"]]]],
     "점검기가 도는 중에 끔": [["add", 0, "공개 RDS"], ["kill", "trivy"], ["scan", []]],
-    "강제로 끔": [["add", 0, "명령 주입"], ["add", 1, "비밀값"], ["scan", []], ["kill", 0.6], ["dblock", [["rules", "죽음"]]], ["veil", 0], ["scan", [["rules", "잘린 답"]]]],
+    "강제로 끔": [["add", 0, "명령 주입"], ["add", 1, "비밀값"], ["scan", []], ["kill", "gitleaks"], ["dblock", [["rules", "죽음"]]], ["veil", 0], ["scan", [["rules", "잘린 답"]]]],
     "자료가 없음": [["plain"], ["add", 0, "취약한 의존성"], ["scan", []], ["vulndb", "오래됨"], ["fix", 0], ["scan", []], ["vulndb", "없음"], ["scan", []], ["vulndb", "정상"], ["lock", 0], ["scan", []]],
 }
 

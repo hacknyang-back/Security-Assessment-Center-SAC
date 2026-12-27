@@ -120,9 +120,14 @@ async def broken(request, exc):
                                                                                  "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store"})
 
 
+BROKEN_TEXT = "저장할 수 없는 문자(짝이 없는 유니코드 조각)가 들어 있습니다"
+
+
 @app.exception_handler(RequestValidationError)
 async def misshapen(request, exc):
     """모양이 틀린 요청. 기본 답에는 보낸 값(비밀번호일 수 있다)이 그대로 들어 있어 뺀다."""
+    if any(x.get("type") == "string_unicode" for x in exc.errors()):
+        return JSONResponse({"detail": BROKEN_TEXT}, status_code=400)
     return JSONResponse({"detail": [{k: x[k] for k in ("type", "loc", "msg") if k in x} for x in exc.errors()]}, status_code=422)
 
 
@@ -136,7 +141,7 @@ async def problem(request, exc):
 async def unwritable(request, exc):
     if not isinstance(getattr(exc, "orig", exc), UnicodeEncodeError):
         raise exc
-    return JSONResponse({"detail": "저장할 수 없는 문자(짝이 없는 유니코드 조각)가 들어 있습니다"}, status_code=400)
+    return JSONResponse({"detail": BROKEN_TEXT}, status_code=400)
 
 
 Db = Depends(auth.get_db)

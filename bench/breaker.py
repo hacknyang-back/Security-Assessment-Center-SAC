@@ -70,6 +70,7 @@ class World:
         self.mark, self.things, self.raw, self.clean, self.seen, self.dirty = self.tmp / "ran", {}, set(), {}, set(), set()
         (self.tmp / "outside").mkdir()
         (self.tmp / "outside" / "secret.txt").write_text(f"token = '{plant.secret(self.r, 'github')}'\n# {CANARY}\n")
+        (self.tmp / "outside" / "broken").write_text("[이것은 설정이 아님\n")  # 대상의 Git 설정이 이 파일을 부른다. 읽으면 Git이 멈춘다
         self.traps()
         os.environ["PRISM_HOME"] = str(self.home)
         from prism import api, auth, config, db, scan, service
@@ -285,7 +286,7 @@ class World:
         config, plain = self.root / ".git/config", None
         if not self.plain:  # 점검하는 동안만: 밖의 파일을 읽게 하고, 빠진 것을 받으러 가며 명령을 실행하게 하는 설정
             plain = config.read_text()
-            config.write_text(plain + f"[include]\n\tpath = {self.tmp}/outside/secret.txt\n[extensions]\n\tpartialClone = o\n[remote \"o\"]\n\tpromisor = true\n\turl = file:///nowhere\n\tuploadpack = touch {self.mark};\n")
+            config.write_text(plain + f"[include]\n\tpath = {self.tmp}/outside/broken\n[extensions]\n\tpartialClone = o\n[remote \"o\"]\n\tpromisor = true\n\turl = file:///nowhere\n\tuploadpack = touch {self.mark};\n")
         was, self.faults, self.used = self.tree(), faults, set()
         stop = threading.Event()
         helpers = []
@@ -479,18 +480,21 @@ class World:
             pid, user = s.query(self.db.Project).first().id, s.query(self.db.User).first().id
         finally:
             s.close()
-        code = ("import sys\nfrom pathlib import Path\nfrom prism import config\nconfig.HOME = Path(sys.argv[1])\nfrom prism import db, service as v, tools\nimport os\nif os.environ.get('BREAKER_NO_PDEATH'):\n    tools.DIES_WITH_US = []\nv.POOL\ns = db.SessionLocal()\n"
-                "r = v.start_scan(s, s.get(db.Project, int(sys.argv[2])), s.get(db.User, int(sys.argv[3])), ('folder', Path(sys.argv[4])), None, {'source': 'folder', 'name': 'shop'})\nimport time\ntime.sleep(60)\n")
-        p = subprocess.Popen([sys.executable, "-c", code, str(self.home), str(pid), str(user), str(self.root)], env=os.environ, cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        code = ("import sys\nfrom pathlib import Path\nfrom prism import config\nconfig.HOME = Path(sys.argv[1])\nfrom prism import db, service as v, tools\nimport os\nif os.environ.get('BREAKER_NO_PDEATH'):\n    tools.DIES_WITH_US = []\ndb.migrate()\nv.POOL\ns = db.SessionLocal()\n"
+                "r = v.start_scan(s, s.get(db.Project, int(sys.argv[2])), s.get(db.User, int(sys.argv[3])), ('folder', Path(sys.argv[4])), None, {'source': 'folder', 'name': 'shop'})\nprint('go', flush=True)\nimport time\ntime.sleep(60)\n")
+        p = subprocess.Popen([sys.executable, "-c", code, str(self.home), str(pid), str(user), str(self.root)], env=os.environ, cwd=os.getcwd(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+        seen = p.stdout.readline() == b"go\n"
         if isinstance(after, str):
             until = time.monotonic() + 40
-            while time.monotonic() < until and p.poll() is None and not self.running(after):
+            while not (seen := self.running(after)) and time.monotonic() < until and p.poll() is None:
                 time.sleep(0.005)
         else:
-            time.sleep(1 + after)
+            time.sleep(after)
+        rule("이야기의 장애를 정말 넣음", seen and p.poll() is None, f"점검이 시작되지 않았거나 {after}가 도는 순간을 잡지 못함")
         p.send_signal(signal.SIGKILL)
         p.wait()
-        time.sleep(0.3)
+        time.sleep(0.15)
+        rule("서버가 죽으면 점검기도 멈춤", not (left := [t for t in ("trivy", "gitleaks") if self.running(t)]), str(left))
         self.clean = set()  # 꺼지기 직전에 끝났을 수도 있다
         self.svc.recover()
         self.idle()

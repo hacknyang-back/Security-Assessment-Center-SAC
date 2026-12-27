@@ -75,7 +75,7 @@ def common(folder):
                                                 "/opt/atlassian/pipelines/agent/build", "/home/runner/work", "/var/www/html", "/home/app"}
 
 
-PLAIN_NAMES = set("src app lib test tests server client web api backend frontend cmd pkg internal scripts config public main core common utils src/main src/lib src/app src/components src/api src/utils".split())  # 어느 저장소에나 있는 폴더. 같은 서비스라는 증거가 되지 않는다
+PLAIN_NAMES = set("src app lib test tests server client web api backend frontend cmd pkg internal scripts config public main core common utils src/main src/lib src/app src/components src/api src/utils".split())  # 어느 저장소에나 있는 폴더. 이름만으로는 같은 서비스라는 증거가 되지 않아, 같은 규칙까지 나왔을 때만 센다
 
 
 def settle(t, rows, homes, roots, last, mark):
@@ -122,8 +122,8 @@ def settle(t, rows, homes, roots, last, mark):
     same, score = len(fits(("same", ""))), {m: len(fits(m)) for m, _ in heads.most_common(20)}
     top = max(score.values(), default=0)
     best = [m for m, n in score.items() if n == top]
-    folders = {f.data["file"].rpartition("/")[0] for k, f in rows.items() if "/" in f.data["file"] and last in homes.get(k, ())} - PLAIN_NAMES
-    near = any(p.rpartition("/")[0] in folders for _, p in some)  # 맞는 것이 하나도 없어도 바로 앞 결과와 같은 폴더의 파일이면 같은 자리에서 돌린 것이다
+    folders = {(f.data["rule"], f.data["file"].rpartition("/")[0]) for k, f in rows.items() if "/" in f.data["file"] and last in homes.get(k, ())}
+    near = any((rule, d := p.rpartition("/")[0]) in folders or d not in PLAIN_NAMES and d in {x for _, x in folders} for rule, p in some)  # 맞는 것이 하나도 없어도 바로 앞 결과와 같은 폴더의 파일이면 같은 자리에서 돌린 것이다
     chosen, stated = set(some), bool(t["base"]) and mark(t["base"]) not in roots and not common(t["base"])
 
     def agree(move):
