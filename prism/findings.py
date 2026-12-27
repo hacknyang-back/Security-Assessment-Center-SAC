@@ -293,8 +293,8 @@ def vague(report):
 
 
 def counted(report):
-    """값을 알 수 없는 자리를 0.6.0의 방법으로 모두 센 점검인가."""
-    return bool(((report or {}).get("input") or {}).get("counted"))
+    """값을 알 수 없는 자리를 센 방법. 0: 0.5.0까지, 2: 0.6.0, 3: 0.7.0(위험한 기능을 다른 이름으로 부르는 코드까지)."""
+    return ((report or {}).get("input") or {}).get("counted") or 0
 
 
 def unseen(report):
@@ -336,7 +336,7 @@ def unseen(report):
             if now is None:
                 return "값을 알 수 없는 설정을 끝까지 세지 못함"
             if hit := past[id(was)][1].where(f):
-                return f"값을 알 수 없는 곳이 {'새로 생겨' if counted(was) else '있는데 앞 버전의 점검은 이런 곳을 모두 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
+                return f"값을 알 수 없는 곳이 {'새로 생겨' if counted(was) >= (3 if hit[0] == 'code' else 2) else '있는데 앞 버전의 점검은 이런 곳을 모두 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
         if area == "image_vuln" and (ids := (report["input"].get("image") or {}).get("ids")) and ids == (((was or {}).get("input") or {}).get("image") or {}).get("ids"):
             return "같은 이미지인데 취약점 자료에서 빠짐. 고친 것이 아님"
         return package(f) if area == "deps" else None

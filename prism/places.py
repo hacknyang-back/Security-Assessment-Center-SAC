@@ -430,10 +430,9 @@ def look(files, text, seen, tf, broken, late=frozenset()):
                     told.setdefault(k, set()).add(even(v))
     for (f, name), n in chosen(files, text, charts, by_set).items():
         vague["yaml", f, name, "ref"] += n
-    notebooks = any(f.endswith(".ipynb") for f in files)
     for f in sorted(files):
         name = PurePosixPath(f).name
-        if notebooks and f.endswith((".py", ".pyw")):
+        if f.endswith((".py", ".pyw")):
             kept.add(note(f))
         if f.endswith((".yaml", ".yml", ".json")) and (n := len(re.findall(r"(?m)^[-{ \t]*[\"']?op[\"']?[ \t]*:[ \t]*[\"']?(?:add|replace)\b", text(f)))):
             vague["yaml", f, "Kustomize의 조각(patch)은 합쳐 보지 않음", ""] += n

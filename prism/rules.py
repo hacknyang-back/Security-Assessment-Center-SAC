@@ -406,8 +406,79 @@ def declared(root):
     return {"items": out[:MAX_ITEMS], "cut": len(out) > MAX_ITEMS}
 
 
-def routes(root):
-    """도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
+SHELL = ("B602", "B603", "B604", "B605", "B607")
+# 점검기(Bandit)가 이름과 상수로만 알아보는 위험한 기능 → 그 규칙들
+DANGER = {"eval": ("B307",), "exec": ("B102",), "tempfile.mktemp": ("B306",), "yaml.load": ("B506",), "yaml.load_all": ("B506",), "yaml.Loader": ("B506",), "yaml.UnsafeLoader": ("B506",), "yaml.unsafe_load": ("B506",), "yaml.FullLoader": ("B506",),
+          "jinja2.Environment": ("B701",), "ssl._create_unverified_context": ("B323",), "ssl.wrap_socket": ("B502", "B504"), "ssl.CERT_NONE": ("B501",), "shelve.open": ("B301",), "jsonpickle.decode": ("B301",), "pandas.read_pickle": ("B301",), "paramiko.AutoAddPolicy": ("B507",), "paramiko.WarningPolicy": ("B507",),
+          "django.utils.safestring.mark_safe": ("B308", "B703"), "markupsafe.Markup": ("B704",), "urllib.request.urlopen": ("B310",), "urllib.request.urlretrieve": ("B310",),
+          **{f"{m}.{f}": ("B301",) for m in ("pickle", "cPickle", "dill", "_pickle") for f in ("load", "loads", "Unpickler")}, **{f"marshal.{f}": ("B302",) for f in ("load", "loads")}, **{f"hashlib.{f}": ("B324", "B303") for f in ("md5", "sha1", "md4", "new")},
+          **{f"os.{f}": ("B605", "B607") for f in ("system", "popen")}, **{f"os.{a}{b}": ("B606", "B607") for a in ("exec", "spawn") for b in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")},
+          **{f"subprocess.{f}": SHELL for f in ("run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput")}, **{f"{m}.{f}": ("B501", "B113") for m in ("requests", "httpx") for f in ("get", "post", "put", "patch", "delete", "head", "options", "request")},
+          **{f"random.{f}": ("B311",) for f in ("random", "randrange", "randint", "choice", "choices", "uniform", "triangular", "randbytes")},
+          **{f"xml.{m}.{f}": tuple(f"B{n}" for n in range(313, 321)) + ("B405", "B406", "B407", "B408") for m in ("etree.ElementTree", "etree.cElementTree", "dom.minidom", "dom.pulldom", "sax", "dom.expatbuilder", "sax.expatreader") for f in ("parse", "fromstring", "iterparse", "parseString", "XMLParser", "make_parser", "create_parser")}}
+MODULES = {m: tuple(sorted({r for k, rs in DANGER.items() if k.startswith(m + ".") for r in rs})) for m in {k.rpartition(".")[0] for k in DANGER} - {""}}
+# 이름을 적어 넘기는 설정: 규칙과, 위험하지 않은 상수인가
+OPTIONS = {"shell": (SHELL, lambda v: not v), "verify": (("B501",), bool), "Loader": (("B506",), lambda v: False), "autoescape": (("B701",), bool), "debug": (("B201",), lambda v: not v), "filter": (("B202",), lambda v: v in ("data", "tar")), "usedforsecurity": (("B324",), lambda v: v is False),
+           "check_hostname": (("B501", "B502"), bool), "verify_mode": (("B501", "B502"), lambda v: False), "cert_reqs": (("B501", "B502"), lambda v: False), "ssl_version": (("B502", "B503"), lambda v: False)}
+VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
+
+
+def veiled(mod):
+    """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
+    나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
+    alias, called, out = {}, set(), Counter()
+    nodes = list(ast.walk(mod))
+    for x in nodes:
+        if isinstance(x, ast.Import):
+            alias |= {a.asname or a.name.partition(".")[0]: a.name if a.asname else a.name.partition(".")[0] for a in x.names}
+        elif isinstance(x, ast.ImportFrom) and x.module and not x.level:
+            alias |= {a.asname or a.name: f"{x.module}.{a.name}" for a in x.names}
+
+    def name(x):
+        parts = []
+        while isinstance(x, ast.Attribute) and len(parts) < 8:
+            parts.append(x.attr)
+            x = x.value
+        return ".".join([alias.get(x.id, x.id), *reversed(parts)]).removeprefix("builtins.") if isinstance(x, ast.Name) else ""
+    text = lambda x: x.value if isinstance(x, ast.Constant) and isinstance(x.value, str) else None  # noqa: E731
+
+    def option(key, value, plain):
+        """plain: 점검기가 상수를 스스로 보는 자리(함수에 바로 적은 것)인가."""
+        if key in OPTIONS:
+            rules, fine = OPTIONS[key]
+            if not isinstance(value, ast.Constant) and not (key == "autoescape" and isinstance(value, ast.Call)) or not plain and isinstance(value, ast.Constant) and not fine(value.value):
+                out.update(rules)
+    for x in nodes:
+        if isinstance(x, ast.Call):
+            called.add(id(x.func))
+            what = name(x.func)
+            for k in x.keywords:
+                option(k.arg, k.value, what not in ("dict", "functools.partial"))
+                if k.arg is None:
+                    out.update(DANGER.get(what) or ())
+            if what == "getattr" and x.args:
+                out.update(MODULES.get(name(x.args[0]), ()))
+            elif what in ("__import__", "importlib.import_module") and x.args:
+                out.update(MODULES.get(text(x.args[0]), ()))
+            elif what == "hashlib.new" and x.args and text(x.args[0]) is None:
+                out.update(DANGER[what])
+        elif isinstance(x, ast.Dict):
+            for k, v in zip(x.keys, x.values):
+                option(text(k), v, False)
+        elif isinstance(x, ast.Assign):
+            for t in x.targets:
+                if isinstance(t, ast.Attribute):
+                    option(t.attr, x.value, False)
+                elif isinstance(t, ast.Subscript):
+                    option(text(t.slice), x.value, False)
+    for x in nodes:
+        if isinstance(x, (ast.Attribute, ast.Name)) and id(x) not in called and isinstance(x.ctx, ast.Load):
+            out.update(DANGER.get(name(x)) or ())
+    return out
+
+
+def routes(root, spots=None):
+    """spots: 점검기가 알아보지 못하는 자리(veiled)를 모을 곳. 파이썬 파일을 두 번 풀지 않으려고 함께 본다. 도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
     out = []
     for p in sorted(Path(root).rglob("*.py")):
         rel = p.relative_to(root).as_posix()
@@ -417,6 +488,8 @@ def routes(root):
             mod = ast.parse(p.read_bytes())
         except (SyntaxError, ValueError, MemoryError, RecursionError):
             continue
+        if spots is not None:
+            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(veiled(mod).items())]
         for node in ast.walk(mod):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -446,4 +519,11 @@ if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     resource.setrlimit(resource.RLIMIT_CPU, (125, 125))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
     (found_, errors_, files_), (vague_, kept_) = run(sys.argv[1]), vague(sys.argv[1])
-    json.dump({"found": found_, "errors": errors_, "files": files_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1]), "vague": vague_, "kept": kept_}, sys.stdout)
+    review_ = routes(sys.argv[1], spots_ := [])
+    if len(spots_) > 5000:  # 아주 큰 저장소. 파일마다 적으면 자리를 다 쓴다
+        many_ = Counter()
+        for _, _, _, n_, about_ in spots_:
+            many_[about_] += n_
+        spots_ = [["code", "*.py", VEILED, n_, about_] for about_, n_ in many_.items()]
+    vague_ += spots_
+    json.dump({"found": found_, "errors": errors_, "files": files_, "review": review_, "declared": declared(sys.argv[1]), "vague": vague_, "kept": kept_}, sys.stdout)
