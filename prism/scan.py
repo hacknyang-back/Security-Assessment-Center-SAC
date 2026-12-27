@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 
 from . import config, context, deps, image, odd, places, rules, skills, tools
 from .image import bad_name  # noqa: F401 - service.py와 outside.py도 여기서 가져간다
-from .mask import mask, mask_path
+from .mask import mask, mask_line, mask_path
 
 EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt", "target", ".tox",
                 ".mypy_cache", ".pytest_cache", ".gradle", ".cache"}
@@ -99,6 +99,9 @@ def safe_step(text):
     """이미지를 만든 명령. 빌드 인자와 환경 변수, 따옴표 안, 인증 옵션의 값은 지우고 어느 단계인지 알 만큼만 남긴다."""
     if m := re.search(r"(?:^|#\(nop\)\s+)(ENV|ARG|LABEL)\s", text):
         return f"{m[1]} " + " ".join(f"{k}=***" for k in re.findall(r"([\w.-]+)=", text[m.end():])[:20])
+    if len(text) > 2000:  # 적는 것은 300자뿐이다. 긴 글을 통째로 바꾸면 서버가 오래 멈춘다. 잘린 낱말과 닫히지 않은 따옴표 뒤는 버린다
+        text = re.sub(r"\S{1,2000}\Z", "", text[:2000])
+        text = next((text[:text.rindex(q)] for q in "\"'" if text.count(q) % 2), text)
     text = re.sub(r"\|\d+ .*?(?=/bin/\S*sh |/usr/bin/\S+ |$)", lambda m: "".join(f"{k}=*** " for k in re.findall(r"([\w.-]+)=", m[0])), text)
     for pat, new in ((r"\"[^\"]*\"|'[^']*'", "'***'"), (r"([\w.-]+)=(?!\*\*\*)\S+", r"\1=***"), (r"//[^/\s@]+@", "//***@"),
                      (r"(?i)(\s-[up]|\s--?[\w-]*(?:pass|token|secret|key|user|auth|cred)[\w-]*)\s+\S+", r"\1 ***"),
@@ -138,14 +141,49 @@ def outside_git(git):
     return None
 
 
+def spots(rows):
+    """값을 알 수 없는 자리를 글 하나로. 너무 많으면 코드의 자리는 규칙마다 합친다. 다 버리면 설정에서 정말 고친 것까지 확인하지 못한다."""
+    text = lambda xs: lines("\t".join(map(str, x)) for x in xs)  # noqa: E731
+    if (out := text(rows)) is not None:
+        return out
+    many = Counter()
+    for kind, _, _, n, about in (x for x in rows if x[0] == "code"):
+        many[about] += n
+    return text([x for x in rows if x[0] != "code"] + [["code", "*.py", "너무 많아 규칙마다 합쳐 셈", n, about] for about, n in many.items()])
+
+
+class OddGit(Exception):
+    """대상의 .git을 읽을 수 없다. 이력만 확인하지 못하고 작업 폴더는 점검한다."""
+
+
+def opened(path, most):
+    """대상의 .git에 든 작은 파일을 연다. 링크나 파이프이거나 너무 크면 OddGit. 파이프를 그냥 열면 누가 쓸 때까지 서버가 멈춘다."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise OddGit(f"{path.name}: {reason(e)}") from e
+    if not stat.S_ISREG((st := os.fstat(fd)).st_mode) or st.st_size > most:
+        os.close(fd)
+        raise OddGit(f"{path.name}의 모양이 이상함")
+    return os.fdopen(fd, "rb")
+
+
+def refs(git):
+    """브랜치와 태그의 파일. Git이 브랜치로 보지 않는 이름(.DS_Store, x.lock)은 넘어간다."""
+    return (p for p in (git / "refs").rglob("*") if not p.name.startswith(".") and not p.name.endswith(".lock") and not p.is_symlink() and not p.is_dir())
+
+
 def object_format(git):
     """저장소가 쓰는 해시의 종류. 대상의 설정은 믿지 않고 브랜치에 적힌 커밋 번호의 길이로 정한다."""
-    try:
-        texts = [(git / "HEAD").read_text(errors="replace")[:200], *(p.read_text(errors="replace")[:200] for p in itertools.islice((git / "refs").rglob("*"), 50) if p.is_file())]
-        with open(git / "packed-refs", errors="replace") if (git / "packed-refs").is_file() else io.StringIO() as f:
-            texts += itertools.islice(f, 5)
-    except OSError:
-        return "sha1"
+    texts = []
+    for p in (git / "HEAD", git / "packed-refs", *itertools.islice(refs(git), 50)):
+        try:
+            with opened(p, 200 << 20) or io.BytesIO() as f:
+                texts += f.read(500).decode("ascii", "replace").split("\n")
+        except OddGit:
+            continue
     return "sha256" if any(re.match(r"[0-9a-f]{64}\b", x) for x in texts) else "sha1"
 
 
@@ -209,6 +247,7 @@ class Tree:
         self.excluded, self.skipped, self.ignored = [], [], []
         self.blocked = []  # 열 수 없는 폴더와 파일. 그 안에 무엇이 있는지 모른다
         self.lost, self.hidden, self.more = set(), set(), False  # 건너뛴 곳 모두, 빼고 본 폴더에 든 파일의 이름, 너무 많아 다 적지 못했는가
+        self.made = {self.root}  # 만든 폴더. 빈 파일 하나를 깊은 폴더에 두면 파일의 수만 세어서는 디스크를 다 쓴다
         self.links = {}  # 따라가지 않은 링크가 가리키는 곳(위치 → 적힌 글). 읽지는 않는다. 같은 저장소 안을 가리키는지 볼 때만 쓴다
         self.side = {}  # 사본에 넣지 않은 점검기 설정 파일(위치 → 따로 둔 사본). 비밀값은 여기서도 찾는다
         self.unseen = 0  # 내용을 보지 못한 파일 수(링크는 내용이 다른 곳에 있어 세지 않는다)
@@ -264,6 +303,12 @@ class Tree:
             self.side[rel].parent.mkdir(parents=True, exist_ok=True)
             return self.side[rel]
         out = self.root.joinpath(*parts)
+        up = out.parent
+        while up not in self.made:
+            self.made.add(up)
+            up = up.parent
+        if len(self.made) > MAX_FILES:
+            raise Stop("폴더 수 한도를 넘어 중단함")
         out.parent.mkdir(parents=True, exist_ok=True)
         return out
 
@@ -431,17 +476,14 @@ class Scan:
         (mine / "objects/info").mkdir(parents=True, exist_ok=True)
         where = os.fsencode((git / "objects").resolve())
         (mine / "objects/info/alternates").write_bytes((b'"' + re.sub(rb'["\\]', rb"\\\g<0>", where) + b'"' if re.search(rb'["\\]|^#', where) else where) + b"\n")
-        names = ["HEAD", "packed-refs", "shallow", *(p.relative_to(git).as_posix() for p in itertools.islice((git / "refs").rglob("*"), MAX_REFS + 1) if p.is_file() and not p.is_symlink())]
+        names = ["HEAD", "packed-refs", "shallow", *(p.relative_to(git).as_posix() for p in itertools.islice(refs(git), MAX_REFS + 1))]
         if len(names) > MAX_REFS:
-            raise Stop("브랜치와 태그가 너무 많음")
+            raise OddGit("브랜치와 태그가 너무 많음")
         for n in names:
-            try:
-                fd = os.open(git / n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            except FileNotFoundError:
+            f = opened(git / n, 4096 if n == "HEAD" or n.startswith("refs/") else 200 << 20)
+            if f is None:
                 continue
-            with os.fdopen(fd, "rb") as f:
-                if not stat.S_ISREG((st := os.fstat(fd)).st_mode) or st.st_size > (4096 if n == "HEAD" or n.startswith("refs/") else 200 << 20):
-                    raise Stop("Git 저장소의 모양이 이상함")
+            with f:
                 (mine / n).parent.mkdir(parents=True, exist_ok=True)
                 with open(mine / n, "wb") as o:
                     shutil.copyfileobj(f, o)
@@ -483,10 +525,13 @@ class Scan:
         if origin and kind != "bundle" and (hit := outside_git(Path(origin) / ".git")):
             self.input["git_note"] = f".git이 이 폴더 밖을 가리킴({hit}): 이력은 확인 못 함. git bundle create shop.bundle --all 로 올리세요"
             origin = None
+        if origin and kind != "bundle":
+            try:
+                origin = str(self.outline(Path(origin) / ".git"))
+            except OddGit as e:
+                self.input["git_note"], origin = f"Git 저장소를 읽지 못함({e}): 이력은 확인 못 함", None
         if origin:
             bare = self.ws / "repo.git"
-            if kind != "bundle":
-                origin = str(self.outline(Path(origin) / ".git"))
             r = self.git("clone", "--bare", "--no-local", "--template=", "-q", "--", origin, str(bare))
             head = self.git("rev-parse", "--verify", "-q", "HEAD^{commit}", git_dir=bare) if r.code == 0 else None
             if r.code != 0 or not head or head.code != 0:
@@ -579,7 +624,8 @@ class Scan:
             found = None
         if r.code not in (0, 3) or found is None or (r.code == 3) != bool(found):
             return None, {**info, "status": "failed", "reason": f"Gitleaks 실행 실패(종료 코드 {r.code})"}
-        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:percent" not in (x.get("Tags") or ())]  # %40을 @로 풀면 비밀번호가 잘린 채 한 번 더 나온다
+        plain = {(x.get("File"), x.get("Commit"), x.get("StartLine")) for x in found if x.get("RuleID") == "prism-url-password" and "decoded:percent" not in (x.get("Tags") or ())}
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:percent" not in (x.get("Tags") or ()) or (x.get("File"), x.get("Commit"), x.get("StartLine")) not in plain]  # 비밀번호의 %40을 @로 풀면 같은 것이 잘린 채 한 번 더 나온다. 풀어야만 보이는 것은 남긴다
         out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
             secret = x.pop("Secret", "") or blank[id(x)]
@@ -597,7 +643,7 @@ class Scan:
                         "raw": secret if len(secret) in HASHES and re.fullmatch(r"[0-9a-fA-F]+", secret) or PurePosixPath(str(x.get("File"))).name == "go.sum" else None})  # 해시와 견준 뒤 버린다
             if str(x.get("File")).endswith((".js", ".mjs", ".cjs")) and JS_CODE.fullmatch(secret) and not re.search(r"[\"'`]", around):
                 out[-1]["aside"] = "따옴표 안의 글자가 아니라 JavaScript의 식(이름에 값을 넣는 코드)임"
-            if re.match(r"pk_(?:live|test)_", secret):
+            if re.fullmatch(r"pk_(?:live|test)_[A-Za-z0-9]+", secret):  # 뒤에 다른 값이 붙어 있으면 그 값이 비밀일 수 있다
                 out[-1]["aside"] = "Stripe의 공개용(publishable) 키. 브라우저에 내려보내라고 만든 값이라 비밀이 아님"
         others = {(x["file"], x["commit"], x["line"], x["secret"]) for x in out if not x["rule"].startswith("prism-")}
         out = [x for x in out if not x["rule"].startswith("prism-") or (x["file"], x["commit"], x["line"], x["secret"]) not in others]  # 기본 규칙이 이미 찾은 값은 한 번만 적는다
@@ -1077,17 +1123,18 @@ class Scan:
         if out is None:
             self.area("skills", "failed", "AI 도구 파일을 끝까지 읽지 못함", tool="prism-skills", version=skills.VERSION)
             return
-        rows = []
+        rows, swap = [], self.swapper()
         for x in out["found"]:
-            text = mask(x["text"])
+            text = mask_line(swap(x["text"]))
             f = {"tool": "prism", "rule": x["rule"], "area": "skills", "category": "ai", "severity": x["severity"], "severity_raw": None, "target": "declaration", "grade": "measured",
-                 "file": x["file"], "line": x["line"], "resource": mask(x["about"]) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
-            f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{x['about']}" if x["about"] else "")
+                 "file": x["file"], "line": x["line"], "resource": mask_line(swap(x["about"]), 80) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
+            f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{tag(self.key, x['about'])[:16]}" if x["about"] else "")
             rows.append(f)
         self.findings += number(rows)
-        self.input["skills"] = [b | {"digest": tag(self.key, b["digest"]), "files": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, x in b["files"].items()), "unread": lines(b["unread"]), "many": len(b["files"])} for b in out["bundles"]]
+        self.input["skills"] = [b | {"digest": tag(self.key, b["digest"]), "files": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, x in b["files"].items()), "unread": lines(b["unread"]), "unclear": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, xs in b["unclear"].items() for x in xs), "many": len(b["files"])} for b in out["bundles"]]
         shut = [x for b in out["bundles"] for x in b["unread"]]
-        why = [f"읽지 못한 파일 {len(shut)}개: {', '.join(shut[:5])}"] * bool(shut) + out["errors"][:5]
+        why = [f"읽지 못한 파일 {len(shut)}개: {', '.join(shut[:5])}"] * bool(shut) + [mask(x) for x in out["errors"][:5]]
+        self.input["skills_unsure"] = len(out["errors"])
         self.area("skills", "partial" if why else "ok" if out["bundles"] else "not_applicable", "; ".join(why) or ("" if out["bundles"] else "AI 도구 파일 없음"), tool="prism-skills", version=skills.VERSION,
                   coverage={"files": sum(len(b["files"]) for b in out["bundles"]), "what": "AI 스킬, 에이전트, 명령, 훅, MCP 설정, 지시 파일"})
 
@@ -1106,6 +1153,15 @@ class Scan:
 
     def scrub(self):
         """찾은 원문이 다른 점검기의 설명, 파일 이름, 만든 단계에 섞여 있으면 지운다. 저장할 수 없는 글자도 바꾼다."""
+        swap = self.swapper()
+
+        def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
+            return swap(x if x.isascii() else LONE.sub("\ufffd", x).encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
+                {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
+        self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
+
+    def swapper(self):
+        """글에서 지금까지 찾은 원문을 ***로 바꾸는 함수를 만든다."""
         raws = sorted(x for x in self.raw if len(x) >= 6)
         heads, up, widest, open_ = {x[:6] for x in raws}, {}, max(map(len, raws), default=0), []
         for x in raws:  # 원문마다, 그것의 앞부분인 다른 원문(가장 긴 것)
@@ -1132,11 +1188,7 @@ class Scan:
                     last = i + n
                 i += n or 1
             return "".join(out) + x[last:] if out else x
-
-        def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
-            return swap(x if x.isascii() else LONE.sub("\ufffd", x).encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
-                {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
-        self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
+        return swap
 
     # ---- 전체
     def guard(self, area, fn, *args):
@@ -1178,8 +1230,9 @@ class Scan:
                 self.guard("rules", self.scan_rules, tree)
                 self.guard("skills", self.scan_skills, tree)
                 self.input["languages"] = self.languages(tree)
-                self.input["kept"], self.input["counted"] = lines(self.kept), 3
-                self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
+                code = {places.note(rel) for rel, _ in tree.walk() if rel.endswith((".py", ".pyw"))}
+                self.input["kept"], self.input["counted"] = lines(self.kept) or lines(self.kept - code), 3  # 파이썬 파일이 아주 많으면 설정의 표시만 남긴다
+                self.input["vague"] = self.vague if self.vague is None else spots(self.vague)
                 for a in ("source", "uncommitted", "deps", "config", "code", "rules", "skills"):
                     shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []
                     if shut and self.areas.get(a, {} if a != "uncommitted" else {"status": "ok"}).get("status") in ("ok", "not_applicable"):

@@ -423,6 +423,8 @@ OPTIONS = {"shell": (SHELL, lambda v: not v), "verify": (("B501",), bool), "Load
            "check_hostname": (("B501", "B502"), bool), "verify_mode": (("B501", "B502"), lambda v: False), "cert_reqs": (("B501", "B502"), lambda v: False), "ssl_version": (("B502", "B503"), lambda v: False)}
 QUERY, BUILDS = {"execute", "executemany", "executescript", "raw", "read_sql", "read_sql_query"}, {"select", "insert", "update", "delete", "text", "exists", "union", "union_all"}  # SQL을 받는 기능, SQL을 안전하게 만드는 기능(SQLAlchemy)
 SQL = re.compile(r"(?is)select\s.*from\s|delete\s+from\s|insert\s+into\s.*values\s|update\s.*set\s|with\s.*select\s")  # Bandit이 SQL이라고 알아보는 글
+SAFE = {"Loader": {"yaml.SafeLoader", "yaml.CSafeLoader", "yaml.BaseLoader", "yaml.CBaseLoader"}, "verify_mode": {"ssl.CERT_REQUIRED"}, "cert_reqs": {"ssl.CERT_REQUIRED"}}  # 이름으로 적지만 안전한 값
+ALWAYS = {"create_subprocess_shell": SHELL, "subprocess_shell": SHELL}  # 셸을 부르지만 점검기의 목록에 없는 것
 VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
 
 
@@ -442,8 +444,9 @@ def shelves(mod):
 
 def veiled(by):
     """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
+    함께 돌려주는 것: 받은 SQL을 그대로 DB에 넘기는 함수 {(이름, 몇째 칸이나 칸의 이름)}, 글로만 적지 않은 값을 넘기는 호출 {(함수, 칸): 수}, 부르지 않고 이름만 쓴 것. SQL은 그 함수를 부르는 곳에서 만들어지므로 routes가 파일을 모두 읽은 뒤 맞춘다.
     by: 종류마다 모아 둔 조각(shelves). 나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
-    alias, called, out, given = {}, set(), Counter(), defaultdict(list)
+    alias, called, out, given, passes, loose = {}, set(), Counter(), defaultdict(list), set(), Counter()
     for x in by[ast.Assign]:
         for t in x.targets:
             if isinstance(t, ast.Name):
@@ -451,10 +454,18 @@ def veiled(by):
     for x in (*by[ast.AugAssign], *by[ast.AnnAssign], *by[ast.NamedExpr]):
         if isinstance(x.target, ast.Name) and x.value:
             given[x.target.id].append(x.value)
+    stored, taken = Counter(x.id for x in by[ast.Name] if not isinstance(x.ctx, ast.Load)), {x.arg for x in by[ast.arg]}
+    spots = {}  # 함수가 받는 이름 → [(함수, 칸)]
+    for f in by[ast.FunctionDef]:
+        names = [a.arg for a in (*f.args.posonlyargs, *f.args.args)]
+        for n, a in enumerate(names[1:] if names[:1] in (["self"], ["cls"]) else names):
+            spots.setdefault(a, []).append((f.name, n, f))
+        for a in f.args.kwonlyargs:
+            spots.setdefault(a.arg, []).append((f.name, a.arg, f))
 
     def fixed_sql(x, deep=0):
         """세지 않아도 되는 SQL인가: 글로만 적었거나, 글로만 적은 변수이거나, 자리표로 값을 넣어 주는 기능으로 만들었거나, 이은 글이 그 자리에 보여 점검기가 알아보는 것."""
-        if isinstance(x, ast.Constant) or isinstance(x, (ast.BinOp, ast.JoinedStr, ast.Call)) and SQL.search("".join(v.value for v in ast.walk(x) if isinstance(v, ast.Constant) and isinstance(v.value, str))):
+        if isinstance(x, ast.Constant) or (isinstance(x, (ast.BinOp, ast.JoinedStr)) or isinstance(x, ast.Call) and getattr(x.func, "attr", "") in ("format", "replace")) and SQL.search("".join(v.value for v in ast.walk(x) if isinstance(v, ast.Constant) and isinstance(v.value, str))):
             return True
         if isinstance(x, ast.Name):
             return deep < 4 and len(given[x.id]) in range(1, 20) and all(fixed_sql(v, deep + 1) for v in given[x.id])
@@ -462,6 +473,10 @@ def veiled(by):
             return not any(isinstance(v, ast.FormattedValue) for v in x.values)
         if isinstance(x, ast.BinOp) and isinstance(x.op, ast.Add) and deep < 40:
             return fixed_sql(x.left, deep + 1) and fixed_sql(x.right, deep + 1)
+        if isinstance(x, (ast.List, ast.Tuple)):
+            return deep < 40 and all(fixed_sql(v, deep + 1) for v in x.elts)
+        if isinstance(x, ast.Call) and deep < 8 and (x.args or isinstance(x.func, ast.Attribute)) and all(fixed_sql(v, deep + 1) for v in (*x.args, *(k.value for k in x.keywords))) and (not isinstance(x.func, ast.Attribute) or x.func.attr in ("dedent", "cleandoc") or fixed_sql(x.func.value, deep + 1)):
+            return True  # dedent("SELECT …"), "…".strip(). 넘긴 것이 모두 글이다
         while isinstance(x, (ast.Call, ast.Attribute)):  # select(User).where(…).limit(1)
             f = x.func if isinstance(x, ast.Call) else x
             if isinstance(x, ast.Call) and (f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")) in BUILDS and (deep > 4 or all(isinstance(a, (ast.Name, ast.Attribute, ast.Call)) and getattr(f, "id", getattr(f, "attr", "")) != "text" or fixed_sql(a, deep + 1) for a in x.args)):
@@ -482,17 +497,42 @@ def veiled(by):
         return ".".join([alias.get(x.id, x.id), *reversed(parts)]).removeprefix("builtins.") if isinstance(x, ast.Name) else ""
     text = lambda x: x.value if isinstance(x, ast.Constant) and isinstance(x.value, str) else None  # noqa: E731
 
+    def known(key, x):
+        """이름이나 식으로 적었지만 안전한 값임을 이 파일에서 알 수 있는가."""
+        if name(x) in SAFE.get(key, ()):
+            return True
+        if isinstance(x, ast.Name):  # CA = "ca.pem"을 한 번만 정하고 verify=CA
+            return x.id not in taken and 0 < len(given[x.id]) == stored[x.id] and all(isinstance(v, ast.Constant) and OPTIONS[key][1](v.value) for v in given[x.id])
+        if key != "debug" or not isinstance(x, ast.Compare) or len(x.ops) != 1 or not isinstance(x.ops[0], (ast.Eq, ast.In)):
+            return False
+        want = [v.value for v in ast.walk(x.comparators[0]) if isinstance(v, ast.Constant)]  # debug=os.environ.get("DEBUG") == "1": 켜라고 적었을 때만 켜진다
+        left = x.left
+        while isinstance(left, ast.Call) and isinstance(left.func, ast.Attribute) and left.func.attr in ("lower", "strip", "upper") and not left.args:
+            left = left.func.value
+        return isinstance(left, ast.Call) and name(left.func) in ("os.environ.get", "os.getenv") and all(isinstance(v, (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Load)) for v in ast.walk(x.comparators[0])) \
+            and not left.keywords and all(isinstance(a, ast.Constant) and str(a.value).lower() not in map(str, want) for a in left.args[1:]) and bool(want) and None not in want and "" not in want
+
     def option(key, value, plain):
         """plain: 점검기가 상수를 스스로 보는 자리(함수에 바로 적은 것)인가."""
         if key in OPTIONS:
             rules, fine = OPTIONS[key]
-            if not isinstance(value, ast.Constant) and not (key == "autoescape" and isinstance(value, ast.Call)) or not plain and isinstance(value, ast.Constant) and not fine(value.value):
+            if not isinstance(value, ast.Constant) and not (key == "autoescape" and isinstance(value, ast.Call)) and not known(key, value) or not plain and isinstance(value, ast.Constant) and not fine(value.value):
                 out.update(rules)
     for x in by[ast.Call]:
         called.add(id(x.func))
-        if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(x.args[0]):
-            out["B608"] += 1
+        if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(q := x.args[0]):
+            if isinstance(q, ast.Name) and q.id in spots and not given[q.id] and not stored[q.id] and (hits := [(f, n) for f, n, body in spots[q.id] if body.lineno <= x.lineno <= (body.end_lineno or 0)]):
+                passes.update(hits)  # def query(c, sql, params): c.execute(sql, params)
+            elif not (isinstance(q, ast.Attribute) and q.attr.isupper() and isinstance(q.value, ast.Name) and q.value.id in alias and len(x.args) > 1):  # queries.BY_NAME과 넣을 값을 따로 넘김
+                out["B608"] += 1
         what = name(x.func)
+        end = x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")
+        out.update(ALWAYS.get(end) or ())
+        for n, a in (*enumerate(x.args[:6]), *((k.arg, k.value) for k in x.keywords)):
+            if n is not None and isinstance(a, (ast.Name, ast.BinOp, ast.JoinedStr, ast.Call, ast.Attribute, ast.Starred, ast.Subscript, ast.IfExp)) and end not in QUERY and not fixed_sql(a):
+                loose[end, n] += 1
+        if end == "setattr" and len(x.args) == 3:
+            option(text(x.args[1]), x.args[2], False)
         for k in x.keywords:
             option(k.arg, k.value, what not in ("dict", "functools.partial"))
             if k.arg is None:
@@ -513,15 +553,27 @@ def veiled(by):
             elif isinstance(t, ast.Subscript):
                 option(text(t.slice), x.value, False)
     ends = {k for k, v in alias.items() if v.rpartition(".")[2] in LAST or v in DANGER} | LAST  # 끝 낱말이 이 가운데 없으면 위험한 기능의 이름이 될 수 없다
-    for x in (*by[ast.Attribute], *by[ast.Name]):
-        if (x.attr if isinstance(x, ast.Attribute) else x.id) in ends and id(x) not in called and isinstance(x.ctx, ast.Load):
-            out.update(DANGER.get(name(x)) or ())
-    return out
+    if mods := {k: MODULES[v] for k, v in alias.items() if v in MODULES}:
+        based = {id(x.value) for x in by[ast.Attribute]}
+        for x in by[ast.Name]:  # 모듈을 다른 이름에 담거나 통째로 넘김: p = pickle, vars(pickle)
+            if x.id in mods and id(x) not in based and isinstance(x.ctx, ast.Load):
+                out.update(mods[x.id])
+    for x in by[ast.Subscript]:  # sys.modules["pickle"]
+        if getattr(x.value, "attr", "") == "modules":
+            out.update(MODULES.get(text(x.slice)) or ())
+    names = set()
+    for xs, key in ((by[ast.Attribute], "attr"), (by[ast.Name], "id")):
+        for x in xs:
+            if id(x) not in called:
+                names.add(end := getattr(x, key))
+                if end in ends and isinstance(x.ctx, ast.Load):
+                    out.update(DANGER.get(name(x)) or ())
+    return out, passes, loose, names
 
 
 def routes(root, spots=None):
     """spots: 점검기가 알아보지 못하는 자리(veiled)를 모을 곳. 파이썬 파일을 두 번 풀지 않으려고 함께 본다. 도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
-    out = []
+    out, passes, loose, names = [], [], Counter(), set()
     for p in sorted(Path(root).rglob("*.py")):
         rel = p.relative_to(root).as_posix()
         if not p.is_file() or p.stat().st_size > MAX_BYTES:
@@ -531,7 +583,11 @@ def routes(root, spots=None):
         except (SyntaxError, ValueError, MemoryError, RecursionError):
             continue
         if spots is not None:
-            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(veiled(by).items())]
+            many, mine, calls, used = veiled(by)
+            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(many.items())]
+            passes += [(rel, *x) for x in sorted(mine, key=str)]
+            loose += calls
+            names |= used
         for node in by[ast.FunctionDef]:
             for d in node.decorator_list:
                 if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args
@@ -552,6 +608,9 @@ def routes(root, spots=None):
                 if set(methods) & {"POST", "PUT", "PATCH", "DELETE"} or "admin" in route.lower():
                     out.append({"kind": "auth", "route": label, "where": where,
                                 "text": f"{label}: 바꾸거나 관리하는 기능. 로그인과 권한을 확인하는지는 도구로 알 수 없음"})
+    for rel, f, n in passes:  # 받은 SQL을 그대로 넘기는 함수: 글로만 적지 않은 SQL을 넘기는 곳이 있거나, 다른 이름으로 부를 수 있을 때만 센다
+        if many := loose[f, n] + (f in names):
+            spots.append(["code", rel, VEILED + f"({f})", many, "rule:B608"])
     return out
 
 

@@ -38,8 +38,18 @@ class Repo:
                         self.pytest = True
                     if n.endswith((".py", ".pyw")) and not is_test(rel):
                         self.add(ast.parse(p.read_bytes()))
+                    elif n.endswith((".py", ".pyw", ".ipynb")) or not p.suffix and p.is_file() and re.match(rb"#![^\n]*python", p.open("rb").read(100)):
+                        self.words(p)
                 except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
-                    continue  # 읽지 못한 파일은 Bandit도 읽지 못해 따로 적힌다
+                    self.words(p)  # 읽지 못한 파일은 Bandit도 읽지 못해 따로 적힌다
+
+    def words(self, p):
+        """제품 코드로 세지 않거나 풀지 못한 파이썬(시험, 노트북, 확장자 없는 실행 파일). 여기 나온 이름은 다른 파일의 표를 바꿀 수 있다고만 본다."""
+        try:
+            if p.is_file() and p.stat().st_size <= MAX_BYTES:
+                self.attrs.update(re.findall(r"[A-Za-z_]\w*", p.read_text(errors="replace")))
+        except OSError:
+            pass
 
     def add(self, tree):
         mods, sets, held, own = {}, [], set(), set()  # 이 파일에서 쓰는 이름 → 불러온 모듈의 이름, 바꾸는 곳, import_module로 얻은 이름, 이 파일이 정한 이름
@@ -47,6 +57,8 @@ class Repo:
         for x in ast.walk(tree):
             if isinstance(x, ast.Attribute):
                 self.attrs.add(x.attr)
+            elif isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.isidentifier():  # getattr(repo, "COLS")
+                self.attrs.add(x.value)
             if isinstance(x, (ast.Import, ast.ImportFrom)):
                 self.imported.update([w for a in x.names for w in a.name.split(".")] + (getattr(x, "module", None) or "").split("."))
                 mods |= {a.asname or a.name.partition(".")[0]: a.name.rpartition(".")[2] if a.asname or isinstance(x, ast.ImportFrom) else a.name.partition(".")[0] for a in x.names}
@@ -113,7 +125,8 @@ class File:
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and bound[node.targets[0].id] == 1 and node.targets[0].id not in taken and not self.star \
                     and self.fixed(node.value) and not any(isinstance(x, (ast.List, ast.ListComp)) for x in ast.walk(node.value)):  # 목록은 나중에 append로 바뀔 수 있다
                 self.consts[node.targets[0].id] = node.value
-        if not self.star:
+        renamed = any(isinstance(n, ast.Name) and n.id in ("exec", "compile") and not (isinstance(c := self.up.get(n), ast.Call) and c.func is n) for n in ast.walk(self.tree))  # run = exec
+        if not self.star and not renamed and not {"__globals__", "getmembers", "f_globals"} & repo.attrs:
             shut = lambda k: k not in taken | repo.imported | repo.attrs and "*" not in repo.imported  # noqa: E731. 다른 파일이 이 이름에 닿을 수 없는가
             for node in self.tree.body:  # 고르는 데만 쓰는 표: {"name": "name", …}. 내용이 모두 글자이고, 이 파일에서 읽기만 하며, 다른 파일이 닿지 않는다
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and bound[k := node.targets[0].id] == 1 and isinstance(node.value, ast.Dict) and shut(k) \
@@ -123,7 +136,7 @@ class File:
                 if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and bound[k := node.targets[0].id] == 1 and k not in taken and k not in self.consts \
                         and self.inside(node) and self.fixed(node.value) and not any(isinstance(x, (ast.List, ast.ListComp)) for x in ast.walk(node.value)):
                     self.consts[k] = node.value
-        if any(isinstance(n, ast.Call) and called(n) == "exec" and not self.fixed(self.code(n)) for n in ast.walk(self.tree)):
+        if renamed or any(isinstance(n, ast.Call) and called(n) == "exec" and not self.fixed(self.code(n)) for n in ast.walk(self.tree)):
             self.consts, self.tables = {}, set()
 
     def reads(self, x):

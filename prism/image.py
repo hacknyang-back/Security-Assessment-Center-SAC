@@ -9,7 +9,7 @@ import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 
-MAX_FILES, MAX_TOTAL, MAX_FILE, MAX_META = 100_000, 2 << 30, 50 << 20, 10 << 20
+MAX_FILES, MAX_TOTAL, MAX_FILE, MAX_META, MAX_LAYERS = 100_000, 2 << 30, 50 << 20, 10 << 20, 1000
 MEMORY = 512 << 20
 
 
@@ -66,6 +66,9 @@ def unpack(path, root):
                     mans += mine
             if tops:
                 ids |= {"index": tops[0] if len(tops) == 1 else tops, "manifest": mans}
+        if len(m["Layers"]) > MAX_LAYERS:  # Docker가 만드는 이미지는 127층까지다
+            raise Stop("이미지의 층 수가 한도를 넘음")
+        made = 0
         for n, name in enumerate(m["Layers"]):
             if name not in names:
                 raise Stop(f"층 파일이 없음: {name}")
@@ -91,6 +94,11 @@ def unpack(path, root):
                     if total > MAX_TOTAL or files > MAX_FILES:
                         raise Stop("이미지가 한도를 넘어 중단함")
                     out = base.joinpath(*p.parts)
+                    up = out.parent
+                    while not up.exists() and made <= MAX_FILES:
+                        made, up = made + 1, up.parent
+                    if made > MAX_FILES:
+                        raise Stop("이미지의 폴더 수가 한도를 넘어 중단함")
                     try:
                         out.parent.mkdir(parents=True, exist_ok=True)
                         with layer.extractfile(f) as src, open(out, "wb") as o:

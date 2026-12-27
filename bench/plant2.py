@@ -72,7 +72,7 @@ def secrets(r):
 def code(r):
     f = lambda: f"src/{next(r.names)}.py"  # noqa: E731
     bad = {
-        "여러 줄에 걸친 shell=True": lambda: hit(f(), lines("import subprocess", "", "", "def archive(request):", '    name = request.args["name"]', "    return subprocess.run(", '        f"tar czf /backup/{name}.tgz /srv/{name}",', "        shell=True,", "        check=True,", "    )"), "subprocess.run("),
+        "여러 줄에 걸친 shell=True": lambda: hit(f(), lines("import subprocess", "", "", "def archive(request):", '    name = request.args["name"]', "    return subprocess.run(", '        f"tar czf /backup/{name}.tgz /srv/{name}",', "        shell=True,", "        check=True,", "    )"), "tar czf"),
         "다른 이름으로 들여온 check_output": lambda: hit(f(), lines("from subprocess import check_output as sh", "", "", "def search(request):", '    return sh("grep " + request.args["q"] + " /var/log/app.log", shell=True)'), "return sh("),
         "비동기 셸 명령": lambda: hit(f(), lines("import asyncio", "", "", "async def convert(request):", '    name = request.query_params["name"]', '    p = await asyncio.create_subprocess_shell("ffmpeg -i " + name + " /tmp/out.mp4")', "    return await p.wait()"), "create_subprocess_shell"),
         "클래스 안의 SQL, % 조립": lambda: hit(f(), lines("class Users:", "    def __init__(self, db):", "        self.db = db", "", "    def by_email(self, email):", "        cur = self.db.cursor()", "        cur.execute(\"SELECT id FROM users WHERE email = '%s'\" % email)", "        return cur.fetchone()"), "cur.execute"),

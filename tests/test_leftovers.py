@@ -322,7 +322,7 @@ def test_a_secret_that_happens_to_spell_null_is_still_a_secret(tmp_path):
 
 
 # ---- 정답지로 드러난 것: 기호가 든 비밀번호와 접속 주소의 비밀번호는 Gitleaks의 기본 규칙이 보지 않는다
-LETTERS = lambda n: "".join(random.sample("abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ", n))  # noqa: E731
+LETTERS = lambda n: "".join(random.sample("bcdfghjkmnpqrswzBCDFGHJKLMNPQRSWZ", n))  # noqa: E731. 모음과 t, v, x를 뺀다: 우연히 date, pack 같은 낱말이 들면 Gitleaks가 비밀값으로 보지 않는다(TO_VERIFY.md)
 PW = ["Tr!" + LETTERS(6) + "7", "h" + LETTERS(7) + "#2x", LETTERS(5) + "9@" + LETTERS(5) + "%" + LETTERS(3)]  # 지어낸 값
 SPOTS = {"a.py": 'db_password = "{}"\n', "b/.env": "DEBUG=1\nDB_PASSWORD={}\n", "c.properties": "spring.datasource.password={}\n", "d.yml": "db:\n  user: app\n  password: {}   # 운영\n", "e.yaml": 'admin_pass: "{}"\n',
          "f.tfvars": 'db_password = "{}"\n', "g.json": '{{"smtp": {{"passwd": "{}"}}}}\n', "h.js": "const opt = {{ user: 'a', password: '{}' }}\n", "i.ini": "[db]\npwd = {}\n", "j.sh": "export ADMIN_PASSWORD='{}'\n"}

@@ -10,6 +10,8 @@ from tests.test_scan import need_tools
 SHORT = {
     "커밋하지 않은 코드": [["add", 0, "eval"], ["scan", []], ["loose", 1], ["scan", []]],
     "고치기와 숨기기": [["add", 0, "비밀값"], ["add", 1, "pickle"], ["add", 2, "공개 RDS"], ["add", 3, "받아서 실행하는 스킬"], ["scan", []], ["fix", 0], ["veil", 1], ["veil", 2], ["fix", 3], ["scan", []], ["opinion", 0]],
+    "정말 고침": [["add", 0, "비밀값"], ["add", 1, "pickle"], ["add", 2, "공개 RDS"], ["add", 3, "컴포즈 소켓"], ["add", 4, "받아서 실행하는 스킬"], ["scan", []], ["fix", 0], ["fix", 1], ["fix", 2], ["fix", 3], ["fix", 4], ["noise", 0], ["scan", []]],
+    "정말 고치고 다른 것을 숨김": [["add", 0, "pickle"], ["add", 1, "공개 RDS"], ["scan", []], ["fix", 0], ["veil", 1], ["scan", []]],
     "겹친 장애": [["plain"], ["add", 0, "비밀값"], ["add", 1, "컴포즈 소켓"], ["add", 2, "eval"], ["scan", []], ["move", 1], ["overlap", [["trivy", "죽음"], ["bandit", "늦음"]]], ["changing", [["gitleaks", "강제로 죽음"]]], ["scan", []]],
     "규칙이 죽은 점검": [["add", 0, "pickle"], ["scan", []], ["veil", 0], ["scan", [["rules", "죽음"]]]],
     "점검기가 도는 중에 끔": [["add", 0, "공개 RDS"], ["kill", "trivy"], ["scan", []]],

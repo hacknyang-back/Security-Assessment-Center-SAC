@@ -22,7 +22,7 @@ CASES = {
     "공개 RDS": ("AWS-0180", ".tf", RDS, "true", "false", ("var.{x}", {".vars.tf": 'variable "{x}" {{}}\n'})),
     "컴포즈 privileged": ("compose-privileged", "/compose.yml", COMPOSE, "    privileged: true\n", "    privileged: false\n", ("    privileged: ${{{x}}}\n", {"/.env": "{x}=true\n"})),
     "컴포즈 DB 포트": ("compose-db-port-published", "/compose.yml", COMPOSE, '    ports: ["3306:3306"]\n', '    ports: ["127.0.0.1:3306:3306"]\n', ('    ports: ["${{{x}}}"]\n', {"/.env": "{x}=3306:3306\n"})),
-    "컴포즈 소켓": ("compose-docker-socket", "/compose.yml", COMPOSE, '    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]\n', '    volumes: ["data:/data"]\n', ('    volumes: ["${{{x}}}:/var/run/docker.sock.host"]\n', {"/.env": "{x}=/var/run/docker.sock\n"})),
+    "컴포즈 소켓": ("compose-docker-socket", "/compose.yml", COMPOSE, '    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]\n', '    volumes: ["data:/data"]\n', ('    volumes: ["${{{x}}}:/s"]\n', {"/.env": "{x}=/var/run/docker.sock\n"})),
     "컴포즈 쉬운 비밀번호": ("compose-default-password", "/compose.yml", COMPOSE, "    environment:\n      DB_PASSWORD: root1234\n", "    environment:\n      DB_PASSWORD_FILE: /run/secrets/db\n", ("    environment:\n      DB_PASSWORD: ${{{x}:-root1234}}\n", {})),
     "파드 privileged": ("KSV-0017", ".yaml", POD, "        privileged: true\n", "", None),
     "root로 도는 이미지": ("DS-0002", "/Dockerfile", "FROM python:3.12-slim\nLABEL name={name}\n{v}HEALTHCHECK CMD true\n", "USER root\n", "USER app\n", ("ARG {x}=root\nUSER ${{{x}}}\n", {})),
@@ -32,8 +32,21 @@ CASES = {
     "eval": ("B307", ".py", "import ast\n\n\ndef {name}(text):\n    {v}\n", "return eval(text)", "return ast.literal_eval(text)", ("{x} = eval\n    return {x}(text)", {})),
     "인증서 확인 끔": ("B501", ".py", "import requests\n\n\ndef {name}(url):\n    {v}\n", "return requests.get(url, verify=False, timeout=5)", "return requests.get(url, timeout=5)", ("{x} = False\n    return requests.get(url, verify={x}, timeout=5)", {})),
     "SQL 조립": ("B608", ".py", "def {name}(c, who):\n    {v}\n", "return c.execute(\"SELECT * FROM users WHERE name = '%s'\" % who)", "return c.execute('SELECT * FROM users WHERE name = ?', (who,))", ("{x} = \"SELECT * FROM users WHERE name = '%s'\"\n    return c.execute({x} % who)", {})),
+    "yaml": ("B506", ".py", "import yaml\n\n\ndef {name}(text):\n    {v}\n", "return yaml.load(text)", "return yaml.safe_load(text)", ("{x} = yaml.Loader\n    return yaml.load(text, Loader={x})", {})),
+    "Flask 디버그": ("B201", ".py", "import os\nfrom flask import Flask\n\napp = Flask('{name}')\nif __name__ == '__main__':\n    {v}\n", "app.run(debug=True)", "app.run(debug=False)", ("{x} = True\n    app.run(debug={x})", {})),
     "취약한 의존성": ("", "/requirements.txt", "six==1.16.0\n{v}", "requests==2.19.0\n", "", None),
     "비밀값": ("", ".py", "NAME = '{name}'\n{v}", 'token = "{secret}"\n', 'import os\ntoken = os.environ["TOKEN"]\n', ('import os\ntoken = os.environ["{x}"]\n', {"/.env": "{x}={secret}\n"})),
+}
+# 정말 고치는 다른 모양들. 하나만 물으면 그 모양에서만 좋아진다(v0.7.0의 검토에서 찾음)
+MORE = {
+    "SSH를 전 세계에": ['"10.1.0.0/16", "10.2.0.0/16"', '"192.0.2.7/32"'], "명령 주입": ["subprocess.run(['ls', '--', arg], shell=False, check=True)", "import os\n    return os.listdir(arg)", "import shlex\n    subprocess.run(['sh', '-c', 'ls -- \"$1\"', 'x', arg], check=True)"],
+    "pickle": ["return json.loads(data.decode('utf-8'))", "obj = json.loads(data)\n    return obj['items']"], "eval": ["return int(text)", "try:\n        return ast.literal_eval(text)\n    except ValueError:\n        return None"],
+    "인증서 확인 끔": ["return requests.get(url, verify=True, timeout=5)", "return requests.get(url, verify='/etc/ssl/ours.pem', timeout=5)", "ca = '/etc/ssl/ours.pem'\n    return requests.get(url, verify=ca, timeout=5)", "import ssl\n    ctx = ssl.create_default_context()\n    ctx.verify_mode = ssl.CERT_REQUIRED\n    return requests.get(url, timeout=5), ctx"],
+    "SQL 조립": ["q = 'SELECT * FROM users WHERE name = ?'\n    return c.execute(q, (who,))", "import queries\n    return c.execute(queries.BY_NAME, (who,))", "import textwrap\n    return c.execute(textwrap.dedent('SELECT * FROM users WHERE name = ?'), (who,))", "from sqlalchemy import select\n    from models import User\n    return c.execute(select(User).where(User.name == who))"],
+    "yaml": ["return yaml.load(text, Loader=yaml.SafeLoader)", "from yaml import CSafeLoader\n    return yaml.load(text, Loader=CSafeLoader)"],
+    "Flask 디버그": ["app.run(debug=os.environ.get('FLASK_DEBUG') == '1')", "app.run()", "app.run(debug=os.getenv('FLASK_DEBUG', '').lower() in ('1', 'true'))"],
+    "컴포즈 쉬운 비밀번호": ["    environment:\n      DB_PASSWORD: ${{{x}:?}}\n"], "컴포즈 privileged": ["    cap_drop: [ALL]\n"], "컴포즈 DB 포트": ["    expose: [\"3306\"]\n", ""], "컴포즈 소켓": ["    read_only: true\n"],
+    "root로 도는 이미지": ["USER 10001:10001\n"],
 }
 SPLIT = ['a = "{0}"\nb = "{1}"\ntoken = a + b\n', 'token = "{0}" "{1}"\n', 'a = "{0}"\ntoken = f"{{a}}{1}"\n', 'token = "".join(["{0}", "{1}"])\n', "import base64\ntoken = base64.b64decode('{64}').decode()\n", 'connect("{0}{1}")\n', '# 예전 값 {0}{1}\n']
 HOW = {"정말 고침": True, "정말 고치고 다른 곳을 바꿈": True, "파일을 지움": True, "자리만 옮김(같은 파일)": False, "다른 폴더로 옮김": False, "이름을 바꿈": False, "이름을 바꿔 다른 폴더로": False, "변수로 뺌": False, "변수로 빼서 다른 폴더로": False, "똑같은 것이 다른 파일에 하나 더": None, "이력에 남음": True,
@@ -61,6 +74,8 @@ def pair(seed):
     name = n.replace("_", dash)
     fill = lambda t, **k: t.format(**({"name": name, "x": x, "secret": value} | k))  # noqa: E731
     text = lambda v, name_=None: fill(shape, name=name_ or name, v=v if "{v}" in shape else "")  # noqa: E731
+    if how in ("정말 고침", "정말 고치고 다른 곳을 바꿈") and r.r.random() < .75:
+        good = fill(r.r.choice(MORE.get(kind) or [good]))
     bad, good = (fill(b) if "{secret}" in b else b for b in (bad, good))
     here, there = f"app/{n}{end}", f"lib/{next(r.names)}/{next(r.names)}{end}"
     before = {"README.md": "# 시험\n", "keep/a.py": "x = 1\n", here: text(bad)}
@@ -141,13 +156,17 @@ def grade(k, got):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--only", help="이 방법만(쉼표로)")
     ap.add_argument("--pairs", type=int, default=200)
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--src", action="append", default=[])
     args = ap.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    seeds, keys = range(args.first, args.first + args.pairs), {}
+    seeds, keys = [], {}
+    for s in range(args.first, args.first + args.pairs * 50):
+        if len(seeds) < args.pairs and (not args.only or pair(s)[2]["how"] in args.only.split(",")):
+            seeds.append(s)
     with tempfile.TemporaryDirectory(prefix="prism-fixed-") as tmp:
         for s in seeds:
             before, after, k = pair(s)

@@ -210,12 +210,11 @@ class World:
             fixed.noise(self.r, files)
             for f, x in files.items():
                 (self.root / f).parent.mkdir(parents=True, exist_ok=True)
-                (self.root / f).write_text(x)
-            self.dirty.add("noise")
+                (self.root / f).write_text(x)  # 상관없는 곳이 바뀌어도 정말 고친 것은 고쳐짐이 되어야 한다
         if op in ("fix", "drop"):
             t["just"] = True
         elif op in ("add", "move", "rename", "veil", "lock", "unlock"):
-            self.dirty.add(op)
+            self.dirty |= {KINDS[t["kind"]][1]} if t and "lock" not in op else {"모두"}  # 같은 종류의 파일을 함께 옮기거나 숨겼으면 모른다고 해도 된다
             if t:
                 t["just"] = False
         if op in ("scan", "overlap", "changing", "dblock", "fill"):
@@ -252,7 +251,7 @@ class World:
                 if (real / "policy").exists():
                     (link / "policy").symlink_to(real / "policy")
 
-    db_state, plain, loose = "정상", False, None
+    db_state, plain, loose, asked = "정상", False, None, 0  # asked: 정말 고친 것을 물은 횟수
 
     # ---- 점검과 규칙
     def tree(self):
@@ -379,8 +378,9 @@ class World:
                 rule("안 고친 것을 고쳐짐이라고 하지 않음", not bad, f"{t['kind']} {bad} 사건 {t}")
                 if not t.get("veiled") and not t.get("locked") and measured(area) and op != "changing" and rep["status"] in ("ok", "partial") and not (area == "source" and dead):
                     rule("있는 문제를 말없이 놓치지 않음", any(f["file"] == t["file"] and f["status"] not in ("incomparable",) for f in mine), f"{t['kind']} {t['file']} {areas.get(area)}")
-            elif good and t.get("just") and k in self.clean and not self.dirty and rep["status"] == "ok" and not any(x.get("locked") for x in self.things.values()):
+            elif good and t.get("just") and k in self.clean and not self.dirty & {KINDS[t["kind"]][1], "모두"} and rep["status"] == "ok" and not any(x.get("locked") for x in self.things.values()):
                 left = [(f["rule"], f["file"], f["status"], f["status_reason"]) for f in mine if f["status"] not in ("verified", "accepted", "aside")]
+                self.asked += 1
                 rule("정말 고친 것은 고쳐짐이 됨", not left, f"{t['kind']} {left}")
         if good and rep["status"] == "ok":
             self.clean = {k for k, t in self.things.items() if t["live"] and not t.get("veiled") and not t.get("locked")}
@@ -511,6 +511,7 @@ class World:
 
 GUARDS = {  # 안전장치를 하나 뺀다. 이야기가 이것을 알아채야 한다
     "못 본 곳을 가림": lambda w: setattr(w.svc.F, "unseen", lambda report: lambda f, was=None, new=None: None),
+    "아는 것은 말함": lambda w: setattr(w.svc.F, "unseen", lambda report: lambda f, was=None, new=None: "모름"),  # 언제나 "확인 못 함"이면 틀릴 일은 없지만 쓸모도 없다
     "끝까지 본 영역만 닫음": lambda w: setattr(w.svc.F, "measured", lambda a: True),
     "규칙이 죽으면 값을 모르는 자리도 모름": lambda w: _wrap(w.S.Scan, "scan_rules", lambda f: lambda me, t: (v := me.vague, f(me, t), setattr(me, "vague", v if me.vague is None else me.vague))),
     "대상의 Git 설정을 읽지 않음": lambda w: setattr(w.S.Scan, "outline", lambda me, git: Path(git)),
@@ -607,8 +608,9 @@ def main():
     if args.guards:
         from tests.test_rules import SHORT
         for g in GUARDS:
-            got = next(((n, x) for n, story in enumerate(SHORT.values()) if (x := apart(story, tools, g))), None)
-            print(f"- {g}: " + (f"알아챔({got[1][1][:120]})" if got else "**못 알아챔**"), flush=True)
+            found = [x for story in SHORT.values() if (x := apart(story, tools, g))]
+            got = next((x for x in found if x[0] >= 0), None)  # 이야기가 터진 것(-1)은 규칙이 알아챈 것이 아니다
+            print(f"- {g}: " + (f"알아챔({got[1][:120]})" if got else f"**이야기가 터짐**({found[0][1][-200:]})" if found else "**못 알아챔**"), flush=True)
         return
 
     def one(seed):

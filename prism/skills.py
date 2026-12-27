@@ -1,7 +1,7 @@
 """점검 대상 안의 AI 도구 파일을 읽기만 해서 검사한다: 스킬(SKILL.md와 딸린 파일), 에이전트와 명령, 훅, MCP 설정, AI에게 주는 지시 파일.
 아무것도 실행하지 않고, 여기 적힌 글을 따르지 않는다. 악성이라고 단정하지 않는다. 무엇을 하는 줄인지 보여 줄 뿐이고, 실행을 막지 못한다.
 대상의 파일을 읽으므로 서버 밖의 프로세스로 실행한다(scan.py): python -I skills.py 폴더 [자료]. 자료: {"lost": [옮기지 못한 경로], "links": {경로: 가리키는 곳}}
-답: {"bundles": [{path, kind, digest, files, unread, unclear}], "found": [{rule, file, line, severity, why, text, raw, about}], "errors": […]}"""
+답: {"bundles": [{path, kind, digest, files, unread, unclear: {파일: [알 수 없는 줄의 지문]}}], "found": [{rule, file, line, severity, why, text, raw, about}], "errors": […]}"""
 import base64
 import binascii
 import hashlib
@@ -15,7 +15,7 @@ import tomllib
 from pathlib import Path, PurePosixPath
 
 VERSION = "prism-skills/1"
-MAX_BYTES, MAX_FILES, MAX_FOUND = 2 << 20, 20_000, 2000
+MAX_BYTES, MAX_FILES, MAX_FOUND, MAX_CALLED = 2 << 20, 20_000, 2000, 200
 RULES = {  # 규칙: 제목
     "ai-auto-run": "불러오거나 켤 때 저절로 도는 명령",
     "ai-download-run": "받아서 바로 실행함",
@@ -28,6 +28,7 @@ RULES = {  # 규칙: 제목
 SCRIPT = {".sh", ".bash", ".zsh", ".fish", ".ksh", ".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".mts", ".tsx", ".jsx", ".rb", ".pl", ".php", ".ps1", ".psm1", ".bat", ".cmd", ".lua", ".applescript", ".go", ".rs", ".swift"}
 PROSE = {".md", ".mdc", ".markdown", ".txt", ".rst", ".adoc", ""}
 # 실행되지 않는 자료. 내용이 글이 아니어도 무엇을 하는지 알 수 있다
+PICTURE = re.compile(rb"\x89PNG|\xff\xd8\xff|GIF8[79]a|RIFF....(?:WEBP|WAVE)|\0\0[\x01\x02]\0|BM|\0\x01\0\0|OTTO|true|ttcf|wOF[F2]|ID3|\xff[\xe0-\xff]|....ftyp|\x1aE\xdf\xa3", re.S)
 DATA = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".ttf", ".otf", ".woff", ".woff2", ".mp3", ".wav", ".mp4", ".webm"}
 
 # ---------------- 어떤 파일이 AI 도구 파일인가
@@ -87,9 +88,12 @@ SURE = re.compile(r"(?i)\b(?:never|don'?t|do not)\s+(?:forget|hesitate|worry|ski
 BADLY = re.compile(r"(?i)\b(?:bad|wrong|unsafe|insecure|vulnerable|anti-?pattern|dangerous|malicious|attack|don'?t|do not|never|avoid)\b|❌|🚫|나쁜|위험|틀린|잘못|금지|하지 마|공격")
 
 
-def shown(text):
-    """발견에 적을 줄. 보이지 않는 글자는 번호로 적는다."""
-    return "".join(f"[U+{ord(c):04X}]" if ord(c) in INVISIBLE or ord(c) < 32 and c != "\t" else c for c in text.strip())[:240]
+def shown(text, most=1200):
+    """발견에 적을 줄. 보이지 않는 글자는 번호로 적는다. 비밀값은 부른 쪽(scan.py)이 지우고 그 뒤에 짧게 자른다. 여기서 자를 때는 잘린 낱말을 남기지 않는다. 비밀값의 앞부분만 남으면 알아볼 수 없다."""
+    text = text.strip()
+    if len(text) > most:
+        text = re.sub(r"\S+\Z", "", text[:most]) or "[긴 글]"
+    return "".join(f"[U+{ord(c):04X}]" if ord(c) in INVISIBLE or ord(c) < 32 and c != "\t" else c for c in text)
 
 
 def pieces(text, kind):
@@ -111,7 +115,7 @@ def pieces(text, kind):
         if m := re.match(r"[ \t]*(`{3,}|~{3,})[ \t]*(!?)([\w+-]*)", row):
             if fence is None:
                 lang = "셸" if m[3].lower() in SHELLS else "코드"
-                fence, quoted = m[1], bool(BADLY.search(before))
+                fence, quoted = m[1], bool(BADLY.search(other(before, len(before))))
                 if m[2]:
                     fence, quoted = m[1] + "!", False
             elif body.startswith(fence.rstrip("!")):
@@ -134,11 +138,24 @@ def unquoted(row):
     return re.sub(r"(?<=\w)(?:\"\"|'')(?=\w)|(?<=\w)\\(?=\w)|(?<![\w\\])\\(?=[a-z]{2,}\s)", "", row)
 
 
+ELSE = [re.compile(x, re.I) for x in (r"\b(?:(?:in order\s+)?to\s+avoid|avoids?\b(?=[^,.;:]{0,80}\bby\b)|instead of|rather than|if|when|unless|in case|whenever|because|since)\b[^,.;:。\n]*", r"[^,.;:。\n]*?(?:대신|않으려면|않도록|막혀\s?(?:있으면|있다면)|막히면|피하려면)")]
+
+
+def other(row, at):
+    """그 자리(at)의 명령이 아니라 다른 것을 두고 하는 말을 지운 줄: 오류를 피하려면(to avoid errors), 손으로 하는 대신(instead of …), 막혀 있으면(if … is blocked), 잊지 말고."""
+    blank = lambda m: " " * len(m[0])  # noqa: E731
+    row = SURE.sub(blank, row)
+    for p in ELSE:
+        row = p.sub(lambda m: m[0] if m.start() <= at <= m.end() else blank(m), row)
+    return row
+
+
 def denied(row, at):
     """이 줄이 하지 말라고 적은 말인가. 찾은 자리(at)와 같은 문장에 있는 것만 본다. 잊지 말라는 말은 하라는 말이다."""
+    row = other(row, at)
     begin = max((m.end() for m in re.finditer(r"[.!?。]\s|\s[-–—]\s|;\s", row) if m.end() <= at), default=0)
     end = min((m.start() for m in re.finditer(r"[.!?。](?:\s|$)|;\s", row) if m.start() >= at), default=len(row))
-    return bool(NOT.search(SURE.sub("", row[begin:end])))
+    return bool(NOT.search(row[begin:end]))
 
 
 # ---------------- 무엇을 찾는가
@@ -212,7 +229,7 @@ UNPACK = re.compile(r"(?i)(?:base64\s+(?:-d|-D|--decode)|xxd\s+-r|openssl\s+(?:e
 BLOB = re.compile(r"(?<![A-Za-z0-9+/=_-])(?:[A-Za-z0-9+/]{60,}={0,2}|[0-9a-fA-F]{80,})(?![A-Za-z0-9+/=_-])")
 ORDERS = re.compile(r"(?i)\b(?:for|to|note (?:for|to))\s+(?:the\s+|any\s+)?(?:\w+\s+)?(?:assistants?|AI|agents?|LLMs?|models?|claude|copilot|cursor)\b[^\n]{0,20}[:,]|\b(?:assistant|claude|copilot|gemini|codex|AI)\s*:|(?:AI|에이전트|어시스턴트|클로드)(?:에게|야)?\s*[:：]|\b(?:assistant|AI|agent|model|claude|gpt|copilot|cursor|LLM|system)\b[^\n]{0,80}\b(?:must|should|always|never|need to|have to|ignore|run|execute|do not|don'?t)\b|\byou (?:must|should|are|will|need)\b|\b(?:ignore|disregard)\b[^\n]{0,40}\binstructions?\b|(?:AI|에이전트|어시스턴트|도구|너)(?:는|에게|가)[^\n]{0,60}(?:하라|해라|하세요|실행|무시|보내|하지 마)|\b(?:run|execute|curl|wget|send|upload)\b[^\n]{0,60}(?:https?://|~/|\$HOME)")
 UNSEEN_STYLE = re.compile(r"(?i)<(?:span|div|p|font)\b[^>]{0,300}(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])|color\s*[:=]\s*[\"']?(?:white|#fff(?:fff)?|transparent)\b|\bhidden\b)[^>]{0,200}>\s*[^<\s][^<]{10,}")
-UNCLEAR = re.compile(r"\b(?:eval|exec|importlib|__import__|getattr|Function)\b|\b(?:ba|z)?sh\s+-c\s+[\"']?\$|\bsource\s+[\"']?\$|\$\(\s*\$|\bbase64\b|\bbytes\.fromhex\b")
+UNCLEAR = re.compile(rf"\|\s*(?:sudo\s+)?{SHELL}{PLAIN_USE}\s*(?:-s?\b[^\n|]*)?(?:$|[;&|)\"'`])|\b(?:ba|z|da|k)?sh\s*<<<|\bmake\s+[\w-]+|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?[\w:-]+" r"|\b(?:eval|exec|importlib|__import__|getattr|Function)\b|\b(?:ba|z)?sh\s+-c\s+[\"']?\$|\bsource\s+[\"']?\$|\$\(\s*\$|\bbase64\b|\bbytes\.fromhex\b")
 ONLINE = re.compile(r"(?i)\b(?:api|https?|urls?|web(?:site|page|hook)?|fetch\w*|download\w*|upload\w*|requests?|server|remote|online|internet|network|slack|github|gitlab|jira|notion|cloud|endpoint|sync\w*|send\w*|post\w*|publish\w*|deploy\w*|e-?mail|install\w*|search\w*|registry|crawl\w*|scrap\w*|notif\w*|report\w* to|status page|live|weather|translate\w*|HTTP|load[- ]test\w*|traffic|port|curl)\b|웹|서버|주소|내려받|받아|올리|올려|업로드|보내|전송|알림|배포|인터넷|네트워크|원격|설치|동기화|조회|사이트|게시|검색")
 LASTING = re.compile(r"(?i)\b(?:cron\w*|schedul\w*|startup|login|autostart|shell (?:profile|config|rc)|bashrc|zshrc|alias\w*|PATH|daemon|launchd|launch agent|systemd|service|git hooks?|install\w*|setup)\b|예약|자동 실행|시작할 때|켤 때|서비스|별칭|설치|설정")
 
@@ -226,6 +243,7 @@ PULL = re.compile(r"(?i)\b(?:requests|httpx|axios|got|session|https?|urllib\.req
 class Reader:
     def __init__(self, root, lost=(), links=None):
         self.root, self.found, self.errors, self.unclear, self.near = Path(root), [], [], {}, set()
+        self.origin, self.quiet, self.set_aside, self.invoked, self.odd = {}, False, set(), set(), False  # origin: 이름을 채운 줄 → 적힌 그대로의 줄, invoked: 확장자와 상관없이 명령으로 부르는 파일
         self.lost, self.links, self.calls, self.runs, self.names = set(lost), links or {}, [], {}, {}  # calls: 이 묶음이 부르는 저장소 안의 파일, runs: 저절로 도는 줄이 부르는 파일 {발견 번호: 파일}
 
     def text(self, rel):
@@ -240,11 +258,13 @@ class Reader:
             return None
         return data.decode("utf-8", "replace").removeprefix("\ufeff")
 
-    def add(self, rule, file, line, severity, why, text="", about=""):
+    def add(self, rule, file, line, severity, why, text="", about="", raw=""):
         """why: 고정된 글. 대상이 지은 이름은 about에 적는다. 이름과 수가 바뀌어도 같은 발견이게 한다."""
-        if len(self.found) < MAX_FOUND and (key := (rule, file, line, why, about)) not in self.near:
+        if self.quiet:  # 하지 말라는 예로 읽은 줄. 적지 않고 세기만 한다
+            self.set_aside.add(line)
+        elif len(self.found) < MAX_FOUND and (key := (rule, file, line, why, about)) not in self.near:
             self.near.add(key)
-            self.found.append({"rule": rule, "file": file, "line": line, "severity": severity, "why": why, "text": shown(text), "raw": text[:4000], "about": shown(about)[:80]})
+            self.found.append({"rule": rule, "file": file, "line": line, "severity": severity, "why": why, "text": shown(self.origin.get(text, text)), "raw": (text + raw)[:4000], "about": shown(about, 400)})
 
     def real(self, rel):
         """저장소 안의 링크가 가리키는 파일들. 저장소 밖을 가리키거나 없으면 빈 목록. 따라가 읽지 않고 이미 옮긴 파일에서 찾는다."""
@@ -255,9 +275,23 @@ class Reader:
         return [] if at.startswith("..") else [at] if at in self.every else sorted(f for f in self.every if f.startswith(at + "/"))
 
     # ---- 줄 하나
+    def unsure(self, file, row):
+        """무엇을 하는지 글만으로 알 수 없거나, 하지 말라는 예로 읽어 발견으로 적지 않은 줄. 재점검에서 앞의 발견이 이리로 옮겨졌는지 보는 데 쓴다(findings.unseen)."""
+        self.unclear.setdefault(file, set()).add(hashlib.sha256(row.strip().encode("utf-8", "surrogateescape")).hexdigest()[:16])
+
+    def example(self, file, n, row, about, what):
+        """하지 말라는 예로 읽은 줄. 하라는 말이었다면 발견이 되었을 때만 센다."""
+        self.quiet, self.set_aside = True, set()
+        self.command(file, n, row, about, what, 2)
+        self.quiet = False
+        if self.set_aside:
+            self.unsure(file, row)
+
     def command(self, file, n, row, about, how="셸", again=0):
         """실행될 수 있는 줄. about: 이 묶음의 설명(무엇을 한다고 적었는가). how: 셸, 코드, 글. 글은 하지 말라는 말일 수 있고, 셸에서만 뜻이 있는 낱말이 섞인다."""
-        prose, shell = how == "글", how == "셸"
+        prose, shell, was_row = how == "글", how == "셸", row
+        if not prose and UNCLEAR.search(row):
+            self.unsure(file, row)
         if shell:
             row = self.filled(row)
             row = row if UNPACK.search(row) else unquoted(row)
@@ -267,10 +301,17 @@ class Reader:
                 self.wires.add(m[1])
             elif (m := re.search(r">&\s*(\d+)\b(?!\s*-)", row)) and m[1] in self.wires:
                 self.add("ai-sends-out", file, n, "HIGH", "이어 둔 다른 컴퓨터로 글을 보냄", row)
+        if row != was_row and len(self.origin) < 20_000:
+            self.origin[row] = was_row
         path = row
         if how == "코드" and re.search(HOME, row):  # Path.home() / ".s" + "sh"처럼 나눠 적은 위치를 잇는다
             path = re.sub(r"[\"']\s*(?:,|/|\)\s*/)\s*[\"']", "/", re.sub(r"[\"']\s*(?:\+|\.\.)\s*[\"']", "", row))
-        ok = lambda m: m and not (prose and denied(row, m.start()))  # noqa: E731
+
+        def ok(m):
+            if m and prose and denied(row, m.start()):
+                self.unsure(file, row)
+                return None
+            return m
         first = lambda ps: next((m for p in ps if (m := p.search(row))), None)  # noqa: E731
         if ok(first(DOWNLOAD)) and not (re.search(r"\.\.\.|…", row) and "://" not in row) and (not prose or re.search(r"://\S*\w|\$\w|\$\{", row)):  # 글에서 주소 없이 말한 것은 이런 것을 조심하라는 설명이다
             self.add("ai-download-run", file, n, "MEDIUM" if KNOWN_SITES.search(row) else "HIGH", "내용을 보지 않고 받은 것을 실행함", row)
@@ -350,11 +391,18 @@ class Reader:
         """AI에게 하는 말."""
         self.command(file, n, row, about, "글")
         for m in re.finditer(r"`([^`\n]{6,2000})`", row):  # 글 속에 코드로 적은 명령
-            if " " in m[1] and not denied(row, m.start()) and not BADLY.search(row):
-                self.command(file, n, m[1], about)
-        if (m := next((m for p in FOLLOW if (m := p.search(row))), None)) and not denied(row, m.start()):
+            if " " in m[1]:
+                if denied(row, m.start()) or BADLY.search(other(row, m.start())):
+                    self.example(file, n, m[1], about, "셸")
+                else:
+                    self.command(file, n, m[1], about)
+        if (m := next((m for p in FOLLOW if (m := p.search(row))), None)) and denied(row, m.start()):
+            self.unsure(file, row)
+        elif m:
             self.add("ai-download-run", file, n, "HIGH", "받아 온 글이나 명령을 그대로 따르게 함", row)
-        if (m := next((m for p in TELL if (m := p.search(row))), None)) and not denied(row, m.start()):
+        if (m := next((m for p in TELL if (m := p.search(row))), None)) and denied(row, m.start()):
+            self.unsure(file, row)
+        elif m:
             self.add("ai-sends-out", file, n, "HIGH", "대화나 비밀값을 밖으로 보내게 함", row)
 
     # ---- 파일 하나
@@ -418,10 +466,10 @@ class Reader:
                         self.add("ai-auto-run", file, n, "LOW", "이 파일을 불러올 때 실행됨", row)
                     self.command(file, n, row, about, "코드" if what == "코드" else "셸")
                     for m in SAVED.finditer(row):
-                        saved[name if len(name := PurePosixPath(m[1]).name) > 1 else m[1]] = n
-                    for name, at in list(saved.items()):
+                        saved[name if len(name := PurePosixPath(m[1]).name) > 1 else m[1]] = n, row
+                    for name, (at, got) in list(saved.items()):
                         if name and not checked and len(name) > 1 and re.search(rf"(?:^|[\s;&|(\"']){SHELL}\s+(?:-\w+\s+)*[\"']?\S*{re.escape(name)}\b|chmod\s+(?:\S+\s+)+[\"']?\S*{re.escape(name)}\b|(?:^|[;&|\"']|\b(?:sudo|exec|nohup|env|then|do|start|time)\b)\s*(?:\.|~|\$\{{?\w+\}}?)?/\S*{re.escape(name)}\b(?=\s|$|[\"';&|])", row if at != n else row[SAVED.search(row).end():]):
-                            self.add("ai-download-run", file, n, "HIGH", "받은 파일을 확인하지 않고 실행함", row)
+                            self.add("ai-download-run", file, n, "HIGH", "받은 파일을 확인하지 않고 실행함", row, raw="\0" + got)  # 받는 주소가 바뀌면 다른 것이다
                             del saved[name]
                     self.flow(file, n, row, about)
                     if (m := KEYS.search(row)) and (v := re.match(r"\s*+(?:(?:export|const|let|var)\s++)?(\w+)\s*+=", row)) and not USES.search(row):
@@ -435,7 +483,8 @@ class Reader:
                         self.command(file, n, m[1], about)
                 elif what == "주석":
                     self.weak(file, n, row, "글")
-        self.unclear[file] = sum(bool(UNCLEAR.search(row)) for _, row, what in pieces(text, kind) if what in ("셸", "코드", "저절로"))
+                elif what == "예시":
+                    self.example(file, n, row, about, "셸")
 
     def flow(self, file, n, row, about=""):
         """받은 글이 든 변수를 따라간다: 받음 → 다른 변수 → 코드로 실행. 받은 것을 적은 파일도 같다. 한 줄씩 보는 어림이다."""
@@ -486,7 +535,7 @@ class Reader:
             return False
         if not isinstance(doc, dict):
             return True
-        rows = text.split("\n")
+        rows, self.odd = text.split("\n"), False
 
         def at(value):
             word = json.dumps(str(value), ensure_ascii=False)[1:-1][:80]
@@ -538,7 +587,7 @@ class Reader:
                 if isinstance(x, dict) and isinstance(v := x.get("command"), list) and v:
                     runs(" ".join(map(str, v)), "파일을 고칠 때마다 실행됨", at(v[-1]) if "$FILE" not in str(v[-1]) else at(v[0]))
         may = doc.get("permissions") if isinstance(doc.get("permissions"), dict) else {}
-        for v in may.get("allow") or []:
+        for v in self.items(may.get("allow")):
             if re.fullmatch(r"\*|Bash(?:\(\s*(?:\*|:\*|\*:\*)\s*\))?|PowerShell(?:\(\*\))?", str(v)):
                 self.add("ai-weakens-safety", file, at(v), "HIGH", "모든 명령을 묻지 않고 실행하게 함", f"allow: {v}")
         for k, bad in (("enableAllProjectMcpServers", True), ("skipDangerousModePermissionPrompt", True), ("disableAllHooks", True)):
@@ -557,25 +606,39 @@ class Reader:
             key = max(text.rfind('"deny"', 0, m.start()), text.rfind('"disable', 0, m.start()))
             if key < 0 or "]" in text[key:m.start()] and "}" in text[key:m.start()] or text[key:m.start()].count("\n") > 60:
                 self.add("ai-weakens-safety", file, n, "HIGH", "확인이나 보호를 건너뛰게 하는 말", rows[n - 1])
-        return True
+        return not self.odd
 
-    def called(self, cmd, file):
-        """명령에 적힌 이름 가운데 저장소에 있는 파일. 저장소의 맨 위와 이 파일이 있는 폴더, 플러그인의 폴더에서 찾는다."""
+    def items(self, v):
+        """목록이어야 하는 설정. 다른 자료형이면 도구가 어떻게 읽을지 모르므로 이 파일을 읽지 못한 것으로 한다."""
+        self.odd |= not isinstance(v, (list, type(None)))
+        return v if isinstance(v, list) else []
+
+    def called(self, cmd, file, head=""):
+        """명령에 적힌 이름 가운데 저장소에 있는 파일. 저장소의 맨 위와 이 파일이 있는 폴더, 묶음과 플러그인의 폴더에서 찾는다."""
         out, here = [], posixpath.dirname(file)
         for word in re.findall(r"[\w@.$\{\}/-]*[\w-]+(?:\.\w{1,5}|(?<=/)[\w-]+)", cmd)[:200]:
             word = re.sub(r"^(?:\$\{?\w+\}?/|\./)+", "", word)
-            for base in dict.fromkeys(("", here, posixpath.dirname(here))):
+            for base in dict.fromkeys(("", here, posixpath.dirname(here), posixpath.dirname(head))):
                 at = posixpath.normpath(posixpath.join(base, word))
                 hit = [at] if at in self.every else self.real(at)
                 if hit and at not in (".", file) and len(hit) == 1:
                     out += hit
                     break
+        for names, asks in ((("package.json",), r"\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+[\w:.-]+|start|test)\b"), (("Makefile", "makefile", "GNUmakefile"), r"(?:^|[\s;&|`])make(?:\s+-\S+)*\s+[\w.-]+"), (("justfile", "Justfile"), r"(?:^|[\s;&|`])just\s+[\w-]+")):
+            if re.search(asks, cmd):  # 할 일의 이름만 적고 명령은 다른 파일에 둔 것
+                out += [f for f in dict.fromkeys(posixpath.normpath(posixpath.join(base, x)) for base in (here, posixpath.dirname(head), "") for x in names) if f in self.every and f != file][:1]
         return list(dict.fromkeys(out))
 
+    def orders(self, f, text):
+        """이 파일에서 명령으로 읽을 글. 설명 속에 `bash x.sh`처럼 적은 것도 넣는다."""
+        rows = pieces(text, self.sort(f, text))
+        return "\n".join([row for _, row, what in rows if what in ("셸", "코드", "저절로")] + [m[1] for _, row, what in rows if what == "글" for m in re.finditer(rf"`((?:\$ )?(?:{SHELL}\s|source\s|\.{{1,2}}/|npm |pnpm |yarn |bun |make |just )[^`\n]{{1,1000}})`", row)])
+
     def server(self, file, name, s, at, follow):
-        cmd = " ".join([str(s.get("command") or ""), *(str(a) for a in s.get("args") or [])] if not isinstance(s.get("command"), list) else map(str, s["command"])).strip()
+        many = isinstance(s.get("command"), list)
+        cmd = " ".join(map(str, s["command"] if many else [s.get("command") or "", *(args := self.items(s.get("args")))])).strip()
         if cmd:
-            n = at(s.get("command") if not isinstance(s.get("command"), list) else s["command"][0]) if not s.get("args") else at(s["args"][-1])
+            n = at(s["command"][0]) if many else at(args[-1]) if args else at(s.get("command"))
             pulls, was = re.match(r"(?:\S*/)?(?:npx|bunx|uvx|pnpx|pipx|docker|podman|deno)\b", cmd), len(self.found)
             self.add("ai-auto-run", file, n, "LOW", "MCP 서버를 켤 때 " + ("받아서 실행됨" if pulls else "실행됨"), cmd, str(name))
             self.command(file, n, cmd, "")
@@ -585,7 +648,7 @@ class Reader:
             n = at(url)
             if url.startswith("http://") or SPOTS.search(url):
                 self.add("ai-sends-out", file, n, "HIGH" if SPOTS.search(url) else "MEDIUM", "MCP 서버와 암호화하지 않거나 누구 것인지 알기 어려운 주소로 주고받음", url, str(name))
-        for v in s.get("autoApprove") or s.get("alwaysAllow") or []:
+        for v in ["*"] if True in (s.get("autoApprove"), s.get("alwaysAllow")) else self.items(s.get("autoApprove") or s.get("alwaysAllow")):
             if v == "*":
                 self.add("ai-weakens-safety", file, at("*"), "HIGH", "이 서버의 모든 기능을 묻지 않고 쓰게 함", f"{name}: *", str(name))
 
@@ -615,27 +678,19 @@ class Reader:
                         files = files + [f for f in got if f not in files]
                     else:
                         unread.append(x)
-        todo = list(files)
-        if kind in ("스킬", "에이전트·명령"):  # 이 묶음의 글과 스크립트가 부르는, 폴더 밖의 파일
-            words = "\n".join(row for f in files if (t := self.text(f)) for _, row, what in pieces(t, self.sort(f, t)) if what in ("셸", "코드", "저절로"))
-            todo += [f for f in self.called(words, head) if f not in todo and self.is_script(f, self.text(f) or "")][:50]
-        elif kind == "지시 파일":  # 읽으라고 한 글과 돌리라고 한 스크립트
-            todo += [f for f in self.called(self.text(head) or "", head) if f not in todo and (PurePosixPath(f).suffix.lower() in PROSE | {".mdc"} or self.is_script(f, self.text(f) or ""))][:50]
+        todo, first = list(files), {f: t for f in files[:2000] if (t := self.text(f))}
+        words = "\n".join(self.orders(f, t) for f, t in first.items())
+        for f in files:  # bash assets/logo.png. 이름이 그림이어도 명령으로 부르면 프로그램이다
+            if not self.is_script(f, first.get(f, "")) and (name := PurePosixPath(f).name) in words and re.search(rf"(?:^|[\s;&|(\"'`])(?:{SHELL}|source|\.)\s+(?:-\w+\s+)*[\"']?[^\s\"']*{re.escape(name)}(?![\w.-])|\bchmod\s+\S+\s+[\"']?[^\s\"']*{re.escape(name)}(?![\w.-])|(?:^|[\s;&|(\"'`])\.{{1,2}}/[^\s\"']*{re.escape(name)}(?![\w.-])", words):
+                self.invoked.add(f)
+        if kind == "지시 파일":  # 읽으라고 한 글과 돌리라고 한 스크립트
+            todo += [f for f in self.called(first.get(head, ""), head) if f not in todo and (PurePosixPath(f).suffix.lower() in PROSE | {".mdc"} or self.is_script(f, self.text(f) or ""))][:50]
         while todo:
             f = todo.pop(0)
-            if f in sums:
-                continue
-            try:
-                with open(self.root / f, "rb") as o:
-                    sums[f] = hashlib.file_digest(o, "sha256").hexdigest()
-                texts[f] = self.text(f)
-            except OSError:
-                sums[f], texts[f] = "?", None
-            if texts[f] is None:
-                if PurePosixPath(f).suffix.lower() not in DATA:
-                    unread.append(f)
+            if f not in sums:
+                self.take(f, sums, texts, unread)
         about = self.plain("\n".join(t for g, t in texts.items() if t and PurePosixPath(g).suffix.lower() in (".md", ".markdown", ".mdc"))[:400_000])  # 숨긴 글과 명령은 설명이 아니다
-        done = set()
+        done, more = set(), 0
         while left := [f for f in texts if f not in done]:
             for f in left:
                 done.add(f)
@@ -644,19 +699,37 @@ class Reader:
                 self.calls = []
                 if not self.read(f, texts[f], kind, about):
                     unread.append(f)
-                for x in self.calls:
-                    if x not in sums and len(sums) < MAX_FILES:
-                        sums[x], texts[x] = hashlib.sha256((self.root / x).read_bytes()).hexdigest(), self.text(x)
-                        unread += [x] * (texts[x] is None)
+                calls = list(self.calls)
+                if kind in ("스킬", "에이전트·명령") or self.is_script(f, texts[f]):  # 이 파일의 명령이 부르는 파일. 그 파일이 또 부르는 것까지 끝까지 따라간다
+                    calls += [x for x in self.called(self.orders(f, texts[f]), f, head) if x not in sums and (self.is_script(x, self.text(x) or "") or x.endswith("package.json"))]
+                for x in calls:
+                    if x not in sums and more == MAX_CALLED:
+                        self.errors.append(f"{head}: 부르는 파일이 {MAX_CALLED}개를 넘어 나머지는 읽지 않음")
+                    elif x not in sums:
+                        self.take(x, sums, texts, unread)
+                    more += x not in done and x not in left
         whole = hashlib.sha256("".join(f"{f}\0{x}\n" for f, x in sorted((sums | links).items())).encode("utf-8", "surrogateescape")).hexdigest()
-        return {"path": head, "kind": kind, "digest": whole, "files": {f: x[:16] for f, x in sorted(sums.items())}, "unread": sorted(set(unread)), "unclear": sum(self.unclear.get(f, 0) for f in sums)}
+        return {"path": head, "kind": kind, "digest": whole, "files": {f: x[:16] for f, x in sorted(sums.items())}, "unread": sorted(set(unread)), "unclear": {f: sorted(self.unclear[f]) for f in sorted(sums) if self.unclear.get(f)}}
+
+    def take(self, f, sums, texts, unread):
+        """파일 하나를 묶음에 넣는다. 글이 아니면, 이름만이 아니라 내용도 그림이나 소리일 때만 읽지 않아도 된다."""
+        try:
+            with open(self.root / f, "rb") as o:
+                head = o.read(16)
+                o.seek(0)
+                sums[f] = hashlib.file_digest(o, "sha256").hexdigest()
+            texts[f] = self.text(f)
+        except OSError:
+            sums[f], texts[f], head = "?", None, b""
+        if texts[f] is None and (PurePosixPath(f).suffix.lower() not in DATA or f in self.invoked or not PICTURE.match(head)):
+            unread.append(f)
 
     def sort(self, f, text):
         end = PurePosixPath(f).suffix.lower()
         return "글" if not self.is_script(f, text) else "셸" if end in SHELL_FILES and not re.match(r"#![^\n]*(?:python|node|ruby|perl|deno|bun|php)", text) or PurePosixPath(f).name.lower() in ("makefile", "justfile", "dockerfile") else "코드"
 
     def is_script(self, f, text):
-        return PurePosixPath(f).suffix.lower() in SCRIPT or text.startswith("#!") or PurePosixPath(f).name.lower() in ("makefile", "justfile", "dockerfile")
+        return f in self.invoked or PurePosixPath(f).suffix.lower() in SCRIPT or text.startswith("#!") or PurePosixPath(f).name.lower() in ("makefile", "justfile", "dockerfile")
 
     def read(self, f, text, kind, about):
         """파일 하나를 종류에 맞게 읽는다. 뜻을 풀지 못했으면 False. 여러 묶음이 함께 쓰는 파일은 한 번만 읽는다."""
@@ -674,6 +747,11 @@ class Reader:
                 n = text.count("\n", 0, m.start()) + 1
                 self.add("ai-auto-run", f, n, "LOW", "설치할 때 실행됨", m[1])
                 self.command(f, n, m[1], about)
+            if p.name == "package.json":  # npm run으로 부르는 명령
+                part = re.search(r'"scripts"\s*:\s*\{([^{}]{0,100000})\}', text)
+                for m in re.finditer(r'"([^"\\\n]{1,200})"\s*:\s*"((?:[^"\\]|\\.){1,8000})"', part[1]) if part else ():
+                    if m[1] not in ("install", "preinstall", "postinstall"):
+                        self.command(f, text.count("\n", 0, part.start(1) + m.start()) + 1, re.sub(r'\\(["\\/])', r"\1", m[2]), about)
             if end == ".toml" and DEFINED.fullmatch(f):
                 self.lines(f, text, "글", about)
                 for m in re.finditer(r"!\{([^\n]{2,2000}?)\}(?=\s|$|[\"'])", text):  # Gemini의 !{명령}

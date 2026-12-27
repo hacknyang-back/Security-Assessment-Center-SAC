@@ -279,7 +279,7 @@ class Doubt:
             keys = [("set", file, block)] + [("sg",)] * ports + ([*(("made", folder, w) for w in words), ("to", places.note(folder)), *([] if clear else [("block", file, block), ("loose", folder), *(("kin", folder, w) for w in words)])] if stays
                                         else [("open",), ("folder", folder), *(("word", w) for w in sorted(wide))] if mine else [("tf",)])
         elif kind == "code":
-            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem), ("code", "rule", str(f.get("rule"))), ("code", "rule", "?")] if stays else [("code",)]
+            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem), ("code", "rule", str(f.get("rule"))), ("code", "rule", "?")][0 if stays else 2:]
         elif kind == "compose":
             setting = SETTING.get(f.get("rule"), "")  # 포트까지 변수로 여는 일은 드물어 어느 폴더든 본다
             keys = [("compose", file, block), ("compose", "folder", folder, ""), ("compose", "about", block), ("compose", "set", setting, *[folder] * (setting != "ports"))] if stays else [("compose",)]
@@ -350,8 +350,15 @@ def unseen(report):
                 return f"값을 알 수 없는 곳이 {'새로 생겨' if counted(was) >= (3 if hit[0] == 'code' else 2) else '있는데 앞 버전의 점검은 이런 곳을 모두 세지 않아,'} 그리로 옮겨졌는지 알 수 없음({hit[1]}: {MARK.sub('', hit[2])})"
         if area == "skills":  # 줄을 eval이나 변수로 바꾸면 찾은 것이 사라진다. 그런 줄이 늘었으면 고쳤다고 하지 않는다
             old, cur = ({b["path"]: b for b in (r or {}).get("input", {}).get("skills") or []} for r in (was, report))
-            if hit := next((p for p, b in cur.items() if b["unclear"] > (old.get(p) or {"unclear": 0})["unclear"] and (p not in old or path in held_by(old[p]) | held_by(b))), None):
-                return f"무엇을 하는지 글만으로 알 수 없는 줄이 새로 생겨, 그리로 옮겨졌는지 알 수 없음({hit})"
+            for p, b in cur.items():
+                o = old.get(p) or {}
+                cut = None in (b["files"], b["unclear"]) or o and None in (o["files"], o["unclear"])
+                if o and not cut and path not in held_by(o) | held_by(b):
+                    continue
+                if cut:
+                    return f"파일이나 알 수 없는 줄이 너무 많아 끝까지 견주지 못함({p})"
+                if hit := next((x for x in b["unclear"].split("\n") if x and x not in (o.get("unclear") or "").split("\n")), None):
+                    return f"무엇을 하는지 글만으로 알 수 없거나 하지 말라는 예로 읽은 줄이 새로 생겨, 그리로 옮겨졌는지 알 수 없음({hit.partition(chr(9))[0]})"
         if area == "image_vuln" and (ids := (report["input"].get("image") or {}).get("ids")) and ids == (((was or {}).get("input") or {}).get("image") or {}).get("ids"):
             return "같은 이미지인데 취약점 자료에서 빠짐. 고친 것이 아님"
         return package(f) if area == "deps" else None
@@ -395,10 +402,25 @@ def alike(a, b):
     return shared("paths") > .5 and (folder or shared("same") > 0)
 
 
-def same_place(before, after, area):
+def whole_skill(before, after, f):
+    """AI 도구 파일은 묶음마다 따로 본다. 다른 스킬에 읽지 못한 파일(PDF 등)이 있어도, 그것이 앞 점검과 똑같고 이 발견의 묶음을 모두 읽었으면 끝까지 본 것이다."""
+    if f.get("area") != "skills" or not before or any(r["areas"].get("skills", {}).get("status") not in ("ok", "partial") or (r.get("input") or {}).get("skills_unsure") != 0 for r in (before, after)):
+        return False
+    old, seen = {b["path"]: b for b in before["input"].get("skills") or []}, False
+    for b in after["input"].get("skills") or []:
+        o, now = old.get(b["path"]) or {}, held_by(b)
+        shut = None if b["unread"] is None else [x for x in b["unread"].split("\n") if x]
+        mine = f.get("file") in now or f.get("file") in held_by(o)
+        if shut is None or b["files"] is None or mine and (shut or o.get("unread")) or any(x not in now or now[x] != held_by(o).get(x) for x in shut):
+            return False
+        seen |= mine
+    return seen or not any(f.get("file") in held_by(o) and o["unread"] for o in old.values())
+
+
+def same_place(before, after, area, f=None):
     """같은 점검기와 규칙으로, 같은 저장소(이미지)의 같은 영역을 끝까지 본 두 점검인가."""
     a, b = before["areas"].get(area, {}), after["areas"].get(area, {})
-    if not measured(a) or not measured(b) or any(a.get(k) != b.get(k) for k in ("tool", "version")) or before.get("rules_version") != after.get("rules_version") \
+    if not (measured(a) and measured(b) or f and whole_skill(before, after, f)) or any(a.get(k) != b.get(k) for k in ("tool", "version")) or before.get("rules_version") != after.get("rules_version") \
             or area in KEYED and before.get("restored") != after.get("restored"):  # 복원한 프로젝트는 비밀값 지문의 키가 달라, 같은 값도 다른 이름이 된다
         return False
     if area in ("image", "image_vuln"):
@@ -427,7 +449,7 @@ def compare(before, after):
             rows.append({"key": k, "change": "remains", "finding": new[k]})
         elif why := blind(f, before, came) or (NOT_FIXED if f.get("aside") else None):
             rows.append({"key": k, "change": "incomparable", "finding": f, "why": why})
-        elif same_place(before, after, f["area"]):
+        elif same_place(before, after, f["area"], f):
             rows.append({"key": k, "change": "verified", "finding": f})
         else:
             rows.append({"key": k, "change": "incomparable", "finding": f,
