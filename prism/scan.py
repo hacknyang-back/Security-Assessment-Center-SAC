@@ -4,6 +4,8 @@
 import functools
 import hashlib
 import hmac
+import io
+import itertools
 import json
 import os
 import re
@@ -19,7 +21,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from . import config, context, deps, odd, places, rules, tools
+from . import config, context, deps, image, odd, places, rules, tools
+from .image import bad_name  # noqa: F401 - service.py와 outside.py도 여기서 가져간다
 from .mask import mask_path
 
 EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt", "target", ".tox",
@@ -28,7 +31,6 @@ MINE = {"dist", "build", "target", ".next", ".nuxt"}  # 그 가운데 내 코드
 MADE = (".d", ".o", ".so", ".a", ".rlib", ".rmeta", ".class", ".map", ".pyc", ".bin", ".pack")  # 빌드가 만드는 파일
 IGNORED_CONFIG = {".bandit"}  # 대상이 넣은 점검 설정. 따르지 않고 지운다
 MAX_FILES, MAX_TOTAL, MAX_FILE = 100_000, 2 << 30, 50 << 20
-MAX_META = 10 << 20
 MAX_UPLOAD_RATIO = 200
 CRITICAL = ("aws", "gcp", "google", "azure", "private-key", "github", "gitlab", "slack", "stripe", "openai",
             "anthropic", "twilio", "sendgrid", "npm", "pypi", "heroku", "digitalocean", "hashicorp", "jwt")
@@ -49,8 +51,7 @@ TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900
 ATTRIBUTES = "* -export-ignore -export-subst diff !text !eol !ident !filter !working-tree-encoding\n" + "".join(
     f"*.{x} !diff\n" for x in ("png jpg jpeg gif bmp tif tiff ico webp pdf zip gz tgz bz2 xz zst 7z rar jar war class so o a dll exe bin "
                                "wasm pyc woff woff2 ttf otf eot mp3 mp4 mov avi webm doc docx xls xlsx ppt pptx").split())
-# 대상의 Git 설정(hideRefs)으로 브랜치를 숨기지 못하게 한다
-UPLOAD_PACK = "git -c transfer.hideRefs=!refs -c uploadpack.hideRefs=!refs upload-pack"
+MAX_REFS = 200_000  # 브랜치와 태그 파일의 수
 
 
 def long_list(path, most):
@@ -104,25 +105,6 @@ def safe_step(text):
     return text[:300]
 
 
-class Watched:
-    """압축된 층을 읽는 동안에도 취소와 시간 한도를 본다. 작은 파일이 몇 GB로 풀려도 멈출 수 있다."""
-
-    def __init__(self, raw, cancel, until):
-        self.raw, self.cancel, self.until = raw, cancel, until
-
-    def read(self, n):
-        if self.cancel.is_set():
-            raise Stop("사용자가 취소함")
-        if time.monotonic() > self.until:
-            raise Stop("시간 한도를 넘어 중단함")
-        return self.raw.read(n)
-
-
-def bad_name(name):
-    return (not name or len(name.encode("utf-8", "surrogateescape")) > 255 or any(ord(c) < 32 for c in name)
-            or "\\" in name or name in (".", "..") or any(0xD800 <= ord(c) <= 0xDFFF for c in name))
-
-
 GO_SUM = re.compile(rb"[^\s]+ v[^\s]+ h1:([A-Za-z0-9+/]{43}=)\r?")
 OF_GO = "파일 전체가 Go 모듈의 체크섬 목록(go.sum)이고 이 값은 그 SHA-256임. 비밀값이 아님"
 
@@ -152,6 +134,17 @@ def outside_git(git):
         if hit := next((n for n in dirs + names if os.path.islink(os.path.join(d, n))), None):
             return f"링크 {hit}"
     return None
+
+
+def object_format(git):
+    """저장소가 쓰는 해시의 종류. 대상의 설정은 믿지 않고 브랜치에 적힌 커밋 번호의 길이로 정한다."""
+    try:
+        texts = [(git / "HEAD").read_text(errors="replace")[:200], *(p.read_text(errors="replace")[:200] for p in itertools.islice((git / "refs").rglob("*"), 50) if p.is_file())]
+        with open(git / "packed-refs", errors="replace") if (git / "packed-refs").is_file() else io.StringIO() as f:
+            texts += itertools.islice(f, 5)
+    except OSError:
+        return "sha1"
+    return "sha256" if any(re.match(r"[0-9a-f]{64}\b", x) for x in texts) else "sha1"
 
 
 def lines(names, most=90_000):
@@ -420,6 +413,31 @@ class Scan:
                 "-c", "transfer.fsckObjects=true", "-c", "safe.directory=*"]
         return self.run(base + (["--git-dir", str(git_dir)] if git_dir else []) + list(args), "git", **more)
 
+    def outline(self, git):
+        """대상의 .git을 그대로 부르지 않고, 우리가 만든 빈 저장소에 브랜치와 태그만 옮기고 커밋과 파일의 내용은 대상의 objects 폴더에서 읽기만 한다.
+        대상의 설정(config)에는 명령을 실행하거나 폴더 밖의 파일을 읽게 하는 줄(core.sshCommand, remote.*.uploadpack, include.path 등)을 적을 수 있다. Git은 저장소를 여는 것만으로 이것을 읽는다."""
+        mine = self.ws / "outline.git"
+        if self.git("init", "-q", "--bare", "--template=", f"--object-format={object_format(git)}", str(mine)).code != 0:
+            raise Stop("Git을 실행하지 못함")
+        (mine / "objects/info").mkdir(parents=True, exist_ok=True)
+        where = os.fsencode((git / "objects").resolve())
+        (mine / "objects/info/alternates").write_bytes((b'"' + re.sub(rb'["\\]', rb"\\\g<0>", where) + b'"' if re.search(rb'["\\]|^#', where) else where) + b"\n")
+        names = ["HEAD", "packed-refs", "shallow", *(p.relative_to(git).as_posix() for p in itertools.islice((git / "refs").rglob("*"), MAX_REFS + 1) if p.is_file() and not p.is_symlink())]
+        if len(names) > MAX_REFS:
+            raise Stop("브랜치와 태그가 너무 많음")
+        for n in names:
+            try:
+                fd = os.open(git / n, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except FileNotFoundError:
+                continue
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG((st := os.fstat(fd)).st_mode) or st.st_size > (4096 if n == "HEAD" or n.startswith("refs/") else 200 << 20):
+                    raise Stop("Git 저장소의 모양이 이상함")
+                (mine / n).parent.mkdir(parents=True, exist_ok=True)
+                with open(mine / n, "wb") as o:
+                    shutil.copyfileobj(f, o)
+        return mine
+
     # ---- 입력 준비
     def prepare_source(self, kind, path):
         """kind: folder | zip | bundle. 현재 소스(트리)와, 있으면 Git 저장소의 새 복제본을 만든다."""
@@ -458,7 +476,9 @@ class Scan:
             origin = None
         if origin:
             bare = self.ws / "repo.git"
-            r = self.git("clone", "--bare", "--no-local", "--template=", "--upload-pack", UPLOAD_PACK, "-q", "--", origin, str(bare))
+            if kind != "bundle":
+                origin = str(self.outline(Path(origin) / ".git"))
+            r = self.git("clone", "--bare", "--no-local", "--template=", "-q", "--", origin, str(bare))
             head = self.git("rev-parse", "--verify", "-q", "HEAD^{commit}", git_dir=bare) if r.code == 0 else None
             if r.code != 0 or not head or head.code != 0:
                 self.input["git_note"] = "Git 저장소를 읽지 못함(커밋 없음 또는 손상): 이력은 확인 못 함"
@@ -468,7 +488,7 @@ class Scan:
                 (bare / "info").mkdir(exist_ok=True)
                 (bare / "info/attributes").write_text(ATTRIBUTES)
                 # 복제는 브랜치와 태그만 가져온다. 원격 추적 브랜치와 stash에만 남은 커밋도 본다(refs/replace가 듣지 않는 이름으로)
-                rest = self.git("fetch", "-q", "--no-tags", "--update-shallow", "--upload-pack", UPLOAD_PACK, "--", origin, "+refs/*:refs/prism/*", git_dir=bare)
+                rest = self.git("fetch", "-q", "--no-tags", "--update-shallow", "--", origin, "+refs/*:refs/prism/*", git_dir=bare)
                 self.input["refs_missing"] = rest.status != "ok" or rest.code != 0
                 count = self.git("rev-list", "--all", "--count", git_dir=bare)
                 self.input["commits"] = int(count.out or 0) if count.code == 0 else None
@@ -479,16 +499,22 @@ class Scan:
                 self.input["root"] = first.out.decode().split()[-1] if first.code == 0 and first.out.strip() else None  # 같은 저장소인지 볼 때
         if bare:
             sizes = self.git("ls-tree", "-r", "-l", "-z", "HEAD", git_dir=bare)  # --format은 Git 2.36부터라 쓰지 않는다
-            if sum(int(x) for row in sizes.out.split(b"\0") for x in row.partition(b"\t")[0].split()[3:] if x.isdigit()) > MAX_TOTAL:
+            rows = sizes.out.split(b"\0")
+            # 같은 폴더를 겹쳐 적으면 1KB짜리 커밋이 파일 몇억 개가 된다. 끝까지 센 뒤에만 꺼낸다
+            if sizes.note == tools.TOO_LONG or len(rows) > MAX_FILES + 1:
+                raise Stop(f"커밋의 파일이 {MAX_FILES:,}개 한도를 넘음")
+            if sizes.status != "ok" or sizes.code != 0:
+                raise Stop("커밋의 파일 목록을 끝까지 읽지 못함")
+            if sum(int(x) for row in rows for x in row.partition(b"\t")[0].split()[3:] if x.isdigit()) > MAX_TOTAL:
                 raise Stop(f"커밋의 파일 합계가 {MAX_TOTAL >> 30}GB 한도를 넘음")
             tar = self.ws / "commit.tar"
-            arc = self.git("archive", "--format=tar", "-o", str(tar), "HEAD", git_dir=bare)
-            if sizes.code != 0 or arc.status != "ok" or arc.code != 0:
+            arc = self.git("archive", "--format=tar", "-o", str(tar), "HEAD", git_dir=bare, largest=MAX_TOTAL + (512 << 20))
+            if arc.status != "ok" or arc.code != 0:
                 raise Stop("커밋의 파일을 꺼내지 못함")
             tree = Tree(self.ws / "commit" / "t", drop=())  # 커밋된 파일은 dist·node_modules에 있어도 목표 소스다
             tree.add_tar(tar)
             tar.unlink()
-            for row in sizes.out.split(b"\0"):
+            for row in rows:
                 if row.startswith(b"160000 "):
                     tree.skip(row.partition(b"\t")[2].decode("utf-8", "replace"), "하위 저장소(submodule): 따로 점검하세요")
             if kind != "bundle":
@@ -764,78 +790,15 @@ class Scan:
         """docker save 파일의 모든 층을 직접 풀어 점검한다. 지운 파일도 아래층에 남아 있으면 찾는다."""
         root = self.ws / "img" / "t"
         root.mkdir(parents=True)
-        files = skipped = total = 0
+        r = self.run([sys.executable, "-I", image.__file__, str(path), str(root)], "image")
         try:
-            t = tarfile.open(path, mode="r:")  # 바깥 파일이 압축되어 있으면 풀지 않는다(작은 파일이 몇 GB로 풀릴 수 있다)
-        except (tarfile.TarError, OSError) as e:
-            raise Stop("압축하지 않은 docker save tar가 아님") from e
-
-        def meta(name):
-            """이미지 설명 파일. 층과 달리 통째로 메모리에 읽으므로 크기를 제한한다."""
-            data = t.extractfile(name).read(MAX_META + 1)  # 적힌 크기를 믿지 않는다. 링크는 0으로 적혀 있어도 큰 파일로 이어진다
-            if len(data) > MAX_META:
-                raise Stop(f"이미지 설명 파일이 너무 큼: {name[:80]}")
-            return data
-        with t:
-            names = set(t.getnames())
-            if "manifest.json" not in names:
-                raise Stop("docker save 형식이 아님(manifest.json 없음)")
-            saved = json.loads(meta("manifest.json"))
-            if len(saved) != 1:
-                raise Stop(f"이미지가 {len(saved)}개 들어 있음. 점검할 이미지 하나만 docker save로 저장하세요")
-            m = saved[0]
-            raw = meta(m["Config"])
-            cfg = json.loads(raw)
-            ids = {"config": "sha256:" + hashlib.sha256(raw).hexdigest()}
-            if "index.json" in names:
-                def blob(digest):
-                    b = "blobs/" + digest.replace(":", "/")
-                    return json.loads(meta(b)) if b in names else {}
-
-                # 실제로 점검한 이미지(config)로 이어지는 index와 manifest만 이 이미지의 식별자로 남긴다
-                tops, mans = [], []
-                for top in [x["digest"] for x in json.loads(meta("index.json"))["manifests"]]:
-                    listed = blob(top).get("manifests")
-                    mine = [d for d in ([top] if listed is None else [x["digest"] for x in listed])
-                            if (blob(d).get("config") or {}).get("digest") == ids["config"]]
-                    if mine:
-                        tops.append(top)
-                        mans += mine
-                if tops:
-                    ids |= {"index": tops[0] if len(tops) == 1 else tops, "manifest": mans}
-            until = time.monotonic() + TIMEOUT["image"]
-            steps = [safe_step(str(h.get("created_by") or "")) for h in cfg.get("history", []) if not h.get("empty_layer")]
-            for n, name in enumerate(m["Layers"]):
-                if name not in names:
-                    raise Stop(f"층 파일이 없음: {name}")
-                base = root / str(n)
-                base.mkdir()
-                try:
-                    layer = tarfile.open(fileobj=Watched(t.extractfile(name), self.cancel, until), mode="r|*")
-                except tarfile.TarError as e:
-                    raise Stop(f"이미지 층 {n + 1}을 읽지 못함(손상되었거나 zstd처럼 지원하지 않는 압축)") from e
-                with layer:
-                    for f in layer:
-                        p = PurePosixPath(f.name)
-                        if not f.isfile():
-                            continue
-                        if p.is_absolute() or ".." in p.parts or any(bad_name(x) for x in p.parts) or f.size > MAX_FILE:
-                            skipped += 1
-                            continue
-                        files, total = files + 1, total + f.size
-                        if total > MAX_TOTAL or files > MAX_FILES:
-                            raise Stop("이미지가 한도를 넘어 중단함")
-                        out = base.joinpath(*p.parts)
-                        try:
-                            out.parent.mkdir(parents=True, exist_ok=True)
-                            with layer.extractfile(f) as src, open(out, "wb") as o:
-                                shutil.copyfileobj(src, o)
-                        except OSError:
-                            skipped += 1
-        (root / "config.json").write_text(json.dumps(cfg))
-        revision = (cfg.get("config", {}).get("Labels") or {}).get("org.opencontainers.image.revision")
-        self.input["image"] = {"name": Path(path).name, "ids": ids, "revision": revision, "layers": len(m["Layers"]),
-                               "files": files, "skipped": skipped, "tags": m.get("RepoTags") or [], "steps": steps}
+            got = json.loads(r.out) if r.status == "ok" and r.code == 0 else {"stop": f"이미지를 풀지 못함({r.note or '실행 실패'})"}
+        except ValueError:
+            got = {"stop": "이미지를 풀지 못함(실행 실패)"}
+        if "stop" in got:
+            raise Stop("사용자가 취소함" if self.cancel.is_set() else "시간 한도를 넘어 중단함" if r.status == "timeout" else got["stop"])
+        steps = [safe_step(x) for x in got["steps"]]
+        self.input["image"] = {"name": Path(path).name, **got, "steps": steps}
         found, info = self.gitleaks("dir", root.parent)
         if found is None:
             self.area("image", info.pop("status"), info.pop("reason"), **info)
@@ -848,7 +811,7 @@ class Scan:
             step = steps[layer][:120] if layer is not None and layer < len(steps) else None
             self.secret_finding("image", x, layer=layer, step=step, layer_file=x["file"])
         self.secrets["image"] = sorted({x["secret"] for x in found if not x["aside"]})
-        self.area("image", "partial" if self.trouble else "ok", self.trouble, **info, coverage={"layers": len(m["Layers"]), "files": files, "skipped": skipped,
+        self.area("image", "partial" if self.trouble else "ok", self.trouble, **info, coverage={"layers": got["layers"], "files": got["files"], "skipped": got["skipped"],
                                                        "what": "모든 층(지운 파일 포함)과 이미지 설정"})
 
     # ---- Trivy

@@ -210,9 +210,13 @@ def _kill(p):
             pass
 
 
-def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None):
-    """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
+TOO_LONG = "출력 한도 초과"
+
+
+def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None, largest=None):
+    """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. largest: 이 프로세스가 쓸 수 있는 가장 큰 파일(바이트). 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
     cancel = cancel or threading.Event()
+    argv = [*(["/usr/bin/prlimit", f"--fsize={largest}"] if largest else []), *argv]
     with _SLOTS:
         t0 = time.monotonic()
         try:
@@ -239,14 +243,14 @@ def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20,
             elif time.monotonic() - t0 > timeout:
                 state, note = "timeout", f"{timeout}초 한도 초과"
             elif over.is_set():
-                state, note = "error", "출력 한도 초과"
+                state, note = "error", TOO_LONG
             elif _used(p.pid) > MEMORY:  # 작은 파일 하나로도 점검기가 몇 GB를 쓰게 할 수 있다. 그대로 두면 같은 컴퓨터의 다른 서비스가 죽는다
                 state, note = "error", f"메모리 한도({MEMORY >> 20:,}MB) 초과"
         _kill(p)
         for t in threads:
             t.join(5)
         if over.is_set() and state == "ok":
-            state, note = "error", "출력 한도 초과"
+            state, note = "error", TOO_LONG
         return Run(state, p.returncode if state == "ok" else None, bytes(bufs[0]), bytes(bufs[1]),
                    round(time.monotonic() - t0, 2), note)
 

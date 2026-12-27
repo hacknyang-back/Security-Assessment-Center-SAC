@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
@@ -35,6 +37,54 @@ async def lifespan(_):
 
 
 app = FastAPI(title="HackNyang SAC Prism", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+
+class Gate:
+    """본문을 읽기 전에 보는 것. FastAPI는 로그인을 확인하기 전에 본문을 모두 받는다. 그대로 두면 로그인하지 않은 프로그램이 큰 본문으로 서버의 메모리와 /tmp를 채운다.
+    바꾸는 요청마다 다른 사이트에서 온 것인지 보고, 64KB가 넘거나 길이를 적지 않은 본문은 로그인과 토큰까지 확인한 뒤에 읽는다. 정한 크기를 넘으면 거기서 멈춘다."""
+    SMALL, TEXT = 64 << 10, 4 << 20  # 로그인하지 않고 보낼 수 있는 크기, 글(JSON)의 크기
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS") or scope["path"] == "/mcp":  # /mcp는 스스로 64KB까지만 읽고 토큰을 본다
+            return await self.app(scope, receive, send)
+        request, most = Request(scope), self.SMALL
+        try:
+            auth.same_origin(request)
+            size = request.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > most:
+                if scope["path"] == "/api/auth/login":
+                    raise HTTPException(413, "요청이 너무 큽니다")
+                await run_in_threadpool(self.known, request)
+                files = request.headers.get("content-type", "").lower().startswith("multipart/form-data")
+                most = self.TEXT if not files else sum(svc.UPLOAD_LIMIT.values()) if scope["path"].endswith("/scans") else svc.UPLOAD_LIMIT["backup"] + (64 << 20)
+            if size.isdigit() and int(size) > most:
+                raise HTTPException(413, "요청이 너무 큽니다")
+        except HTTPException as e:
+            return await JSONResponse({"detail": e.detail}, status_code=e.status_code)(scope, receive, send)
+        got = 0
+
+        async def counted():
+            nonlocal got
+            m = await receive()
+            got += len(m.get("body") or b"")
+            if got > most:
+                raise HTTPException(413, "요청이 너무 큽니다")
+            return m
+        await self.app(scope, counted, send)
+
+    @staticmethod
+    def known(request):
+        s = db.SessionLocal()
+        try:
+            auth.current(request, s)
+        finally:
+            s.close()
+
+
+app.add_middleware(Gate)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])  # 다른 이름이 127.0.0.1을 가리키게 하는 DNS rebinding 차단
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -68,6 +118,12 @@ async def broken(request, exc):
     """예상하지 못한 오류. 이 답은 SafeHeaders보다 바깥에서 나가므로 헤더를 여기서 붙인다. 오류의 내용은 서버의 기록에만 남는다."""
     return JSONResponse({"detail": "서버 오류. 서버의 기록을 확인하세요"}, status_code=500, headers={"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                                                                                  "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store"})
+
+
+@app.exception_handler(RequestValidationError)
+async def misshapen(request, exc):
+    """모양이 틀린 요청. 기본 답에는 보낸 값(비밀번호일 수 있다)이 그대로 들어 있어 뺀다."""
+    return JSONResponse({"detail": [{k: x[k] for k in ("type", "loc", "msg") if k in x} for x in exc.errors()]}, status_code=422)
 
 
 @app.exception_handler(svc.Problem)

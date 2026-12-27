@@ -107,6 +107,12 @@ def get_db():
         s.close()
 
 
+def same_origin(request):
+    origin = request.headers.get("origin")
+    if origin and origin.rstrip("/") != f"{request.url.scheme}://{request.headers.get('host', '')}":
+        raise HTTPException(403, "다른 사이트에서 온 요청은 받지 않습니다")
+
+
 def current(request: Request, s=Depends(get_db)):
     """로그인한 사용자. 상태를 바꾸는 요청은 CSRF 토큰과 Origin을 확인한다."""
     token = request.cookies.get(COOKIE)
@@ -120,9 +126,7 @@ def current(request: Request, s=Depends(get_db)):
         sent = request.headers.get("x-csrf-token", "")
         if not secrets.compare_digest(sent.encode(), sess.csrf.encode()):
             raise HTTPException(403, "CSRF 토큰이 맞지 않습니다. 화면을 새로 고치세요")
-        origin = request.headers.get("origin")
-        if origin and origin.rstrip("/") != f"{request.url.scheme}://{request.headers.get('host', '')}":
-            raise HTTPException(403, "다른 사이트에서 온 요청은 받지 않습니다")
+        same_origin(request)
     request.state.user, request.state.session = user, sess
     return user
 
