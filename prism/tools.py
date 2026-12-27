@@ -89,7 +89,7 @@ OWN_RULES = rf"""
 [[rules]]
 id = "prism-password"
 description = "기호가 든 비밀번호"
-regex = """ + "\'\'\'" + rf"""(?i){_NAMED}["'\x60]?\s*(?::=|=>|[:=])\s*(?:"([^"\s]{{8,100}})"|'([^'\s]{{8,100}})'|\x60([^\x60\s]{{8,100}})\x60)""" + "\'\'\'" + rf"""
+regex = """ + "\'\'\'" + rf"""(?i){_NAMED}\\?["'\x60]?\s*(?::=|=>|[:=])\s*(?:\\?"([^"\s\\]{{8,100}})\\?"|\\?'([^'\s\\]{{8,100}})\\?'|\x60([^\x60\s]{{8,100}})\x60)""" + "\'\'\'" + rf"""
 entropy = 2.9
 keywords = ["pass", "pwd", "비밀번호"]
 [[rules.allowlists]]
@@ -112,8 +112,10 @@ regex = """ + "\'\'\'" + r"""(?i)\b[a-z][a-z0-9+.-]{1,30}://[^\s"'\x60:/@<>{}$%]
 entropy = 2.9
 keywords = ["://"]
 [[rules.allowlists]]
-regexes = ['^\D+$', '^\d+$', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
+regexes = ['^\D+$', '^\d+$', '^\d{2,5},', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
 """
+
+ESCAPED = ((r"""|\\[nr]|$)""", r"""|\\[nrt"\x27\x60]|$)"""), (r"""[\x60'"\s=]{0,5}""", r"""(?:[\x60'"\s=]|\\["\x27\x60]){0,5}"""), (r"""[\s'"]{0,3}""", r"""(?:[\s'"]|\\["\x27\x60]){0,3}"""))  # 노트북이나 JSON 안의 코드에서는 따옴표가 \"로 적힌다. 기본 규칙은 그것을 값의 처음과 끝으로 보지 않는다
 
 
 @functools.lru_cache(maxsize=1)
@@ -126,6 +128,10 @@ def secret_rules(path, _sha256):
     paths = r"paths = \[\n(?:[ \t]+[^\n]*\n)+\]\n"
     out = re.sub(rf"\[\[rules\.allowlists\]\]\n{paths}(?=\n|\[|$)", "", re.sub(rf"(\[allowlist\]\n(?:\w+ = \"[^\n]*\n)?){paths}", r"\1", text, count=1))
     out = out.replace(f"'''{LOOSE}'''", "'''(?i)^(?:true|false|null)$'''", 1)
+    for was, new in ESCAPED:
+        if out.count(was) < 100:
+            raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
+        out = out.replace(was, new)
     doc = tomllib.loads(out)
     if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or LOOSE in doc["allowlist"]["regexes"] or "(?i)^(?:true|false|null)$" not in doc["allowlist"]["regexes"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
         raise RuntimeError("Gitleaks의 규칙을 읽지 못함")

@@ -365,3 +365,15 @@ def test_a_password_with_symbols_is_confirmed_when_fixed_and_not_when_moved(tmp_
     bad, made = {"a.py": f'db_password = "{PW[0]}"\n'}, lambda p: (p.mkdir(), p)[1]
     assert {x for x, _ in verdicts(made(tmp_path / "1"), "prism-password", bad, {"a.py": 'import os\ndb_password = os.environ["DB_PASSWORD"]\n'})[0]} == CONFIRMED | {"remains"}  # 지금의 파일에서는 고쳐졌고, Git 이력에는 남아 있다
     assert "verified" not in {x for x, _ in verdicts(made(tmp_path / "2"), "prism-password", bad, {"a.py": f'note = "{PW[0]}"\n'})[0]}
+
+
+# ---- 노트북과 JSON 안의 코드: 값이 \"로 끝나면 Gitleaks의 규칙 절반이 끝으로 보지 않고 버렸다
+@need_tools
+def test_secrets_in_notebooks_and_escaped_text_are_found(tmp_path):
+    from tests.test_review import new_repo
+    keys = {"stripe": "sk_live_" + LETTERS(24), "sendgrid": "SG." + LETTERS(22) + "." + LETTERS(30) + LETTERS(13), "google": "AIza" + LETTERS(17) + "7" + LETTERS(17), "generic": LETTERS(12) + "42" + LETTERS(12), "symbols": "Tr!" + LETTERS(8) + "7"}
+    cell = {"cells": [{"cell_type": "code", "source": [f'api_token = "{v}"\n' if k != "symbols" else f'db_password = "{v}"\n' for k, v in keys.items()]}], "nbformat": 4, "nbformat_minor": 5, "metadata": {}}
+    files = {"a.ipynb": json.dumps(cell, indent=1), "b.json": json.dumps({"script": f"api_key = '{keys['generic']}'; run(\"{keys['stripe']}\")"}), "c.json": json.dumps({"text": 'token = "\\nnot a secret at all 12345678"', "m": 'password = \"\" + input1'})}
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
+    got = {(f["file"], f["secret"]) for f in out["findings"] if f["area"] == "source"}
+    assert got == {("a.ipynb", S.tag(KEY, v)) for v in keys.values()} | {("b.json", S.tag(KEY, keys[k])) for k in ("generic", "stripe")}
