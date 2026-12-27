@@ -42,7 +42,7 @@ class Repo:
         self.put(to, self.files)
         if git:
             run("add", "-A", "-f")
-            run("commit", "-qm", "work")
+            run("commit", "-qm", "work", "--allow-empty")
 
     @staticmethod
     def put(to, files):
