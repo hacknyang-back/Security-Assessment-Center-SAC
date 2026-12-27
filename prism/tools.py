@@ -243,7 +243,7 @@ def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20,
             t.start()
         state, note = "ok", ""
         while p.poll() is None and state == "ok":
-            if cancel.wait(0.1):
+            if cancel.wait(min(0.1, max(0.002, (time.monotonic() - t0) / 8))):  # 처음에는 자주, 오래 걸리면 0.1초마다 본다. 짧은 git 명령이 끝난 뒤 0.1초를 채워 기다리지 않게
                 state, note = "aborted", "사용자가 취소함"
             elif time.monotonic() - t0 > timeout:
                 state, note = "timeout", f"{timeout}초 한도 초과"
