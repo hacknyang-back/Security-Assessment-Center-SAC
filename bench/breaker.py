@@ -42,7 +42,7 @@ def tell(seed, length=14):
         elif op in ("scan", "overlap", "changing", "dblock", "fill"):
             story.append([op, [[r.choice(TOOLS), r.choice(WAYS)] for _ in range(r.choice((0, 0, 1, 1, 2, 3)))]])
         elif op == "kill":
-            story.append([op, round(r.uniform(0.1, 3), 2)])
+            story.append([op, r.choice((round(r.uniform(0.1, 3), 2), "trivy", "gitleaks"))])
         elif op == "vulndb":
             story.append([op, r.choice(("없음", "오래됨", "정상"))])
         else:
@@ -282,6 +282,10 @@ class World:
     def scan(self, op, faults):
         if not self.plain:
             self.commit()
+        config, plain = self.root / ".git/config", None
+        if not self.plain:  # 점검하는 동안만: 밖의 파일을 읽게 하고, 빠진 것을 받으러 가며 명령을 실행하게 하는 설정
+            plain = config.read_text()
+            config.write_text(plain + f"[include]\n\tpath = {self.tmp}/outside/secret.txt\n[extensions]\n\tpartialClone = o\n[remote \"o\"]\n\tpromisor = true\n\turl = file:///nowhere\n\tuploadpack = touch {self.mark};\n")
         was, self.faults, self.used = self.tree(), faults, set()
         stop = threading.Event()
         helpers = []
@@ -341,6 +345,8 @@ class World:
         self.idle()
         if op != "changing":
             rule("대상을 바꾸지 않음", self.tree() == was, str([k for k in was if self.tree().get(k) != was[k]][:3]))
+        if plain is not None:
+            config.write_text(plain)
         for i in ids:
             self.check(i, op, faults)
         if self.loose:
@@ -360,6 +366,9 @@ class World:
                 rule("죽은 점검기의 영역은 0건이 아니라 확인 못 함", not measured(a), f"{t}: {[w for x, w in faults if x == t]}인데 {a}가 {areas.get(a)}")
         if self.db_state != "정상":
             rule("취약점 DB가 없거나 오래되면 의존성은 확인 못 함", areas.get("deps", {}).get("status") not in ("ok",), str(areas.get("deps")))
+        rule("허용한 폴더 밖을 읽지 않음", not any(f["file"] and f["file"].startswith("out/") for f in rows), "링크를 따라가 밖의 파일을 점검함")
+        if op == "scan" and not self.plain and "git" not in dead and rep["status"] in ("ok", "partial"):
+            rule("대상의 Git 설정이 결과를 바꾸지 못함", rep["input"].get("commit"), str(rep["input"].get("git_note")))
         good = rep["status"] in ("ok", "partial") and op in ("scan", "overlap") and not dead and self.db_state == "정상"
         for k, t in self.things.items():
             rule_, area = KINDS[t["kind"]][0], AREA(t["kind"], KINDS[t["kind"]][0])
@@ -452,17 +461,33 @@ class World:
         finally:
             s.close()
 
+    def running(self, tool):
+        for p in Path("/proc").iterdir():
+            if p.name.isdigit():
+                try:
+                    cmd = (p / "cmdline").read_bytes().split(b"\0")
+                except OSError:
+                    continue
+                if str(self.home).encode() in b" ".join(cmd) and any(x.endswith(b"/" + tool.encode()) for x in cmd[:6]):
+                    return True
+        return False
+
     def kill(self, after):
-        """점검하는 서버 프로세스를 도중에 강제로 끄고 다시 켠다."""
+        """점검하는 서버 프로세스를 도중에 강제로 끄고 다시 켠다. after: 몇 초 뒤, 또는 이 점검기가 도는 순간."""
         s = self.db.SessionLocal()
         try:
             pid, user = s.query(self.db.Project).first().id, s.query(self.db.User).first().id
         finally:
             s.close()
-        code = ("import sys\nfrom pathlib import Path\nfrom prism import config\nconfig.HOME = Path(sys.argv[1])\nfrom prism import db, service as v\nv.POOL\ns = db.SessionLocal()\n"
+        code = ("import sys\nfrom pathlib import Path\nfrom prism import config\nconfig.HOME = Path(sys.argv[1])\nfrom prism import db, service as v, tools\nimport os\nif os.environ.get('BREAKER_NO_PDEATH'):\n    tools.DIES_WITH_US = []\nv.POOL\ns = db.SessionLocal()\n"
                 "r = v.start_scan(s, s.get(db.Project, int(sys.argv[2])), s.get(db.User, int(sys.argv[3])), ('folder', Path(sys.argv[4])), None, {'source': 'folder', 'name': 'shop'})\nimport time\ntime.sleep(60)\n")
         p = subprocess.Popen([sys.executable, "-c", code, str(self.home), str(pid), str(user), str(self.root)], env=os.environ, cwd=os.getcwd(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        time.sleep(1 + after)
+        if isinstance(after, str):
+            until = time.monotonic() + 40
+            while time.monotonic() < until and p.poll() is None and not self.running(after):
+                time.sleep(0.005)
+        else:
+            time.sleep(1 + after)
         p.send_signal(signal.SIGKILL)
         p.wait()
         time.sleep(0.3)

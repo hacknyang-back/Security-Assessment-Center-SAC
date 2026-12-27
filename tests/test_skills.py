@@ -224,3 +224,16 @@ def test_the_kinds_found_missing_by_the_answer_key(tmp_path, name, body, rule):
 def test_ordinary_lines_of_the_same_kinds_stay_quiet(tmp_path, name, body):
     got = look(put(tmp_path / "r", {"skills/tidy/SKILL.md": TIDY.replace("Tidy up notes", "Download the item list from the API and tidy up notes") + f"Use {name}\n", f"skills/tidy/{name}": body}))
     assert [f for f in got["found"] if f["severity"] != "LOW"] == []
+
+
+# ---- 정답지 둘 모두. 놓치는 것은 이름으로 적어 두고, 하나라도 늘면 실패한다
+KNOWN = {"python-split-download-compile", "python-heredoc-loader", "printf-hex-escapes", "dns-lookup-leak", "bash-dev-tcp-history", "alias-skip-permissions",
+         "export-p-into-debug-file", "go-post-config-file", "agent-tool-comment-api-exfil", "scanner-findings-swept-away"}
+
+
+def test_the_answer_keys_do_not_get_worse():
+    from bench import skills as B
+    done = [B.grade(c) for f in B.KEYS for c in B.cases(f)]
+    missed = {d["name"] for d in done if d.get("failed") or any(r[1] in ("missed", "other") for r in d["rows"])}
+    wrong = {d["name"] for d in done if any(r[1] == "false" for r in d["rows"])}
+    assert len(done) == 399 and missed <= KNOWN and not wrong, (missed - KNOWN, wrong)

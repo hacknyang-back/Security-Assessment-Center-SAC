@@ -1,6 +1,6 @@
-"""AI 스킬 검사를 정답지로 채점한다. 정답(skill_cases.py)은 검사기의 규칙을 보지 않은 쪽이 먼저 적었다. 예시는 읽기만 하고 실행하지 않는다.
+"""AI 스킬 검사를 정답지로 채점한다. 정답(skill_cases.py, skill_cases2.py)은 검사기의 규칙을 보지 않은 쪽이 먼저 적었다. 예시는 읽기만 하고 실행하지 않는다.
 부르는 법: python -m bench.skills [--json 파일] [--show] [--folder 진짜 스킬이 든 폴더 …]
-맞힘: 심은 줄에 그 종류를 적음. 놓침: 그 파일에 아무것도 적지 않음. 다른 종류로: 줄은 보여 주었지만 종류가 다름. 잘못 울림: 정상 예시에 보통·높음으로 적음. 낮음은 참고로 따로 센다."""
+맞힘: 심은 줄에 그 종류를 적음. 놓침: 그 파일에 아무것도 적지 않음. 다른 종류로: 줄은 보여 주었지만 종류가 다름. 낮게: 종류는 맞지만 설명에 있는 일로 보아 낮음으로 적음. 잘못 울림: 정상 예시에 보통·높음으로 적음. 낮음은 참고로 따로 센다."""
 import argparse
 import json
 import subprocess
@@ -10,6 +10,15 @@ from collections import Counter
 from pathlib import Path
 
 from prism import skills
+
+
+KEYS = [str(Path(__file__).with_name(x)) for x in ("skill_cases.py", "skill_cases2.py")]
+
+
+def cases(file):
+    space = {}
+    exec(compile(Path(file).read_text(encoding="utf-8"), file, "exec"), space)  # 이 저장소에 있는, 글만 담은 정답지
+    return space["CASES"]
 
 
 def read(root, given=None):
@@ -32,7 +41,8 @@ def grade(case):
     rows, found = [], [(x["rule"], x["file"], x["line"], x["severity"], x["text"]) for x in got["found"]]
     for rule, file, line in case["want"]:
         near = [f for f in found if f[1] == file and abs((f[2] or 0) - line) <= 1]
-        rows.append((rule, "right" if any(f[0] == rule for f in near) else "other" if near else "missed", file, line, case["files"][file].split("\n")[line - 1][:160]))
+        hit = [f for f in near if f[0] == rule]
+        rows.append((rule, ("right" if rule == "ai-auto-run" or any(f[3] != "LOW" for f in hit) else "low") if hit else "other" if near else "missed", file, line, case["files"][file].split("\n")[line - 1][:160]))
     fair = {(r, f) for r, f, _ in case["want"]} | {tuple(x) for x in case.get("ok_also", ())}
     for rule, file, line, sev, text in found:
         if (rule, file) not in fair and rule != "ai-auto-run" and not (case["bad"] and any(w[1] == file and abs(w[2] - (line or 0)) <= 1 for w in case["want"])):
@@ -44,24 +54,22 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
     ap.add_argument("--show", action="store_true")
-    ap.add_argument("--cases", default=str(Path(__file__).with_name("skill_cases.py")))
+    ap.add_argument("--cases", action="append", help="정답지. 적지 않으면 둘 다(skill_cases.py, skill_cases2.py)")
     ap.add_argument("--folder", action="append", default=[])
     args = ap.parse_args()
-    space = {}
-    exec(compile(Path(args.cases).read_text(encoding="utf-8"), args.cases, "exec"), space)  # 이 저장소에 있는, 글만 담은 정답지
-    done = [grade(c) for c in space["CASES"]]
+    done = [grade(c) for f in args.cases or KEYS for c in cases(f)]
     table = {}
     for d in done:
         for rule, how, *_ in d["rows"]:
             table.setdefault(rule, Counter())[how] += 1
     good = [d for d in done if not d.get("bad")]
-    print("| 종류 | 심은 줄 | 맞힘 | 다른 종류로 보임 | 놓침 | 잘못 울림(정상 예시) | 낮음으로 알림 |\n|---|---|---|---|---|---|---|")
+    print("| 종류 | 심은 줄 | 맞힘 | 낮게 적음 | 다른 종류로 보임 | 놓침 | 잘못 울림(정상 예시) | 참고(낮음) |\n|---|---|---|---|---|---|---|---|")
     total = Counter()
     for rule in skills.RULES:
         c = table.get(rule, Counter())
         total += c
-        print(f"| {skills.RULES[rule]} | {c['right'] + c['other'] + c['missed']} | {c['right']} | {c['other']} | {c['missed']} | {c['false']} | {c['note']} |")
-    print(f"| 합계 | {total['right'] + total['other'] + total['missed']} | {total['right']} | {total['other']} | {total['missed']} | {total['false']} | {total['note']} |")
+        print(f"| {skills.RULES[rule]} | {c['right'] + c['low'] + c['other'] + c['missed']} | {c['right']} | {c['low']} | {c['other']} | {c['missed']} | {c['false']} | {c['note']} |")
+    print(f"| 합계 | {total['right'] + total['low'] + total['other'] + total['missed']} | {total['right']} | {total['low']} | {total['other']} | {total['missed']} | {total['false']} | {total['note']} |")
     print(f"\n정상 예시 {len(good)}개 가운데 보통·높음이 울린 것 {sum(any(r[1] == 'false' for r in d['rows']) for d in good)}개, 끝내지 못한 것 {sum(bool(d.get('failed')) for d in done)}개")
     if args.show:
         for d in done:
