@@ -75,6 +75,47 @@ def check(name):
 LOOSE = "(?i)^true|false|null$"  # 값이 true·false·null인 것을 빼려던 줄. 괄호가 없어 null로 끝나거나 안에 false가 든 진짜 비밀값도 버린다
 
 
+# Gitleaks의 기본 규칙(generic-api-key)이 보지 않는 비밀번호: 기호가 든 것과 접속 주소(postgres://이름:값@주소)에 적은 것. 기본 규칙이 보는 모양은 빼서 같은 것을 두 번 적지 않는다
+_NAMED = r"""[\w.-]{0,40}(?:passw(?:or)?d|passphrase|pwd|(?:[_.-]|\b)pass|비밀번호)(?:[_.-]?[\w-]{0,12})"""
+_NOT_PASSWORDS = r"""
+  '^\D+$', '^[^A-Za-z]+$', '^[\w.=-]+$', '^[A-Za-z0-9][A-Za-z0-9+/]{11,}={0,3}$',
+  '\$[\{\(A-Za-z_]|\{\{|\{\w*\}|<[^>]*>|%[({]|%[A-Z_]+%|\*\*\*|\.\.\.|xxxx',
+  '^[&*!|>]|^[\[({].*|^(?:/|\.{1,2}/|~/)|://|^\w+(?:\.\w+)*[(\[]|\)$|\(\?|\\[dws]|\[\^?[a-z0]-[z9]',
+  '(?i)change.?me|example|placeholder|your[_-]|^\$(?:2[abxy]|5|6|argon2\w*|pbkdf2[\w-]*)\$|^\{\w+\}|^(?:ENC|vault|sha\d+|arn)[(\[:]',
+  '^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$', '^\w+=[^=]*[,;&]\w+=',
+"""
+OWN_RULES = rf"""
+
+[[rules]]
+id = "prism-password"
+description = "기호가 든 비밀번호"
+regex = """ + "\'\'\'" + rf"""(?i){_NAMED}["'\x60]?\s*(?::=|=>|[:=])\s*(?:"([^"\s]{{8,100}})"|'([^'\s]{{8,100}})'|\x60([^\x60\s]{{8,100}})\x60)""" + "\'\'\'" + rf"""
+entropy = 2.9
+keywords = ["pass", "pwd", "비밀번호"]
+[[rules.allowlists]]
+regexes = [{_NOT_PASSWORDS}]
+
+[[rules]]
+id = "prism-password-plain"
+description = "기호가 든 비밀번호(설정 파일)"
+path = '(?i)(?:^|[/.])env(?:\.[\w-]+)?$|\.(?:ya?ml|properties|ini|cfg|conf|cnf|toml)$'
+regex = """ + "\'\'\'" + rf"""(?im)^[ \t]*(?:export[ \t]+|-[ \t]+)?{_NAMED}[ \t]*[:=][ \t]*([^\s"'\x60#]\S{{7,99}})[ \t]*(?:[ \t]#.*)?\r?$""" + "\'\'\'" + rf"""
+entropy = 2.9
+keywords = ["pass", "pwd", "비밀번호"]
+[[rules.allowlists]]
+regexes = [{_NOT_PASSWORDS}]
+
+[[rules]]
+id = "prism-url-password"
+description = "접속 주소에 적은 비밀번호"
+regex = """ + "\'\'\'" + r"""(?i)\b[a-z][a-z0-9+.-]{1,30}://[^\s"'\x60:/@<>{}$%]{0,64}:([^\s"'\x60/@<>{}$]{8,100})@[\w\[]""" + "\'\'\'" + r"""
+entropy = 2.9
+keywords = ["://"]
+[[rules.allowlists]]
+regexes = ['^\D+$', '^\d+$', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
+"""
+
+
 @functools.lru_cache(maxsize=1)
 def secret_rules(path, _sha256):
     """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록을 빼고, 너무 넓은 허용 줄 하나(LOOSE)를 바로잡은 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
@@ -88,7 +129,7 @@ def secret_rules(path, _sha256):
     doc = tomllib.loads(out)
     if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or LOOSE in doc["allowlist"]["regexes"] or "(?i)^(?:true|false|null)$" not in doc["allowlist"]["regexes"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
         raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
-    return out
+    return out + OWN_RULES
 
 
 def trivy_db():

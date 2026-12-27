@@ -579,6 +579,7 @@ class Scan:
             found = None
         if r.code not in (0, 3) or found is None or (r.code == 3) != bool(found):
             return None, {**info, "status": "failed", "reason": f"Gitleaks 실행 실패(종료 코드 {r.code})"}
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:percent" not in (x.get("Tags") or ())]  # %40을 @로 풀면 비밀번호가 잘린 채 한 번 더 나온다
         out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
             secret = x.pop("Secret", "") or blank[id(x)]

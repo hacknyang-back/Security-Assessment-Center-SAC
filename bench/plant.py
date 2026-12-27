@@ -130,7 +130,7 @@ def config(r):
         "SSH를 전 세계에": lambda: tf(SG.format(n(), 22, "0.0.0.0/0"), 7), "DB를 전 세계에": lambda: tf(SG.format(n(), 5432, "0.0.0.0/0"), 7), "공개 RDS": lambda: tf(f'resource "aws_db_instance" "{n()}" {{\n  engine              = "mysql"\n  storage_encrypted   = true\n  publicly_accessible = true\n}}\n', 3),
         "암호화 안 한 RDS": lambda: tf(f'resource "aws_db_instance" "{n()}" {{\n  engine            = "mysql"\n  storage_encrypted = false\n}}\n', 2), "모든 권한의 IAM": lambda: tf(f'resource "aws_iam_policy" "{n()}" {{\n  policy = jsonencode({{ Version = "2012-10-17", Statement = [{{ Effect = "Allow", Action = "*", Resource = "*" }}] }})\n}}\n', 1),
         "공개 버킷": lambda: tf(f'resource "aws_s3_bucket" "{(b := n())}" {{\n  bucket = "shop-files"\n}}\n\nresource "aws_s3_bucket_acl" "{b}" {{\n  bucket = aws_s3_bucket.{b}.id\n  acl    = "public-read"\n}}\n', 6),
-        "파드 privileged": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "        privileged: true\n", ""), 16), "파드 호스트 폴더": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "", "  volumes:\n    - name: h\n      hostPath:\n        path: /\n"), 8), "파드 host 네트워크": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "", "  hostNetwork: true\n"), 5),
+        "파드 privileged": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "        privileged: true\n", ""), 15), "파드 호스트 폴더": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "", "  volumes:\n    - name: h\n      hostPath:\n        path: /\n"), 8), "파드 host 네트워크": lambda: (f"k8s/{n()}.yaml", POD.format(name(), "", "  hostNetwork: true\n"), 5),
         "모든 권한의 역할": lambda: (f"k8s/{n()}.yaml", f'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: {name()}\nrules:\n  - apiGroups: ["*"]\n    resources: ["*"]\n    verbs: ["*"]\n', 7),
         "root로 도는 이미지": lambda: (f"{n()}/Dockerfile", "FROM python:3.12-slim\nCOPY . /app\nHEALTHCHECK CMD true\nCMD [\"python\", \"/app/a.py\"]\n", None), "latest 이미지": lambda: (f"{n()}/Dockerfile", "FROM python:latest\nUSER app\nHEALTHCHECK CMD true\n", 0),
         "root를 고른 이미지": lambda: (f"{n()}/Dockerfile", "FROM python:3.12-slim\nUSER root\nHEALTHCHECK CMD true\n", 1),
@@ -190,12 +190,13 @@ def depend(r, count):
         r.key.append({"id": len(r.key), "area": "deps", "kind": "버전을 정하지 않은 의존성", "file": "loose/requirements.txt", "line": None, "end": None, "bad": None, "history": False, "why": "버전을 알 수 없음", "package": "requests"})
 
 
-def repo(seed, plants=16):
-    """저장소 하나. 종류마다 나쁜 것과 괜찮은 것을 섞는다."""
+def repo(seed, plants=16, kinds=None):
+    """저장소 하나. 종류마다 나쁜 것과 괜찮은 것을 섞는다. kinds: 심을 것을 고르는 모듈(기본은 이 파일, 다른 눈으로 쓴 것은 plant2)."""
+    secrets_, code_, config_ = (kinds.secrets, kinds.code, kinds.config) if kinds else (secrets, code, config)
     r = Repo(seed)
     r.files["README.md"] = "# 시험용 가짜 저장소\n\n모든 비밀값은 지어낸 것입니다.\n"
     r.files["src/__init__.py"] = ""
-    for make, share in ((secrets, 6), (code, 5), (config, 5)):
+    for make, share in ((secrets_, 6), (code_, 5), (config_, 5)):
         area, bad, good = make(r)
         for _ in range(max(1, plants * share // 16)):
             yes = r.r.random() < .55

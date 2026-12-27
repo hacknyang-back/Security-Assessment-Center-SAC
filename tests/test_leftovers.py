@@ -319,3 +319,49 @@ def test_a_secret_that_happens_to_spell_null_is_still_a_secret(tmp_path):
     files = {f"a{n}.py": f'token = "{k}"\n' for n, k in enumerate(keys)} | {"b.py": "token = None\npassword = 'null'\napi_key = 'false'\nsecret_key = 'true'\napi_token = \"\"\n"}
     out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
     assert {S.tag(KEY, k) for k in keys} == set(out["secrets"]["source"]) == set(out["secrets"]["history"])
+
+
+# ---- 정답지로 드러난 것: 기호가 든 비밀번호와 접속 주소의 비밀번호는 Gitleaks의 기본 규칙이 보지 않는다
+LETTERS = lambda n: "".join(random.sample("abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRSTUVWXYZ", n))  # noqa: E731
+PW = ["Tr!" + LETTERS(6) + "7", "h" + LETTERS(7) + "#2x", LETTERS(5) + "9@" + LETTERS(5) + "%" + LETTERS(3)]  # 지어낸 값
+SPOTS = {"a.py": 'db_password = "{}"\n', "b/.env": "DEBUG=1\nDB_PASSWORD={}\n", "c.properties": "spring.datasource.password={}\n", "d.yml": "db:\n  user: app\n  password: {}   # 운영\n", "e.yaml": 'admin_pass: "{}"\n',
+         "f.tfvars": 'db_password = "{}"\n', "g.json": '{{"smtp": {{"passwd": "{}"}}}}\n', "h.js": "const opt = {{ user: 'a', password: '{}' }}\n", "i.ini": "[db]\npwd = {}\n", "j.sh": "export ADMIN_PASSWORD='{}'\n"}
+
+
+@need_tools
+@pytest.mark.parametrize("pw", PW, ids=["느낌표", "샵", "골뱅이"])
+def test_passwords_with_symbols_are_found(tmp_path, pw):
+    from tests.test_review import new_repo
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", {f: t.format(pw) for f, t in SPOTS.items()}))), None)
+    got = [(f["file"], f["secret"]) for f in out["findings"] if f["area"] == "source"]
+    assert sorted(got) == sorted((f, S.tag(KEY, pw)) for f in SPOTS)  # 자리마다 하나씩. 두 규칙이 겹쳐 두 번 적지 않는다
+    assert pw not in json.dumps(out, ensure_ascii=False, default=str)
+
+
+@need_tools
+def test_passwords_in_addresses_are_found(tmp_path):
+    from tests.test_review import new_repo
+    a, b, c = LETTERS(14) + "8", "x4" + LETTERS(8) + "%40" + LETTERS(3), LETTERS(9) + "5"
+    files = {"a.py": f'URL = "postgresql://app:{a}@db.internal:5432/shop"\n', "b/.env": f"REDIS_URL=redis://:{b}@cache:6379/0\n", "c.yaml": f"url: amqps://job:{c}@mq.example.net/v\n"}
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
+    assert {(f["file"], f["secret"]) for f in out["findings"] if f["area"] == "source"} == {(f, S.tag(KEY, x)) for f, x in zip(files, (a, b, c))}
+    assert not any(x in json.dumps(out, ensure_ascii=False, default=str) for x in (a, b, c))
+
+
+@need_tools
+def test_things_that_only_stand_where_a_password_would_are_not_secrets(tmp_path):
+    from tests.test_review import new_repo
+    files = {"a.py": 'password = os.environ["DB_PASSWORD_1"]\npassword = get_pass("db#1", 2)\nlabel = {"password": "비밀번호 8자 이상!"}\nPASSWORD_RE = "^(?=.*[0-9])[A-Za-z!@#]{8,}$"\npassword = "{0}!{1}"\npw_hash = "$2b$12$abcdefghijklmnopqrstuv"\npassword = f"{user}#{n1}"\n',
+             "b/.env.example": "DB_PASSWORD=<your-password-1>\nDB_PASSWORD=${DB_PASSWORD:?1}\nDB_PASSWORD=change-me!1\n", "c.yml": "password: !Ref DbPassword1\npassword: ${{ secrets.DB_PASSWORD_1 }}\npassword: '{{ vault_password_1 }}'\npassword_file: /run/secrets/db#1\npassword: *pw1\npassword_policy: min=8,max=64!\n",
+             "d.properties": "password=${DB_PASSWORD1:}\npassword=ENC(a8Fk2+Qw/9=)\npassword.reset.url=https://example.com/reset?x=1\n", "e.md": "postgres://user:password@localhost:5432/db\npostgresql://USER:${PASS1}@host/db\nhttps://user:<password1>@example.com\nredis://:%s@h1:6379\n",
+             "f.js": "const passwordInput = document.querySelector('#password1')\nconst t = { password: 'Password must have 1 digit!' }\nconst u = `mongodb://${user1}:${pass1}@${host1}/x`\n", "g.py": 'password_url = "https://a.example/x?y=1&z=2"\npassword = "user1@example.com"\nPASS_ENV = "$DB_PASS1!"\n',
+             "h.tf": 'password = var.db_password["a1"]\npassword = random_password.db1.result\n', "i.sh": 'DB_PASSWORD="$(cat /run/secrets/db1)"\nDB_PASSWORD="${1:-}!"\n'}
+    out = Scan(KEY).run_all(("folder", str(new_repo(tmp_path / "r", files))), None)
+    assert [(f["file"], f["line"], f["rule"]) for f in out["findings"] if f["area"] == "source"] == []
+
+
+@need_tools
+def test_a_password_with_symbols_is_confirmed_when_fixed_and_not_when_moved(tmp_path):
+    bad, made = {"a.py": f'db_password = "{PW[0]}"\n'}, lambda p: (p.mkdir(), p)[1]
+    assert {x for x, _ in verdicts(made(tmp_path / "1"), "prism-password", bad, {"a.py": 'import os\ndb_password = os.environ["DB_PASSWORD"]\n'})[0]} == CONFIRMED | {"remains"}  # 지금의 파일에서는 고쳐졌고, Git 이력에는 남아 있다
+    assert "verified" not in {x for x, _ in verdicts(made(tmp_path / "2"), "prism-password", bad, {"a.py": f'note = "{PW[0]}"\n'})[0]}

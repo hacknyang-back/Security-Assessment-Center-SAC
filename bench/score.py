@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import plant
+from . import plant, plant2
 
 ROOT = Path(__file__).resolve().parents[1]
 WHICH = {"source": ("source",), "history": ("history",), "deps": ("deps",), "code": ("code",), "config": ("config", "rules")}
@@ -67,6 +67,15 @@ WRONG = {"이 컴퓨터에만 연 DB 포트": "port", "웹 포트": "port", "pri
          "일반 사용자로 도는 이미지": "DS-0002|DS-0001", "설명 글 안의 설정": ".", "두 단계 이미지": "DS-0002"}
 
 
+# 둘째 정답지(plant2). 문제의 뜻이 맞는 규칙이면 어느 점검기의 것이든 맞힌 것으로 친다
+MEANS |= {"마지막 단계만 root인 이미지": "DS-0002", "일반 사용자 뒤에 다시 USER 0": "DS-0002", "태그가 없는 이미지": "DS-0001", "컴포즈 seccomp 끔": "seccomp|security-opt", "컴포즈 호스트 전체 폴더, 풀어 적음": "host-|mount|volume", "컴포즈 둘째 서비스의 Redis 공개": "db-port",
+          "컴포즈 쉬운 비밀번호, 목록": "default-password", "모든 포트를 전 세계에": "sg-|AWS-0107", "SSH를 IPv6 전체에": "sg-|AWS-0107", "원격 데스크톱을 전 세계에, 따로 적은 규칙": "sg-|AWS-0107", "IMDSv1을 허용한 서버": "AWS-0028|AWS-0130", "누구나 맡을 수 있는 IAM 역할": "AWS-0057|AWS-0342|AWS-0345|iam",
+          "GCP 방화벽 SSH를 전 세계에": "GCP-0027|GCP-0070", "디플로이먼트 privileged": "KSV-0017", "크론잡 도커 소켓": "KSV-0006|KSV-0023|KSV-0121", "여러 문서 가운데 hostPID": "KSV-0010", "목록 안의 cluster-admin": "KSV-0111|KSV-004[1-9]|KSV-005", "초기 컨테이너만 root": "KSV-0012|KSV-0020|KSV-0105"}
+WRONG |= {"번호로 적은 일반 사용자": "DS-0002", "ARG로 정한 이미지 판": "DS-0001", "다이제스트로 고정한 이미지": "DS-0001", "앞 단계를 이어 쓴 이미지": "DS-000[12]", "잠깐 root였다가 돌아옴": "DS-0002", "컴포즈 안에서만 연 DB": "port", "컴포즈 이 컴퓨터에만, 풀어 적음": "port", "컴포즈 권한을 줄임": "capab|privil",
+          "컴포즈 이름 붙인 볼륨": "socket|host|mount", "공개를 막은 버킷": "AWS-009[1-4]|AWS-0086|AWS-0087", "IMDSv2만 받는 서버": "AWS-0028", "한 버킷만 읽는 IAM": "AWS-0057", "모두 막는 IAM(Deny)": "AWS-0057", "SSH를 다른 보안 그룹에만": "sg-|AWS-0107", "안전한 디플로이먼트": "KSV-0017|KSV-0023|KSV-0009|KSV-0012|KSV-0118",
+          "안전한 크론잡": "KSV-0017|KSV-0023|KSV-0009|KSV-0012|KSV-0118", "여러 문서, Secret은 이름으로만": "KSV-0109|KSV-01270", "목록 안의 좁은 역할": "KSV-004|KSV-005|KSV-011", "컨피그맵 글 안의 설정": "KSV-0017|compose"}
+
+
 def grade(key, got):
     """반환: {(영역, 종류): Counter}, 틀린 것의 목록."""
     table, wrong, found = defaultdict(Counter), [], got["findings"]
@@ -98,6 +107,7 @@ def main():
     ap.add_argument("--first", type=int, default=0)
     ap.add_argument("--src", action="append", default=[], help="이름=폴더")
     ap.add_argument("--plain", action="store_true", help="바깥 점검기만 돌린 것도 채점한다")
+    ap.add_argument("--second", action="store_true", help="다른 눈으로 쓴 정답지(plant2)를 심는다")
     args = ap.parse_args()
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -105,7 +115,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="prism-score-") as tmp:
         keys = {}
         for s in seeds:
-            r = plant.repo(s)
+            r = plant.repo(s, 24, plant2) if args.second else plant.repo(s)
             r.write(Path(tmp, f"r{s}"))
             keys[s] = r.key
         (out / "key.json").write_text(json.dumps(keys, ensure_ascii=False, indent=0))  # 점검하기 전에 적는다
