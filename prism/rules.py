@@ -82,7 +82,27 @@ def _load_yaml(text):
     return yaml.safe_load(text) or {}
 
 
+def beside(path):
+    """Compose가 저절로 읽는 옆의 .env에 적은 값."""
+    near = path.with_name(".env")
+    try:
+        rows = near.read_text(errors="replace").splitlines() if near.is_file() and near.stat().st_size <= MAX_BYTES else []
+    except OSError:
+        return {}
+    return {k.strip().removeprefix("export ").strip(): v.strip().strip("\"'") for k, eq, v in (x.partition("=") for x in rows) if eq and k.strip()[:1] != "#"}
+
+
 def compose(path, rel):
+    """발견마다 내용(detail)에 옆의 .env에서 가져오는 값도 넣는다. 받아들인 뒤에 .env의 주소를 0.0.0.0으로 바꾸면 다시 묻는다. 값은 부른 쪽이 키로 가린다."""
+    env = None
+    for rule, resource, detail, name in _compose(path):
+        used = re.findall(r"\$\{?(\w+)", detail)
+        if used and env is None:
+            env = beside(path)
+        yield rule, resource, detail, name, "".join(f"\0{k}={env[k]}" for k in used if k in env) if used else ""
+
+
+def _compose(path):
     doc = _load_yaml(path.read_text(errors="replace"))
     for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
         if not isinstance(svc, dict):
@@ -195,9 +215,9 @@ def run(root):
                 errors.append(f"{rel}: 1MB보다 커서 읽지 않음")
                 continue
             try:
-                for rule, resource, detail, block in fn(p, rel):
+                for rule, resource, detail, block, *more in fn(p, rel):
                     cat, sev, title = RULES[rule]
-                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title, "detail": detail, "block": block})
+                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title, "detail": detail + "".join(more), "was": detail, "block": block})
             except Exception as e:  # 잘못된 YAML·HCL은 그 파일만 '확인 못 함'
                 errors.append(f"{rel}: 읽지 못함({type(e).__name__})")
     return found, errors, files

@@ -324,4 +324,5 @@ def run(root, asks):
 
 if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+    resource.setrlimit(resource.RLIMIT_CPU, (305, 305))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
     json.dump(run(sys.argv[1], json.load(open(sys.argv[2], encoding="utf-8"))), sys.stdout)

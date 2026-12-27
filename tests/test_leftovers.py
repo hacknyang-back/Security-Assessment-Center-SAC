@@ -1,0 +1,263 @@
+"""v0.7.0: 앞 버전에서 넘어온 약점. 결함마다 두 쪽을 시험한다: 고치지 않은 것은 '재점검으로 확인됨'이 아니고, 정말 고친 것은 그대로 '재점검으로 확인됨'이다."""
+import json
+import random
+import string
+import subprocess
+import sys
+import time
+
+import pytest
+
+from prism import collect_cloud as CC, deps, mask as M, places, scan as S, tools
+from prism.scan import Scan
+from tests.helpers import word as WORD
+from tests.test_api import home, project, web  # noqa: F401
+from tests.test_real import run_scan
+from tests.test_really_fixed import verdicts
+from tests.test_scan import KEY, need_tools
+from tests.test_seen import change, decide, listed, real  # noqa: F401
+
+CONFIRMED, UNSURE = {"verified"}, {"incomparable"}
+CHART = {"c/Chart.yaml": "apiVersion: v2\nname: c\nversion: 0.1.0\n",
+         "c/templates/p.yaml": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: p\nspec:\n  containers:\n    - name: c\n      image: nginx:1.27\n      securityContext:\n        privileged: {{ .Values.pod.priv }}\n"}
+OLD, NEW = {"c/values.yaml": "pod:\n  priv: true\n"}, {"c/values.yaml": "pod:\n  priv: false\n"}
+
+
+# ---- 배포 명령의 JSON 값
+@need_tools
+@pytest.mark.parametrize("line,want", [
+    ("helm upgrade c ./c --set-json 'pod={\"priv\":true}'", UNSURE),
+    ("helm upgrade c ./c --set-json='pod.priv=true'", UNSURE),
+    ("helm upgrade c ./c --set-json '{\"pod\": {\"priv\": true}}'", UNSURE),
+    ("helm upgrade c ./c --set-json 'other={\"name\":\"x\"}'", CONFIRMED),
+    ("helm upgrade c ./c --set-json 'pod={\"priv\":false}'", CONFIRMED)])
+def test_values_given_as_json_on_the_command_line(tmp_path, line, want):
+    out, _ = verdicts(tmp_path, "KSV-0017", {**CHART, **OLD}, {**NEW, "deploy.sh": line + "\n"})
+    assert {x for x, _ in out} == want, out
+
+
+# ---- 다른 폴더의 Compose로 옮긴 것
+def service(name, more):
+    return f"services:\n  {name}:\n    image: a:1\n{more}"
+
+
+@need_tools
+@pytest.mark.parametrize("rule,bad,var", [("compose-privileged", "    privileged: true\n", "    privileged: ${P}\n"), ("compose-docker-socket", "    volumes: ['/var/run/docker.sock:/s']\n", "    volumes: ['${SOCK}']\n")])
+def test_a_service_moved_to_another_folder_is_not_fixed(tmp_path, rule, bad, var):
+    (tmp_path / "a").mkdir(), (tmp_path / "b").mkdir(), (tmp_path / "c").mkdir()
+    keep = "  web:\n    image: w:1\n"
+    out, _ = verdicts(tmp_path / "a", rule, {"a/compose.yml": service("agent", bad) + keep}, {"a/compose.yml": "services:\n" + keep, "b/compose.yml": service("agent2", var)})
+    assert {x for x, _ in out} == UNSURE, out
+    out, _ = verdicts(tmp_path / "b", rule, {"a/compose.yml": service("agent", bad) + keep}, {"a/compose.yml": service("agent", "") + keep, "b/compose.yml": service("agent2", var)})
+    assert {x for x, _ in out} == CONFIRMED, out  # 서비스는 그대로 있고 설정만 지웠다. 다른 폴더의 변수와는 상관없다
+    out, _ = verdicts(tmp_path / "c", rule, {"a/compose.yml": service("agent", bad) + keep}, {"a/compose.yml": "services:\n" + keep, "b/compose.yml": service("agent2", "")})
+    assert {x for x, _ in out} == CONFIRMED, out
+
+
+# ---- 나누어 적은 비밀값
+def key():
+    return "ghp_" + "".join(random.SystemRandom().choice(string.ascii_letters + string.digits) for _ in range(36))
+
+
+def left(tmp_path, first, then, plain=True):
+    """first를 점검한 뒤 then으로 바꿔 다시 점검했을 때, 앞의 비밀값이 어떻게 되었는가. plain: Git이 없는 폴더."""
+    from tests.test_really_fixed import secrets_of
+    return secrets_of(tmp_path, "folder" if plain else "git", first, then)
+
+
+@need_tools
+@pytest.mark.parametrize("shape", ['a = "{0}"\nurl = f"{{a}}{1}"\n', "a = '{0}'\nurl = f'{{a}}{1}'\n", 'b = "{1}"\nurl = f"{0}{{b}}"\n', 'A="{0}"\nT="${{A}}{1}"\n', "const a = '{0}'\nconst t = `${{a}}{1}`\n", 'a = "{0}"\nt = "%s{1}" % a\n', 'a = "{0}"\nt = "{{}}{1}".format(a)\n'])
+def test_a_secret_joined_through_a_variable_is_still_there(tmp_path, shape):
+    k = key()
+    rows = Scan(KEY).run_all(("folder", str(put(tmp_path / "r", {"a.py": f'token = "{k}"\n'}))), None)
+    assert rows["secrets"]["source"]
+    before = {t: ("github-pat", False) for t in rows["secrets"]["source"]}
+    after = Scan(KEY, before=before).run_all(("folder", str(put(tmp_path / "s", {"a.py": shape.format(k[:20], k[20:])}))), None)
+    assert after["secrets"]["source"] == rows["secrets"]["source"]
+    clean = Scan(KEY, before=before).run_all(("folder", str(put(tmp_path / "t", {"a.py": shape.format(key()[:20], key()[20:])}))), None)
+    assert not set(clean["secrets"]["source"]) & set(before)
+
+
+def put(folder, files):
+    for n, text in files.items():
+        (folder / n).parent.mkdir(parents=True, exist_ok=True)
+        (folder / n).write_bytes(text if isinstance(text, bytes) else text.encode())
+    return folder
+
+
+@need_tools
+@pytest.mark.parametrize("around", ["x{}", "{}x", "pw{}", "{}yz", "v1{}end"])
+def test_a_value_with_dashes_and_letters_stuck_to_it_is_still_there(tmp_path, around):
+    r = random.SystemRandom()
+    k = "-".join("".join(r.choice(string.ascii_lowercase + string.digits) for _ in range(9)) + "7a" for _ in range(3))
+    first = Scan(KEY).run_all(("folder", str(put(tmp_path / "r", {"a.py": f'api_token = "{k}"\n'}))), None)
+    assert (was := first["secrets"]["source"]), k
+    before = {t: ("generic-api-key", False) for t in was}
+    after = Scan(KEY, before=before).run_all(("folder", str(put(tmp_path / "s", {"note.txt": f"go {around.format(k)} now\n"}))), None)
+    assert after["secrets"]["source"] == was
+    clean = Scan(KEY, before=before).run_all(("folder", str(put(tmp_path / "t", {"note.txt": f"go {around.format(k[::-1])} now\n"}))), None)
+    assert not set(clean["secrets"]["source"]) & set(before)
+
+
+# ---- 큰 파일에서 점검기가 나누어 읽는 자리
+@need_tools
+@pytest.mark.parametrize("gap", [" ", "\n"])
+def test_no_secret_is_lost_between_the_pieces_of_a_large_file(tmp_path, gap):
+    keys = [key() for _ in range(6000)]
+    out = Scan(KEY).run_all(("folder", str(put(tmp_path / "r", {"a.txt": gap.join(keys), "b.txt": "x\n"}))), None)
+    lost = {S.tag(KEY, k) for k in keys} - set(out["secrets"]["source"])
+    assert not lost, len(lost)
+    if gap == "\n":
+        rows = {f["secret"]: f["line"] for f in out["findings"] if f["area"] == "source" and f["rule"] == "github-pat"}
+        assert all(rows[S.tag(KEY, k)] == n + 1 for n, k in enumerate(keys)) and len([f for f in out["findings"] if f["rule"] == "github-pat"]) == len(keys)  # 두 번 읽어도 한 번만 센다
+
+
+# ---- 받아들인 뒤에 값이 나빠진 것
+CFN = 'Parameters:\n  Port:\n    Type: Number\n    Default: {0}\n  Name:\n    Type: String\n    Default: {1}\nResources:\n  G:\n    Type: AWS::EC2::SecurityGroup\n    Properties:\n      GroupDescription: g\n      SecurityGroupIngress:\n        - IpProtocol: tcp\n          Description: d\n          FromPort: !Ref Port\n          ToPort: !Ref Port\n          CidrIp: 0.0.0.0/0\n'
+HELPERS = {"c/Chart.yaml": CHART["c/Chart.yaml"], "c/templates/p.yaml": CHART["c/templates/p.yaml"].replace("{{ .Values.pod.priv }}", "true").replace("spec:\n", "spec:\n  volumes:\n    - name: h\n      hostPath:\n        path: {{ include \"c.path\" . }}\n")}
+B602 = "import subprocess\n\n\ndef run(name):\n    cmd = {0}\n    subprocess.run(cmd, shell=True)\n"
+WORSE = {
+    "CloudFormation 파라미터의 기본값": ("AWS-0107", {"t.yaml": CFN.format(22, "a")}, {"t.yaml": CFN.format(3389, "a")}, {"t.yaml": CFN.format(22, "b")}),
+    "Compose가 .env에서 가져오는 주소": ("compose-db-port-published", {"compose.yml": 'services:\n  db:\n    image: mysql:8\n    ports: ["${BIND}:3306:3306"]\n', ".env": "BIND=10.0.0.5\nA=1\n"}, {".env": "BIND=0.0.0.0\nA=1\n"}, {".env": "BIND=10.0.0.5\nA=2\n"}),
+    "차트의 도우미를 거친 값": ("KSV-0023", {**HELPERS, "c/templates/_helpers.tpl": '{{- define "c.path" -}}\n/srv/data\n{{- end -}}\n{{- define "c.name" -}}\na\n{{- end -}}\n'},
+                     {"c/templates/_helpers.tpl": '{{- define "c.path" -}}\n/\n{{- end -}}\n{{- define "c.name" -}}\na\n{{- end -}}\n'}, {"c/templates/_helpers.tpl": '{{- define "c.path" -}}\n/srv/data\n{{- end -}}\n{{- define "c.name" -}}\nb\n{{- end -}}\n'}),
+    "윗줄에서 정한 명령": ("B602", {"a.py": B602.format('"ls " + name')}, {"a.py": B602.format('"rm -rf " + name')}, {"a.py": "import os\n" + B602.format('"ls " + name')}),
+}
+
+
+@need_tools
+@pytest.mark.parametrize("name", WORSE)
+def test_a_decision_is_asked_again_when_the_value_gets_worse(web, real, monkeypatch, tmp_path, name):  # noqa: F811
+    rule, before, worse, other = WORSE[name]
+    (tmp_path / "1").mkdir(), (tmp_path / "2").mkdir()
+    for n, (after, want) in enumerate(((worse, "open"), (other, "accepted"))):
+        P, (one, two, _) = project(web, f"shop{n}"), change(tmp_path / str(n + 1), before, after)
+        run_scan(web, P, monkeypatch, one)
+        x = next(iter(listed(web, P, rule).values()))
+        decide(web, P, x, "accepted")
+        run_scan(web, P, monkeypatch, two)
+        now = [y["status"] for y in web("GET", f"{P}/findings?size=200")["rows"] if y["rule"] == rule]
+        assert now == [want], (name, want, now)
+
+
+# ---- 가리기
+@pytest.mark.parametrize("text", ["<DB_PASS>{}</DB_PASS>", "--db_pass {}", "--db-pass={}", "KEYSTONE_PASS={}", "export AIRFLOW_PASS={}", "STANDBY_PASS: {}", "PROXY_PASS={}", "BY_PASS='{}'", "<proxyPass>{}</proxyPass>", "db_pass = \"{}\""])
+def test_more_names_of_passwords_are_masked(text):
+    v = "Zq" + WORD()
+    assert v not in M.mask(text.format(v)), M.mask(text.format(v))
+
+
+@pytest.mark.parametrize("text", ["first_pass = render(scene)", "proxy_pass http://app:8080;", "forward_pass(x, y)", "second_pass: true", "--single_pass fast", "bypass = enabled", "compass: north"])
+def test_words_that_only_look_like_passwords_are_kept(text):
+    assert M.mask(text) == text
+
+
+# ---- 깨진 글자, 많은 토큰
+@need_tools
+def test_a_broken_character_does_not_lose_the_scan(web, real, monkeypatch, tmp_path):  # noqa: F811
+    bad = 'services:\n  "a\\ud800b":\n    image: a:1\n    privileged: true\n  db:\n    image: mysql:8\n    ports: ["3306:3306"]\n'
+    r = Scan(KEY).run_all(("folder", str(put(tmp_path / "r", {"compose.yml": bad}))), None)
+    json.dumps(r, ensure_ascii=False).encode()
+    P = project(web)
+    run_scan(web, P, monkeypatch, r)
+    rows = {x["rule"] for x in web("GET", f"{P}/findings?size=50")["rows"]}
+    assert rows == {"compose-privileged", "compose-db-port-published"} or r["areas"]["rules"]["status"] == "partial"
+
+
+def test_many_secrets_that_start_alike_are_removed_quickly():
+    s = Scan(KEY)
+    r = random.Random(3)
+    s.raw = {"ghp_Ab" + "".join(r.choice(string.ascii_letters) for _ in range(20 + n % 1500)) for n in range(4000)}
+    texts = [" ".join(["ghp_Ab" + "".join(r.choice(string.ascii_letters) for _ in range(30)) for _ in range(20)] + [x]) for x in sorted(s.raw)]
+    s.findings = [{"message": x} for x in texts]
+    t = time.process_time()
+    s.scrub()
+    assert time.process_time() - t < 6
+    assert all(f["message"].endswith(" ***") and f["message"].count("***") == 1 for f in s.findings)
+
+
+def test_the_longest_secret_is_removed_first():
+    s = Scan(KEY)
+    s.raw = {"abcdef123", "abcdef123456", "zzzzzz"}
+    s.findings = [{"message": "abcdef1234567 abcdef123x zzzzzzz abcde"}]
+    s.scrub()
+    assert s.findings[0]["message"] == "***7 ***x ***z abcde"
+
+
+# ---- 의존성을 적는 다른 자리
+@pytest.mark.parametrize("text", ['[tool.tox]\nlegacy_tox_ini = """\n[testenv]\ndeps =\n    flask==0.5\n"""\n', '[tool.tox.env_run_base]\ndeps = ["flask==0.5"]\n', '[tool.hatch.envs.default]\ndependencies = ["flask==0.5"]\n', '[tool.hatch.envs.t]\nextra-dependencies = ["flask==0.5"]\n'])
+def test_packages_in_tox_and_hatch_settings_are_seen(text):
+    files = {"pyproject.toml": '[project]\nname = "a"\n' + text}
+    got = deps.gaps(files, files.get, {})
+    assert any("flask" in (g["names"] or ["flask"]) for g in got), got
+
+
+@pytest.mark.parametrize("text", ['[tool.tox]\nenvlist = ["a"]\n', '[tool.hatch.version]\npath = "a.py"\n', "[tool.black]\nline-length = 9\n"])
+def test_settings_without_packages_are_not_gaps(text):
+    files = {"pyproject.toml": '[project]\nname = "a"\n' + text}
+    assert deps.gaps(files, files.get, {}) == []
+
+
+def test_odd_setup_files_are_read_quickly():
+    t = time.process_time()
+    assert deps.wants("setup.cfg", "a" * 200_000 + "\n[options]\ninstall_requires =\n    flask\n")
+    assert not deps.wants("setup.py", "x" * 200_000 + "\nsetup(python_requires='>=3', install_requires=[])\n")
+    assert time.process_time() - t < 2
+
+
+# ---- 이상하게 많은 이름
+def test_many_names_on_a_deploy_command_are_read_quickly():
+    n = 20_000
+    files = {"c/Chart.yaml": "name: c\n", "c/values.yaml": "a:\n" + "".join(f"  k{i}: 1\n" for i in range(n)), "c/templates/p.yaml": "".join(f"x{i}: {{{{ .Values.a.k{i} }}}}\n" for i in range(n)),
+             "d.sh": "helm upgrade c c " + " ".join(f"--set a.k{i}=2" for i in range(n)) + "\n"}
+    t = time.process_time()
+    told = places.orders(files, files.get)[1]
+    out = places.chosen(files, files.get, {"c"}, told)
+    assert len(told) == n and sum(out.values()) == n and time.process_time() - t < 20
+
+
+# ---- 클라우드 수집기
+def test_a_private_range_left_open_is_not_called_closed():
+    peer = lambda *holes: {"ipBlock": {"cidr": "0.0.0.0/0", "except": list(holes)}}  # noqa: E731
+    assert CC.everybody(peer("10.0.0.0/8")) is None  # 파드가 다른 대역에 있을 수 있다
+    assert CC.everybody(peer("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")) is False
+    assert CC.everybody(peer("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")) is False
+    assert CC.everybody(peer()) is True and CC.everybody(peer("169.254.169.254/32")) is True
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_the_collector_does_not_run_a_program_from_the_current_folder(tmp_path, monkeypatch, windows):
+    here, bin_ = tmp_path / "here", tmp_path / "bin"
+    here.mkdir(), bin_.mkdir()
+    name = "aws.exe" if windows else "aws"
+    for d in (here, bin_):
+        (d / name).write_text("#!/bin/sh\necho '{}'\n")
+        (d / name).chmod(0o755)
+    monkeypatch.chdir(here)
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    for path, want in (([".", "", str(here), str(bin_)], str(bin_ / name)), ([str(here)], None)):
+        monkeypatch.setenv("PATH", CC.os.pathsep.join(path))
+        assert CC.program.__wrapped__("aws", windows) == want
+
+
+# ---- 서버가 갑자기 꺼져도 끝나는 것
+@pytest.mark.parametrize("module", ["context", "deps", "places", "rules", "odd", "image", "importer", "sarif"])
+def test_every_reader_has_its_own_limits(module):
+    text = (S.Path(S.__file__).with_name(module + ".py")).read_text()
+    if "__main__" in text:
+        assert "RLIMIT_CPU" in text and "RLIMIT_AS" in text, module
+
+
+def test_a_program_stops_when_the_server_is_killed(tmp_path):
+    mark = "prism-orphan-" + WORD()
+    code = f"import sys; sys.path.insert(0, {str(S.Path(S.__file__).parents[1])!r}); from prism import tools; tools.run([sys.executable, '-c', 'import time; time.sleep(60) # {mark}'], timeout=60)"
+    p = subprocess.Popen([sys.executable, "-c", code])
+    from tests.test_server import _procs
+    until = time.monotonic() + 15
+    while len(_procs(mark)) < 2 and time.monotonic() < until:
+        time.sleep(0.1)
+    assert len(_procs(mark)) == 2
+    p.kill()
+    p.wait()
+    time.sleep(1)
+    assert not _procs(mark)

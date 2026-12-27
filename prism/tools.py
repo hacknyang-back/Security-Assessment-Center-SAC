@@ -210,13 +210,14 @@ def _kill(p):
             pass
 
 
+DIES_WITH_US = ["/usr/bin/setpriv", "--pdeathsig", "KILL"] if os.path.exists("/usr/bin/setpriv") else []  # 서버가 강제로 꺼져도(kill -9) 점검기가 혼자 남지 않는다
 TOO_LONG = "출력 한도 초과"
 
 
 def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None, largest=None):
     """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. largest: 이 프로세스가 쓸 수 있는 가장 큰 파일(바이트). 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
     cancel = cancel or threading.Event()
-    argv = [*(["/usr/bin/prlimit", f"--fsize={largest}"] if largest else []), *argv]
+    argv = [*(["/usr/bin/prlimit", f"--fsize={largest}"] if largest else []), *DIES_WITH_US, *argv]
     with _SLOTS:
         t0 = time.monotonic()
         try:

@@ -251,9 +251,11 @@ def persist(s, project, run, report):
     runs, commit = functools.lru_cache(maxsize=None)(lambda i: s.get(db.ScanRun, i)), (report["input"] or {}).get("commit")
     unchanged = lambda row: bool(commit) and bool(r := runs(row.last_run_id)) and ((r.report or {}).get("input") or {}).get("commit") == commit  # noqa: E731
     rename(rows, findings, key_for(project), unchanged)
+    older = lambda row: ((runs(row.last_run_id).report or {}).get("input") or {}).get("counted", 0) < 3  # noqa: E731. 0.6.0까지는 다른 곳에서 가져온 값의 일부를 내용에 넣지 않았다. 그때의 결정은 그때의 방법으로 견준다
     seen = set()
     for f in findings:
         seen.add(f["key"])
+        was = f.pop("was", None)
         row = rows.get(f["key"])
         if not row:
             row = db.Finding(project_id=project.id, key=f["key"], tool=f["tool"], rule=f["rule"], area=f["area"],
@@ -263,7 +265,7 @@ def persist(s, project, run, report):
         else:
             if (row.data.get("twins") or 1) != (f.get("twins") or 1):
                 again(row, f"이 자리에 모양이 같은 것이 {row.data.get('twins') or 1}개에서 {f.get('twins') or 1}개로 바뀌어, 어느 것을 두고 정한 것인지 알 수 없음")
-            elif "detail" in f and (not f["detail"] or row.data.get("detail") != f["detail"]) and not unchanged(row):
+            elif "detail" in f and (not f["detail"] or row.data.get("detail") != f["detail"] and not (was and row.data.get("detail") == was and older(row))) and not unchanged(row):
                 again(row, "이번에는 이 자리의 내용을 읽지 못해 정한 때와 같은지 알 수 없음" if not f["detail"] else "Prism 0.4.0에서 정한 것이고, 그 뒤에 코드가 바뀌었거나 Git 저장소가 아니어서 그때와 같은 내용인지 알 수 없음" if not row.data.get("detail")
                       else "정한 뒤에 이 자리의 내용(값, 포트, 권한 등)이 바뀜" if (runs(row.last_run_id).report or {}).get("restored") == report.get("restored") else "백업에서 복원하기 전에 정한 것이고 그 뒤에 코드가 바뀌어, 그때와 같은 내용인지 알 수 없음")
             row.data, row.last_run_id, row.severity = f, run.id, f.get("severity")

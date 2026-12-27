@@ -111,6 +111,18 @@ def scattered(rel, body, maybe=None):
             out += pinned + loose
     elif name == "noxfile.py":
         out += [x[0][:100] for v in re.findall(r"\.install\(([^()]{0,4000})\)", body) for w in re.findall(r"[\"']([^\"'\n]+)[\"']", v) if (x := re.match(r"[A-Za-z][\w.-]*", w)) and not w.endswith((".txt", ".lock"))]
+    elif name == "pyproject.toml" and ("tox" in body or "hatch" in body):  # 시험과 도구의 환경에 따로 적은 패키지
+        try:
+            tool, rows, todo = tomllib.loads(body).get("tool") or {}, [], []
+            tox, hatch = tool.get("tox") or {}, tool.get("hatch") or {}
+            out += scattered("tox.ini", str(tox.get("legacy_tox_ini") or ""))
+            todo += [tox.get("env_run_base"), *(tox.get("env") or {}).values(), *(hatch.get("envs") or {}).values()]
+            for x in todo:
+                rows += [y for k in ("deps", "dependencies", "extra-dependencies") for y in (x or {}).get(k) or []]
+            pinned, loose, *_ = required("\n".join(x for x in rows if isinstance(x, str)))
+            out += pinned + loose
+        except (ValueError, TypeError, AttributeError, RecursionError):
+            out.append("읽을 수 없는 줄")
     if name.endswith(".py") and "# /// script" in body:
         for v in re.findall(r"(?m)^# /// script[ \t]*\n((?:#(?! ///)[^\n]*\n)*)", body):
             try:
@@ -170,7 +182,7 @@ def wants(name, text):
     except (ValueError, AttributeError, TypeError, RecursionError):
         return True
     if name in ("setup.py", "setup.cfg"):  # 파이썬 버전은 패키지가 아니고, 빈 목록에는 의존성이 없다
-        text = re.sub(r"python_requires|\w*requires[ \t]*=[ \t]*(?:\[\s*\]|\(\s*\)|\{\s*\})", "", text)
+        text = re.sub(r"python_requires|requires[ \t]*=[ \t]*(?:\[\s*\]|\(\s*\)|\{\s*\})", "", text)
     sign = SIGN.get(name) or next((k[3] for k in KINDS if k[0].fullmatch(name)), None)
     return bool(re.search(sign, text) if sign else text.strip())
 
@@ -279,7 +291,7 @@ def gaps(files, text, read, extra=()):
         add(rel, f"잠금 파일({beside[0]})에서 읽은 패키지가 없음" if beside else "잠금 파일이 없어 어떤 버전을 쓰는지 알 수 없음")
     for rel in sorted(files):
         name = PurePosixPath(rel).name
-        if name not in OWN and not KINDS[3][0].fullmatch(name) and (SCRIPT.fullmatch(rel) or name == "tox.ini" or name.endswith(".py")) and (now := scattered(rel, text(rel), odd := [])):
+        if name not in OWN and not KINDS[3][0].fullmatch(name) and (SCRIPT.fullmatch(rel) or name in ("tox.ini", "pyproject.toml") or name.endswith(".py")) and (now := scattered(rel, text(rel), odd := [])):
             add(rel, "설치 명령이나 스크립트에 적은 패키지는 점검기가 읽지 않음", now, odd)
     return out[:200]
 

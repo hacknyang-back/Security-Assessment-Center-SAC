@@ -220,6 +220,19 @@ def named(body):
     return rows, at
 
 
+@functools.lru_cache(maxsize=200)
+def depths(body):
+    """YAML의 줄마다 들여 쓴 깊이와, 그 줄에 딸린 것이 끝나는 줄."""
+    rows = body.split("\n")
+    deep, stops, open_ = [len(x) - len(x.lstrip(" -")) for x in rows], [len(rows)] * len(rows), []
+    for n, row in enumerate(rows):
+        if row.strip():
+            while open_ and deep[open_[-1]] >= deep[n]:
+                stops[open_.pop()] = n
+            open_.append(n)
+    return deep, stops
+
+
 def under(body, key):
     """YAML에서 이 이름으로 적은 줄과 그 아래의 줄."""
     (rows, at), out, end = named(body), [], 0
@@ -296,18 +309,38 @@ def commas(word):
 PLAIN = re.compile(r"(?i)(?:image)?_?-?(?:tag|digest|version|revision|commit|sha|replicas?|replica_?-?count)")
 
 
+def from_json(word):
+    """--set-json으로 준 값 [(자리, 값)]: 'a.b={"c": true}' 또는 '{"a": …}'. 풀지 못하면 적힌 이름마다 값을 모르는 것으로 답한다."""
+    word = word[1:-1] if word[:1] in ("'", '"') and word[-1:] == word[:1] else word
+    word = word if re.search(r'(?<!\\)"', word) else word.replace('\\"', '"')
+    k, eq, v = ("", "=", word) if word.lstrip()[:1] == "{" else word.partition("=")
+    if not eq:
+        return []
+    head = tuple(x for x in re.sub(r"\[\d+\]", "", k).split(".") if x)
+    try:
+        todo, out = [(head, json.loads(v))], []
+        while todo:
+            path, x = todo.pop()
+            if isinstance(x, (dict, list)) and x:
+                todo += [((*path, str(a)), b) for a, b in x.items()] if isinstance(x, dict) else [(path, b) for b in x]
+            elif path:
+                out.append((path, x if isinstance(x, str) else json.dumps(x)))
+        return out
+    except (ValueError, RecursionError):
+        return [((*head, x), "?") for x in re.findall(r'"([\w.-]{1,100})\\*"\s*:', v)] or [(head, "?")] * bool(head)
+
+
 def preset(body, path):
     """values.yaml에서 a.b.c 자리에 적은 줄과 그 아래. 없으면 []. 딸린 차트에 주는 값은 차트의 이름을 떼고도 찾는다."""
     rows, at = named(body)
-    deep = lambda row: len(row) - len(row.lstrip(" -"))  # noqa: E731
-    stop = lambda n: next((k for k in range(n + 1, len(rows)) if rows[k].strip() and deep(rows[k]) <= deep(rows[n])), len(rows))  # noqa: E731
+    deep, stops = depths(body)
     for names in (path, path[1:]):
         begin, end, n = 0, len(rows), None
         for name in names:
-            inside = [k for k in at.get(name, ()) if begin <= k < end]
-            if not (n := min(inside, key=lambda k: deep(rows[k]), default=None)) and n != 0:
+            here = at.get(name, ())
+            if (n := min(here[bisect_left(here, begin):bisect_left(here, end)], key=deep.__getitem__, default=None)) is None:
                 break
-            begin, end = n + 1, stop(n)
+            begin, end = n + 1, stops[n]
         if n is not None and names:
             return [" ".join(x.split()) for x in rows[n:end] if x.strip() and x.strip()[0] != "#"]
     return []
@@ -323,7 +356,12 @@ def orders(files, text):
         body = re.sub(r"""(["'])[ \t]*,[ \t]*\1""", " ", body)  # ["terraform", "apply", "-var", "p=true"]
         for k, v in [(m[1] or m[3] or m[5], m[2] or m[4] or (m[6] and said(body, m, 6)) or "") for m in VAR.finditer(body)] + [(m[1], said(body, m, 2)) for m in TF_VAR.finditer(body)]:
             tf.setdefault(k, set()).add(bare(v))
-        for word in (said(body, m, 1) for m in SET.finditer(body)) if "helm" in body else ():
+        for m in SET.finditer(body) if "helm" in body else ():
+            word = said(body, m, 1)
+            if "json" in body[m.start():m.start(1)]:
+                for path, v in from_json(word):
+                    helm.setdefault(path[-1], set()).add((path, v))
+                continue
             for one in commas(re.sub(r"[\"']", "", word)):
                 k, eq, v = one.partition("=")
                 if eq and (path := tuple(x for x in re.sub(r"\[\d+\]", "", k).split(".") if x)) and not (PLAIN.fullmatch(path[-1]) and "latest" not in v):
@@ -655,6 +693,23 @@ def facts(files, text, own, spots):
     def asked_in(d, x):
         return [(d, m[1], m[2]) if m[1] else (d, "doc", m[5]) if m[5] else (target.get((d, m[3]), ""), "out", m[4]) for m in ASKS.finditer(x)]
     charts = {str(PurePosixPath(f).parent) for f in files if PurePosixPath(f).name == "Chart.yaml"}
+    helpers = {}  # 차트의 도우미: 이름 → 적은 글들
+    for f in sorted(files) if charts else ():
+        if "templates/" in f and (at := list(DEFINE.finditer(body := text(f)))):
+            for m, after in zip(at, [*(x.start() for x in at[1:]), None]):
+                helpers.setdefault(m[1], []).append(body[m.end():after])
+
+    @functools.lru_cache(maxsize=None)
+    def helped(chart, name):
+        """차트의 도우미가 만드는 값: 도우미의 글과 그것이 쓰는 values의 해시. 도우미가 부르는 도우미까지."""
+        out, seen, todo = [], set(), [name]
+        while todo and len(seen) < 100:
+            if (now := todo.pop()) not in seen:
+                seen.add(now)
+                for x in helpers.get(now, ()):
+                    out += [tidy(x), *(y for key in VALUES.findall(x) for y in valued(chart, key))]
+                    todo += INCLUDE.findall(x)
+        return sorted(out)
 
     lists = [f for f in sorted(files) if charts and re.fullmatch(r"values.*\.ya?ml", PurePosixPath(f).name)]
 
@@ -673,11 +728,16 @@ def facts(files, text, own, spots):
         doc, risk = documents(rows, {x[0] for x in asks}) if f.endswith(MANY) and body.lstrip()[:1] != "{" else {}, sorted(risky(rows))
         blocks = [(bisect_left(ends, start) + 1, bisect_left(ends, stop - 1) + 1, ".".join(names[:2])) for word, names, _, start, stop in own.get(f, ((), (), ()))[2] if word == "resource"]
         firsts = [x[0] for x in blocks]
+        given = cfn(body) if f not in own and not chart and "Parameters" in body and "Resources" in body else {}  # CloudFormation의 파라미터와 기본값
 
         @functools.lru_cache(maxsize=None)
-        def told(n):
-            """n번째 줄과, 그 줄이 가리키는 값의 해시."""
+        def told(n, more=True):
+            """n번째 줄과, 그 줄이 가리키는 값의 해시. more가 아니면 0.6.0이 본 것만."""
             out = [tidy(rows[n - 1])]
+            if more and given:
+                out += [tidy(f"{k}={given[k]}") for m in REFER.finditer(rows[n - 1]) if (k := m[1] or m[2] or m[3]) in given]
+            if more and chart:
+                out += [x for name in INCLUDE.findall(rows[n - 1]) for x in helped(chart, name)]
             if f in own:
                 out += [x for ask in asked_in(d, rows[n - 1]) for x in follow(*ask)]
             elif chart:
@@ -687,9 +747,12 @@ def facts(files, text, own, spots):
             near = risk if chart else risk[bisect_left(risk, min(x[0], x[2] or x[0])):bisect_right(risk, max(x[1], x[3]))]  # 차트의 줄 번호는 그려 낸 뒤의 것이라 틀의 줄과 다를 수 있다
             lines = ({x[0]} if x[0] == x[1] else set()) | set(near[:400])
             i = bisect_right(firsts, x[0]) - 1
-            answer[f, x] = [hashlib.sha256("\n".join([doc.get(x[0], ""), *(told(n) for n in sorted(lines) if 0 < n <= len(rows))]).encode("utf-8", "replace")).hexdigest(),
-                            blocks[i][2] if i >= 0 and x[0] <= blocks[i][1] else "" if chart else doc.get(x[0], "")]
+            full, was = (hashlib.sha256("\n".join([doc.get(x[0], ""), *(told(n, more) for n in sorted(lines) if 0 < n <= len(rows))]).encode("utf-8", "replace")).hexdigest() for more in (True, False))
+            answer[f, x] = [full, blocks[i][2] if i >= 0 and x[0] <= blocks[i][1] else "" if chart else doc.get(x[0], ""), was]
     return [answer[f, tuple(v or 0 for v in x)] for f, *x in spots]
+
+
+REFER = re.compile(r"""!Ref[ \t]+["']?(\w+)|["']?Ref["']?[ \t]*:[ \t]*["']?(\w+)|\$\{(\w+)\}""")
 
 
 def words(node, whole):
@@ -712,6 +775,9 @@ def words(node, whole):
     return hashlib.sha256(" ".join(out).encode("utf-8", "replace")).hexdigest()
 
 
+COMMANDS = {"B602", "B603", "B604", "B605", "B606", "B607"}
+
+
 def entry(key):
     """사전에서 이 값이 놓인 곳의 이름. 비밀값처럼 보이는 열쇠는 적지 않는다."""
     return key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) and re.fullmatch(r"[A-Za-z_][A-Za-z_ .-]{0,40}", key.value) else "?"
@@ -721,10 +787,10 @@ def shape(root, asks):
     """asks마다 [그 자리의 이름, 내용의 해시]. 이름은 들어 있는 함수와 그 문장의 모양이라, 다른 곳을 고쳐 줄이 밀리거나 앞의 발견이 사라져도 바뀌지 않는다. 사전 안의 값은 열쇠까지 넣는다.
     글자와 숫자는 비밀값일 수 있어 이름에서 뺀다. 그래서 같은 함수에 모양이 같은 문장이 둘이면 이름도 같다. 내용의 해시는 부른 쪽이 프로젝트의 키로 다시 가린다.
     너무 크거나 풀지 못한 파일은 파일 전체의 내용으로 답한다."""
-    at, now, out, done, texts, whole = {}, None, {}, {}, {}, ""
+    at, now, out, done, texts, whole, put = {}, None, {}, {}, {}, "", {}
     for i, rule, rel, line, col in sorted(asks, key=lambda x: x[2]):
         if rel != now:  # 파일 하나씩 읽고 버린다. 모두 들고 있으면 큰 저장소에서 메모리가 모자란다
-            at, now, done, texts, whole = {}, rel, {}, {}, ""
+            at, now, done, texts, whole, put = {}, rel, {}, {}, "", {}
             try:
                 with open(p := Path(root, rel), "rb") as f:
                     whole = hashlib.file_digest(f, "sha256").hexdigest()
@@ -739,6 +805,10 @@ def shape(root, asks):
                                 texts[node.lineno, node.col_offset] = repr(node.value)
                         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                             inside = f"{inside}.{node.name}".strip(".")
+                        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                            for x in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                                if isinstance(x, ast.Name):
+                                    put.setdefault((inside, x.id), []).append(node)
                         if isinstance(node, ast.Dict):
                             todo += [(v, inside, line_, f"{keys}/{entry(k)}"[-400:]) for k, v in zip(node.keys, node.values)]
                             todo += [(k, inside, line_, keys) for k in node.keys if k]
@@ -750,8 +820,16 @@ def shape(root, asks):
         name = inside if len(inside) <= 120 else hashlib.sha256(inside.encode("utf-8", "replace")).hexdigest()[:16]
         if node and node not in done:  # 긴 목록 하나에 발견이 몇천 개일 수 있다
             done[node] = words(node, False), words(node, True)
+        full = done[node][1] if node else whole
+        if node and rule in COMMANDS:  # 명령을 윗줄에서 정했으면(cmd = "ls " + name) 그 줄이 바뀌어도 내용이 바뀐 것이다
+            if (node, inside) not in done:
+                names = {x.id for x in ast.walk(node) if isinstance(x, ast.Name)} if not hasattr(node, "body") else set()
+                names |= {x.id for n in sorted(names)[:50] for one in put.get((inside, n), ())[:20] for x in ast.walk(one.value or one) if isinstance(x, ast.Name)}
+                above = [words(one, True) for n in sorted(names)[:100] for one in put.get((inside, n), ())[:20] if one is not node]
+                done[node, inside] = hashlib.sha256(" ".join([full, *above]).encode()).hexdigest() if above else full
+            full = done[node, inside]
         only = texts.get((line, col)) if rule in ("B105", "B106", "B107") else None  # 비밀번호를 적은 자리. 같은 문장의 다른 값이 바뀐 것은 상관없다
-        out[i] = [f"{name}|{hashlib.sha256((done[node][0] + keys).encode('utf-8', 'replace')).hexdigest()[:12]}", hashlib.sha256(only.encode("utf-8", "replace")).hexdigest() if only else done[node][1]] if node else ["", whole]
+        out[i] = [f"{name}|{hashlib.sha256((done[node][0] + keys).encode('utf-8', 'replace')).hexdigest()[:12]}", *(hashlib.sha256((only or "").encode("utf-8", "replace")).hexdigest() if only else x for x in (full, done[node][1]))] if node else ["", whole, whole]
     return out
 
 

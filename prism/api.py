@@ -448,7 +448,7 @@ def run_json(run, full=False):
            "progress": run.progress, "error": run.error}
     if full and run.report:
         rep = run.report
-        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague")} | {
+        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague", "kept", "counted")} | {
             "source": rep["input"].get("source") and {k: v for k, v in rep["input"]["source"].items() if k != "sketch"},
             "image": {k: v for k, v in (rep["input"].get("image") or {}).items()} or None}
         out["areas"] = {a: {**v, **({"read": [{x: y for x, y in r.items() if x != "names"} for r in v["read"]]} if v.get("read") else {}), "label": F.AREAS.get(a, a), "status_label": F.STATUS.get(v["status"], v["status"])} for a, v in rep["areas"].items()}

@@ -20,6 +20,7 @@ PACKED = re.compile(rb"(?i)\.(?=7z|br|bz2|gz|lz|mz|rar|s2|sz|tar|xz|zip|zst|zz)"
 HEADS = re.compile(rb"MZ|[CF]WS|%!|%PDF|\{\\rtf|SQLi|Cr24|!<ar|LZIP|Rar!|PK|BZh|\x7fELF|MSCF|ISc\(|wOF[F2]|REGF|dex\n|xar!|\x1f|\xca\xfe\xba\xbe")
 LATE = ((257, b"ustar"), (128, b"DICM"), (32769, b"CD001"))  # 첫 글자가 아니라 이 자리의 글자로 알아보는 형식(tar, DICOM, ISO)
 HEAD, BIG, ROOM = 33_000, 100_000_000, 1 << 30  # 보는 앞부분, 이력에서 글 파일 하나의 한도, 바꿔 적는 파일 모두의 한도
+PIECE, PAD = 100_000, 14_336  # 점검기는 이보다 큰 파일을 나누어 읽는다. 빈 줄이 25KB 넘게 없으면 약 28KB마다 아무 데서나 자르므로, 자르는 자리가 절반씩 어긋나게 앞을 채운 사본을 한 번 더 본다
 WORD = 10  # 비밀값으로 볼 낱말의 가장 짧은 길이
 WORDS = re.compile(rb"(?<![^\s\"'`,;<>()\[\]{}])[^\s\"'`,;<>()\[\]{}]{10,2000}(?![^\s\"'`,;<>()\[\]{}])")  # 이 글자들로 나눈 낱말
 
@@ -47,6 +48,16 @@ def wide(head):
     return None
 
 
+def long_run(data):
+    """빈 줄 없이 25KB 넘게 이어지는 곳이 있는가. 없으면 점검기는 언제나 빈 줄에서 자른다."""
+    last = 0
+    for m in re.finditer(rb"\n[ \t\r]*\n", data):
+        if m.start() - last > 24_000:
+            return True
+        last = m.end()
+    return len(data) - last > 24_000
+
+
 def folder(root, out):
     files, room, n, left = {}, ROOM, 0, 0
     root = os.fsencode(root)
@@ -59,6 +70,13 @@ def folder(root, out):
                 head = f.read(HEAD)
                 code, marked = wide(head), HEADS.match(head) or any(head[at:].startswith(x) for at, x in LATE)
                 if not head or not code and (not marked and not PACKED.search(name) or b"\0" in head and not written(head[:8192].decode("latin-1"))):
+                    if os.fstat(f.fileno()).st_size > PIECE and b"\0" not in head and long_run(data := head + f.read()):
+                        to = os.path.join(os.fsencode(out), b"s%d" % n)
+                        os.mkdir(to)
+                        with open(os.path.join(to, name), "wb") as g:
+                            g.write(b"\n" * PAD + data)
+                        files[f"s{n}"] = [os.fsdecode(os.path.relpath(p, root)), PAD]
+                        n += 1
                     continue  # 그대로 읽는 파일이거나 진짜 이진 파일
                 if (room := room - os.fstat(f.fileno()).st_size) < 0:
                     left += 1
@@ -202,6 +220,38 @@ def joined(data):
             yield two + one, at
 
 
+NAMED = re.compile(rb"""(?<![\w.])([A-Za-z_]\w{0,60})["']?[ \t]*(?::[ \t]*\w{1,20}[ \t]*)?(?::=|=>|=|:)[ \t]*[bruf]{0,2}(?:(["'`])([^"'`\r\n]{3,500})\2|([^\s"'`#;,(){}\[\]]{3,500})[ \t]*(?=[\r\n;]|\Z))""")
+HOLE = re.compile(rb"""[$#]?\{\{?[ \t]*([A-Za-z_]\w{0,60})(?:![rsa])?[ \t]*\}\}?|\$([A-Za-z_]\w{0,60})|(%s|\{\d?\})""")
+GIVEN = re.compile(rb"""[ \t]*(?:%|\.format)[ \t]*\(?([\w \t,]{1,300})""")
+
+
+def filled(data):
+    """변수를 끼워 넣어 만든 글과 그 자리: a = "앞"; f"{a}뒤", "${A}뒤", "%s뒤" % a. 같은 파일에서 정한 변수만 본다."""
+    if not HOLE.search(data):
+        return
+    values, budget = {}, 200_000
+    for m in NAMED.finditer(data):
+        if len(have := values.setdefault(m[1], [])) < 5:
+            have.append(m[3] or m[4])
+    lines = [(m.start(), m.end(), m[0].strip().rpartition(b"=")[2]) for m in re.finditer(rb"(?m)^[^\n]{1,500}[$][^\n]{0,500}$", data)]  # 따옴표가 없는 셸과 .env
+    for begin, end, body in [*((m.start(), m.end(), m[0][1:-1]) for m in TEXT.finditer(data)), *lines]:
+        holes = list(HOLE.finditer(body))[:8]
+        if not holes or budget <= 0:
+            continue
+        given = GIVEN.match(data, end) if any(h[3] for h in holes) else None
+        rest = iter(re.findall(rb"[A-Za-z_]\w*", given[1]) if given else ())
+        made, last = [b""], 0
+        for h in holes:
+            name = h[1] or h[2] or next(rest, b"")
+            made = [x + body[last:h.start()] + v for x in made for v in values.get(name) or [b""]][:25]
+            last = h.end()
+        for x in made:
+            whole = x + body[last:]
+            budget -= len(whole)
+            yield whole, begin
+            yield from ((y, begin) for y in spell(b" " + whole + b" "))
+
+
 def unpacked(data):
     """base64로 적은 글을 푼 것. 푼 것이 글이 아니면 값이 아니다."""
     for m in PACK.finditer(data):
@@ -212,6 +262,9 @@ def unpacked(data):
                 yield text, m.start()
                 yield text.strip(), m.start()
                 yield from ((y, m.start()) for y in spell(b" " + text + b" "))
+
+
+DASHED = re.compile(rb"(?<![\w.+/=~-])(?=[\w.+/=~-]{0,99}[0-9])(?=[\w.+/=~-]{0,99}[A-Za-z])(?=[A-Za-z0-9]{0,99}[_.+/=~-])[\w.+/=~-]{11,120}(?![\w.+/=~-])")
 
 
 def trimmed(data, done, left):
@@ -225,6 +278,15 @@ def trimmed(data, done, left):
         n = len(x)
         for a in range(n - WORD + 1):
             for b in range(n, a + WORD - 1, -1) if a == 0 else range(n, max(a + WORD - 1, n - 9), -1) if a <= 8 else (n,):
+                left[0] -= 1
+                yield x[a:b], m.start()
+    for m in DASHED.finditer(data):  # -나 _가 든 값. 이런 낱말은 흔하므로 앞뒤로 여덟 글자까지만 뗀다
+        if (x := m[0]) in done or left[0] <= 0:
+            continue
+        if len(done) < 500_000:
+            done.add(x)
+        for a in range(min(9, len(x) - WORD + 1)):
+            for b in range(len(x), max(a + WORD - 1, len(x) - 9), -1):
                 left[0] -= 1
                 yield x[a:b], m.start()
 
@@ -280,7 +342,7 @@ def words(ask, roots):
                         add(t, data.find(x))
                 if b"\0" in data[:8192] or len(data) > WIDEST or time.process_time() > SPENT:
                     continue  # 진짜 이진 파일에는 사람이 나누어 적은 글이 없다
-                for x, at in joined(data):
+                for x, at in (y for part in (joined(data), filled(data)) for y in part):
                     if WORD <= len(x) <= 500 and (t := raw.get(x) or want and tag(x)) and (x in raw or t in want):
                         add(t, at)
                 for x, at in (y for part in (unpacked(data), trimmed(data, done, left), rebuilt(data)) for y in part) if want else ():

@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import zipfile
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -76,6 +77,7 @@ def tag(key, value):
     return hmac.new(key, value.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()[:16]
 
 
+LONE = re.compile("[\ud800-\udc7f\udd00-\udfff]")  # 짝이 없는 유니코드 조각. 파일 이름의 깨진 바이트(\udc80~\udcff)는 아래에서 따로 푼다
 IGNORE_KEY = re.compile(rb":ignore(?=:)")  # Trivy 0.77.0은 trivy:나 tfsec: 뒤의 키:값 쌍 어디에 있든 ignore를 받는다(pkg/iac/ignore/parse.go)
 
 
@@ -636,6 +638,9 @@ class Scan:
                     seen.add(key)
                     out.append(one)
         if keep:
+            for n in [n for n in back if n[0] == "s"]:  # 자리만 옮긴 사본. 남은 값은 원래의 파일에서 찾는다
+                shutil.rmtree(alt / n, ignore_errors=True)
+                del back[n]
             self.remade[alt] = back
         else:
             shutil.rmtree(alt, ignore_errors=True)
@@ -912,8 +917,9 @@ class Scan:
             self.area("deps", "not_applicable" if none else "ok", "의존성을 적은 파일 없음" if none else "", **base, read=read, gaps=gaps, coverage={"what": "잠금·의존성 파일(Trivy 지원 형식)"})
         mine = [f for f in self.findings if f["area"] == "config"]
         look = self.ask(places, "places", tree, {"seen": sorted(seen), "tf": sorted(tf), "broken": sorted(inside(top, x) for x in self.broken), "late": str(late.root) if (late := getattr(self, "uncommitted_tree", None)) else None, "at": [spans[id(f)] for f in mine]})
-        for f, name in zip(mine, look["names"] if look else [["", ""]] * len(mine)):
-            f["detail"], f["block"] = tag(self.key, f"{f['message']}\0{name[1]}\0{name[0]}") if name[0] else None, name[1]
+        for f, name in zip(mine, look["names"] if look else [["", "", ""]] * len(mine)):
+            f["detail"], f["was"] = (tag(self.key, f"{f['message']}\0{name[1]}\0{x}") if x else None for x in (name[0], name[-1]))
+            f["block"] = name[1]
         number(mine)
         missed = look["missed"] + ["이름을 알 수 없는 Terraform 파일"] * ("?" in self.broken) if look else ["어떤 파일을 읽었는지 끝까지 확인하지 못함"]
         rows = [[kind, file, name + (f" #{tag(self.key, mark)[:8]}" if mark else ""), n, about] for kind, file, (name, _, mark), n, about in ((k, f, x.partition("\x1f"), n, a) for k, f, x, n, a in (look["vague"] if look else ()))]
@@ -989,7 +995,8 @@ class Scan:
             f = {"tool": "bandit", "rule": x["test_id"], "area": "code", "category": "code", "severity": x["issue_severity"],
                  "severity_raw": x["issue_severity"], "confidence": x["issue_confidence"], "target": "artifact",
                  "grade": "measured", "file": rel, "line": x["line_number"], "title": (x["issue_text"].split(":")[0] if x["test_id"] in ("B105", "B106", "B107") else x["issue_text"])[:200],  # 이 셋은 비밀번호를 적는다
-                 "test": context.is_test(rel), "aside": why.get(str(n)), "at": at.get(str(n), ["", ""]), "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
+                 "test": context.is_test(rel), "aside": why.get(str(n)), "at": at.get(str(n), ["", "", ""]), "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
+            f["was"] = tag(self.key, f["at"][2])
             f["at"], f["detail"] = f["at"][0], tag(self.key, f["at"][1])  # 상수가 바뀐 것은 이름이 아니라 내용(detail)에 남긴다
             f["key"] = f"bandit|{f['rule']}|{rel}|{f['at']}"
             rows.append(f)
@@ -1044,7 +1051,7 @@ class Scan:
         for x in found:
             f = {"tool": "prism", "rule": x["rule"], "area": "rules", "category": x["category"], "severity": x["severity"],
                  "severity_raw": None, "target": "declaration", "grade": "measured", "file": x["file"], "line": None,
-                 "resource": x["resource"], "title": x["title"], "detail": tag(self.key, x["detail"]), "block": x["block"]}
+                 "resource": x["resource"], "title": x["title"], "detail": tag(self.key, x["detail"]), "was": tag(self.key, x["was"]), "block": x["block"]}
             f["key"] = f"prism|{x['rule']}|{x['file']}|{x['resource']}"
             rows.append(f)
         self.findings += number(rows)
@@ -1066,15 +1073,27 @@ class Scan:
 
     def scrub(self):
         """찾은 원문이 다른 점검기의 설명, 파일 이름, 만든 단계에 섞여 있으면 지운다. 저장할 수 없는 글자도 바꾼다."""
-        heads, raws = {}, {x for x in self.raw if len(x) >= 6}  # 앞 여섯 글자 → 그렇게 시작하는 원문의 길이들. 원문이 몇만 개여도 글의 길이만큼만 걸린다
-        for x in raws:
-            heads.setdefault(x[:6], set()).add(len(x))
-        heads = {k: sorted(v, reverse=True) for k, v in heads.items()}
+        raws = sorted(x for x in self.raw if len(x) >= 6)
+        heads, up, widest, open_ = {x[:6] for x in raws}, {}, max(map(len, raws), default=0), []
+        for x in raws:  # 원문마다, 그것의 앞부분인 다른 원문(가장 긴 것)
+            while open_ and not x.startswith(open_[-1]):
+                open_.pop()
+            up[x] = open_[-1] if open_ else None
+            open_.append(x)
+
+        def longest(x, i):
+            """x의 i번째 자리에서 시작하는 가장 긴 원문의 길이. 차례로 늘어놓으면 바로 앞의 것이거나 그것의 앞부분이다. 앞 글자가 같은 원문이 몇천 개여도 하나씩 대 보지 않는다."""
+            at = x[i:i + widest]
+            n = bisect_right(raws, at)
+            one = raws[n - 1] if n else None
+            while one and not at.startswith(one):
+                one = up[one]
+            return len(one or "")
 
         def swap(x):
             out, last, i = [], 0, 0
             while heads and i <= len(x) - 6:
-                n = next((n for n in heads.get(x[i:i + 6], ()) if x[i:i + n] in raws), 0)
+                n = longest(x, i) if x[i:i + 6] in heads else 0
                 if n:
                     out += [x[last:i], "***"]
                     last = i + n
@@ -1082,7 +1101,7 @@ class Scan:
             return "".join(out) + x[last:] if out else x
 
         def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
-            return swap(x if x.isascii() else x.encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
+            return swap(x if x.isascii() else LONE.sub("\ufffd", x).encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
                 {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
         self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
 
@@ -1125,7 +1144,7 @@ class Scan:
                 self.guard("code", self.scan_code, tree)
                 self.guard("rules", self.scan_rules, tree)
                 self.input["languages"] = self.languages(tree)
-                self.input["kept"], self.input["counted"] = lines(self.kept), 2
+                self.input["kept"], self.input["counted"] = lines(self.kept), 3
                 self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
                 for a in ("source", "uncommitted", "deps", "config", "code", "rules"):
                     shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []

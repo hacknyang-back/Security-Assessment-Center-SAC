@@ -15,7 +15,6 @@ import ipaddress
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -69,6 +68,20 @@ EXPIRED = ("ExpiredToken", "ExpiredTokenException", "RequestExpired", "InvalidCl
 ran, missing, cut, options, where = [], {}, [], [], {}
 
 
+@functools.lru_cache(maxsize=None)
+def program(name, windows=os.name == "nt"):
+    """PATH에 적힌 폴더에 있는 명령의 위치. Windows는 지금 폴더의 프로그램을 먼저 실행한다. 남이 준 폴더에서 이 파일을 실행했을 때 거기 놓인 가짜 명령이 돌지 않게 직접 찾는다."""
+    ends = [x.lower() for x in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if x] if windows else [""]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip('"')
+        if os.path.isabs(folder) and os.path.realpath(folder) != os.path.realpath(os.getcwd()):
+            for end in ends:
+                file = os.path.join(folder, name + end)
+                if os.path.isfile(file) and os.access(file, os.X_OK):
+                    return file
+    return None
+
+
 def call(kind, what, more=(), quiet=()):
     """정해진 읽기 명령 하나. 반환: (JSON 또는 None, 오류 이름). quiet의 오류는 실패가 아니라 답이다(예: 정책이 없음)."""
     text = COMMANDS[kind][what]
@@ -77,7 +90,7 @@ def call(kind, what, more=(), quiet=()):
         ran.append(shown)
     code = ""
     try:
-        p = subprocess.run([where.get("file") or TOOL[kind]] + text.split() + list(more) + options, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, cwd=where.get("folder"),
+        p = subprocess.run([where.get("file") or program(TOOL[kind]) or TOOL[kind] + "(PATH에 없음)"] + text.split() + list(more) + options, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, cwd=where.get("folder"),
                            env=dict(os.environ, AWS_PAGER="", AWS_CLI_AUTO_PROMPT="off"))
     except FileNotFoundError:
         why = "명령이 없음"
@@ -321,7 +334,7 @@ def everyone_in(cidr, holes, some):
         if some is not None and out:
             return some > 0
         private = [ipaddress.ip_network(x) for x in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")]
-        if any(p.version == x.version and p.subnet_of(x) for x in out for p in private):
+        if all(any(p.version == x.version and p.subnet_of(x) for x in out) for p in private[:3]):  # 파드의 주소를 모르므로, 쓰일 수 있는 사설망 셋을 모두 뺐을 때만 막는 것으로 본다
             return False
         return None if any(p.version == x.version and x.subnet_of(p) and x.num_addresses >= 256 for x in out for p in private) else True
     # 10.0.0.0/8처럼 파드가 쓰는 주소를 통째로 연 것은 모두에게 연 것이다. 파드 하나나 서브넷 하나를 고른 것은 아니다
@@ -567,7 +580,7 @@ def main():
     if kind == "aws" and not keep(args.region, r"[a-z]{2}(-[a-z]+)+-\d"):
         ap.error("리전의 형식이 틀립니다. 예: ap-northeast-2")
     if kind == "ncp":  # 이 명령은 자기 폴더에서 실행해야 한다
-        found = args.ncloud or shutil.which("ncloud")
+        found = args.ncloud or program("ncloud")
         if found:
             where["file"] = os.path.realpath(found)
             where["folder"] = os.path.dirname(where["file"])
