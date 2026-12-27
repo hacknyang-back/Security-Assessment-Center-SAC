@@ -423,6 +423,7 @@ OPTIONS = {"shell": (SHELL, lambda v: not v), "verify": (("B501",), bool), "Load
            "check_hostname": (("B501", "B502"), bool), "verify_mode": (("B501", "B502"), lambda v: False), "cert_reqs": (("B501", "B502"), lambda v: False), "ssl_version": (("B502", "B503"), lambda v: False)}
 QUERY, BUILDS = {"execute", "executemany", "executescript", "raw", "read_sql", "read_sql_query"}, {"select", "insert", "update", "delete", "text", "exists", "union", "union_all"}  # SQL을 받는 기능, SQL을 안전하게 만드는 기능(SQLAlchemy)
 SQL = re.compile(r"(?is)select\s.*from\s|delete\s+from\s|insert\s+into\s.*values\s|update\s.*set\s|with\s.*select\s")  # Bandit이 SQL이라고 알아보는 글
+WORDING = {"strip", "lstrip", "rstrip", "format", "format_map", "join", "replace", "lower", "upper", "removeprefix", "removesuffix"}  # 글을 글로 바꾸는 기능
 SAFE = {"Loader": {"yaml.SafeLoader", "yaml.CSafeLoader", "yaml.BaseLoader", "yaml.CBaseLoader"}, "verify_mode": {"ssl.CERT_REQUIRED"}, "cert_reqs": {"ssl.CERT_REQUIRED"}}  # 이름으로 적지만 안전한 값
 ALWAYS = {"create_subprocess_shell": SHELL, "subprocess_shell": SHELL}  # 셸을 부르지만 점검기의 목록에 없는 것
 VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
@@ -444,7 +445,8 @@ def shelves(mod):
 
 def veiled(by):
     """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
-    함께 돌려주는 것: 받은 SQL을 그대로 DB에 넘기는 함수 {(이름, 몇째 칸이나 칸의 이름)}, 글로만 적지 않은 값을 넘기는 호출 {(함수, 칸): 수}, 부르지 않고 이름만 쓴 것. SQL은 그 함수를 부르는 곳에서 만들어지므로 routes가 파일을 모두 읽은 뒤 맞춘다.
+    함께 돌려주는 것: 받은 SQL을 그대로 DB에 넘기는 함수 {(이름, 몇째 칸, 칸의 이름, 부르는 곳이 모두 코드에 보이는가)}, 넘기는 값이 글로만 적은 것이 아닌 호출 {(함수, 칸): 수}, 부르지 않고 이름만 쓴 것.
+    SQL은 그 함수를 부르는 곳에서 만들어지므로 routes가 파일을 모두 읽은 뒤 맞춘다.
     by: 종류마다 모아 둔 조각(shelves). 나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
     alias, called, out, given, passes, loose = {}, set(), Counter(), defaultdict(list), set(), Counter()
     for x in by[ast.Assign]:
@@ -455,13 +457,13 @@ def veiled(by):
         if isinstance(x.target, ast.Name) and x.value:
             given[x.target.id].append(x.value)
     stored, taken = Counter(x.id for x in by[ast.Name] if not isinstance(x.ctx, ast.Load)), {x.arg for x in by[ast.arg]}
-    spots = {}  # 함수가 받는 이름 → [(함수, 칸)]
+    spots = {}  # 함수가 받는 이름 → [(함수, 몇째 칸, 보이는 대로 불리는가, 함수의 자리)]
+    owner = {id(f): c.name for c in by[ast.ClassDef] for f in c.body if getattr(f, "name", "") in ("__init__", "__new__")}  # 클래스의 이름으로 부른다
     for f in by[ast.FunctionDef]:
-        names = [a.arg for a in (*f.args.posonlyargs, *f.args.args)]
-        for n, a in enumerate(names[1:] if names[:1] in (["self"], ["cls"]) else names):
-            spots.setdefault(a, []).append((f.name, n, f))
-        for a in f.args.kwonlyargs:
-            spots.setdefault(a.arg, []).append((f.name, a.arg, f))
+        names, title = [a.arg for a in (*f.args.posonlyargs, *f.args.args)], owner.get(id(f), f.name)
+        plain = title != "__call__" and all(getattr(d, "id", getattr(d, "attr", "")) in ("staticmethod", "classmethod", "abstractmethod", "override") for d in f.decorator_list)  # @app.get("/q")이면 웹에서 부른다
+        for n, a in (*enumerate(names[1:] if names[:1] in (["self"], ["cls"]) else names), *((None, a.arg) for a in f.args.kwonlyargs)):
+            spots.setdefault(a, []).append((title, n, plain, f))
 
     def fixed_sql(x, deep=0):
         """세지 않아도 되는 SQL인가: 글로만 적었거나, 글로만 적은 변수이거나, 자리표로 값을 넣어 주는 기능으로 만들었거나, 이은 글이 그 자리에 보여 점검기가 알아보는 것."""
@@ -475,7 +477,7 @@ def veiled(by):
             return fixed_sql(x.left, deep + 1) and fixed_sql(x.right, deep + 1)
         if isinstance(x, (ast.List, ast.Tuple)):
             return deep < 40 and all(fixed_sql(v, deep + 1) for v in x.elts)
-        if isinstance(x, ast.Call) and deep < 8 and (x.args or isinstance(x.func, ast.Attribute)) and all(fixed_sql(v, deep + 1) for v in (*x.args, *(k.value for k in x.keywords))) and (not isinstance(x.func, ast.Attribute) or x.func.attr in ("dedent", "cleandoc") or fixed_sql(x.func.value, deep + 1)):
+        if isinstance(x, ast.Call) and deep < 8 and ((end := getattr(x.func, "attr", getattr(x.func, "id", ""))) in ("dedent", "cleandoc") or end in WORDING and isinstance(x.func, ast.Attribute) and fixed_sql(x.func.value, deep + 1)) and all(fixed_sql(v, deep + 1) for v in (*x.args, *(k.value for k in x.keywords))):
             return True  # dedent("SELECT …"), "…".strip(). 넘긴 것이 모두 글이다
         while isinstance(x, (ast.Call, ast.Attribute)):  # select(User).where(…).limit(1)
             f = x.func if isinstance(x, ast.Call) else x
@@ -488,6 +490,7 @@ def veiled(by):
             alias |= {a.asname or a.name.partition(".")[0]: a.name if a.asname else a.name.partition(".")[0] for a in x.names}
         elif x.module and not x.level:
             alias |= {a.asname or a.name: f"{x.module}.{a.name}" for a in x.names}
+    came = {a.asname: a.name for x in by[ast.Import] if isinstance(x, ast.ImportFrom) for a in x.names if a.asname}  # from q import query as run
 
     def name(x):
         parts = []
@@ -505,12 +508,14 @@ def veiled(by):
             return x.id not in taken and 0 < len(given[x.id]) == stored[x.id] and all(isinstance(v, ast.Constant) and OPTIONS[key][1](v.value) for v in given[x.id])
         if key != "debug" or not isinstance(x, ast.Compare) or len(x.ops) != 1 or not isinstance(x.ops[0], (ast.Eq, ast.In)):
             return False
-        want = [v.value for v in ast.walk(x.comparators[0]) if isinstance(v, ast.Constant)]  # debug=os.environ.get("DEBUG") == "1": 켜라고 적었을 때만 켜진다
+        want = [str(v.value).lower() for v in ast.walk(x.comparators[0]) if isinstance(v, ast.Constant)]  # debug=os.environ.get("DEBUG") == "1": 켜라고 적었을 때만 켜진다
+        if isinstance(x.ops[0], ast.In) and isinstance(x.comparators[0], ast.Constant):  # "" in "true"는 참이다
+            return False
         left = x.left
         while isinstance(left, ast.Call) and isinstance(left.func, ast.Attribute) and left.func.attr in ("lower", "strip", "upper") and not left.args:
             left = left.func.value
         return isinstance(left, ast.Call) and name(left.func) in ("os.environ.get", "os.getenv") and all(isinstance(v, (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Load)) for v in ast.walk(x.comparators[0])) \
-            and not left.keywords and all(isinstance(a, ast.Constant) and str(a.value).lower() not in map(str, want) for a in left.args[1:]) and bool(want) and None not in want and "" not in want
+            and not left.keywords and all(isinstance(a, ast.Constant) and str(a.value).lower() not in want for a in left.args[1:]) and bool(want) and "none" not in want and "" not in want
 
     def option(key, value, plain):
         """plain: 점검기가 상수를 스스로 보는 자리(함수에 바로 적은 것)인가."""
@@ -520,17 +525,20 @@ def veiled(by):
                 out.update(rules)
     for x in by[ast.Call]:
         called.add(id(x.func))
-        if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(q := x.args[0]):
-            if isinstance(q, ast.Name) and q.id in spots and not given[q.id] and not stored[q.id] and (hits := [(f, n) for f, n, body in spots[q.id] if body.lineno <= x.lineno <= (body.end_lineno or 0)]):
+        end, hits = x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", ""), None
+        if end in QUERY and (q := x.args[0] if x.args else next((k.value for k in x.keywords if k.arg in ("sql", "query", "statement", "operation")), None)) is not None and not fixed_sql(q):
+            if isinstance(q, ast.Name) and q.id in spots and not given[q.id] and not stored[q.id] and (hits := [(f, n, q.id, plain) for f, n, plain, body in spots[q.id] if body.lineno <= x.lineno <= (body.end_lineno or 0)]):
                 passes.update(hits)  # def query(c, sql, params): c.execute(sql, params)
             elif not (isinstance(q, ast.Attribute) and q.attr.isupper() and isinstance(q.value, ast.Name) and q.value.id in alias and len(x.args) > 1):  # queries.BY_NAME과 넣을 값을 따로 넘김
                 out["B608"] += 1
         what = name(x.func)
-        end = x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")
         out.update(ALWAYS.get(end) or ())
-        for n, a in (*enumerate(x.args[:6]), *((k.arg, k.value) for k in x.keywords)):
-            if n is not None and isinstance(a, (ast.Name, ast.BinOp, ast.JoinedStr, ast.Call, ast.Attribute, ast.Starred, ast.Subscript, ast.IfExp)) and end not in QUERY and not fixed_sql(a):
-                loose[end, n] += 1
+        goes = came.get(end, end) if isinstance(x.func, ast.Name) else end
+        for n, a in (*enumerate(x.args[:20]), *((k.arg, k.value) for k in x.keywords)) if not hits else ():
+            if n is None or isinstance(a, ast.Starred):  # 무엇이 어느 칸에 들어가는지 알 수 없다
+                loose[goes, "*"] += 1
+            elif not fixed_sql(a):
+                loose[goes, n] += 1
         if end == "setattr" and len(x.args) == 3:
             option(text(x.args[1]), x.args[2], False)
         for k in x.keywords:
@@ -573,7 +581,7 @@ def veiled(by):
 
 def routes(root, spots=None):
     """spots: 점검기가 알아보지 못하는 자리(veiled)를 모을 곳. 파이썬 파일을 두 번 풀지 않으려고 함께 본다. 도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
-    out, passes, loose, names = [], [], Counter(), set()
+    out, passes, loose, names = [], set(), {}, set()
     for p in sorted(Path(root).rglob("*.py")):
         rel = p.relative_to(root).as_posix()
         if not p.is_file() or p.stat().st_size > MAX_BYTES:
@@ -583,10 +591,9 @@ def routes(root, spots=None):
         except (SyntaxError, ValueError, MemoryError, RecursionError):
             continue
         if spots is not None:
-            many, mine, calls, used = veiled(by)
+            many, mine, loose[rel], used = veiled(by)
             spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(many.items())]
-            passes += [(rel, *x) for x in sorted(mine, key=str)]
-            loose += calls
+            passes |= {(rel, *x) for x in mine}
             names |= used
         for node in by[ast.FunctionDef]:
             for d in node.decorator_list:
@@ -608,9 +615,14 @@ def routes(root, spots=None):
                 if set(methods) & {"POST", "PUT", "PATCH", "DELETE"} or "admin" in route.lower():
                     out.append({"kind": "auth", "route": label, "where": where,
                                 "text": f"{label}: 바꾸거나 관리하는 기능. 로그인과 권한을 확인하는지는 도구로 알 수 없음"})
-    for rel, f, n in passes:  # 받은 SQL을 그대로 넘기는 함수: 글로만 적지 않은 SQL을 넘기는 곳이 있거나, 다른 이름으로 부를 수 있을 때만 센다
-        if many := loose[f, n] + (f in names):
-            spots.append(["code", rel, VEILED + f"({f})", many, "rule:B608"])
+    asked = defaultdict(set)
+    for rel, f, n, word, plain in sorted(passes, key=str):  # 받은 SQL을 그대로 넘기는 함수. 부르는 곳을 모두 볼 수 없으면(웹 경로, 다른 이름에 담음) 함수를 센다
+        asked[f] |= {n, word, "*"} - {None}
+        if not plain or f in names:
+            spots.append(["code", rel, VEILED + f"({f})", 1, "rule:B608"])
+    for rel, calls in loose.items() if asked else ():  # 글로만 적지 않은 SQL을 넘기는 곳. 문제가 옮겨 간 자리는 함수가 아니라 부르는 쪽이다
+        for f, many in sorted(sum((Counter({f: n}) for (f, slot), n in calls.items() if slot in asked.get(f, ())), Counter()).items()):
+            spots.append(["code", rel, VEILED + f"({f}에 넘김)", many, "rule:B608"])
     return out
 
 

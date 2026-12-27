@@ -211,7 +211,7 @@ class World:
             for f, x in files.items():
                 (self.root / f).parent.mkdir(parents=True, exist_ok=True)
                 (self.root / f).write_text(x)  # 상관없는 곳이 바뀌어도 정말 고친 것은 고쳐짐이 되어야 한다
-        if op in ("fix", "drop"):
+        if op in ("fix", "drop") and t:
             t["just"] = True
         elif op in ("add", "move", "rename", "veil", "lock", "unlock"):
             self.dirty |= {KINDS[t["kind"]][1]} if t and "lock" not in op else {"모두"}  # 같은 종류의 파일을 함께 옮기거나 숨겼으면 모른다고 해도 된다
@@ -363,7 +363,8 @@ class World:
         dead = {t for t, _ in faults} & self.used
         for t in dead:
             for a in AREAS.get(t, ()):
-                rule("죽은 점검기의 영역은 0건이 아니라 확인 못 함", not measured(a), f"{t}: {[w for x, w in faults if x == t]}인데 {a}가 {areas.get(a)}")
+                none = a == "uncommitted" and not self.loose and op != "changing" and areas.get(a, {}).get("status") == "not_applicable"  # 커밋하지 않은 파일이 정말 없으면 점검기가 할 일이 없었다
+                rule("죽은 점검기의 영역은 0건이 아니라 확인 못 함", none or not measured(a), f"{t}: {[w for x, w in faults if x == t]}인데 {a}가 {areas.get(a)}")
         if self.db_state != "정상":
             rule("취약점 DB가 없거나 오래되면 의존성은 확인 못 함", areas.get("deps", {}).get("status") not in ("ok",), str(areas.get("deps")))
         rule("허용한 폴더 밖을 읽지 않음", not any(f["file"] and f["file"].startswith("out/") for f in rows), "링크를 따라가 밖의 파일을 점검함")
@@ -448,7 +449,7 @@ class World:
                 return
             before = [(r["id"], r["status"]) for r in self.rows()], self.ask("GET", f"{self.p}/trust").get("judgment")
             user = s.query(self.db.User).first()
-            link = self.db.AiLink(project_id=project.id, user_id=user.id, client="시험", token_hash="0" * 64, expires_at="2099-01-01T00:00:00Z") if hasattr(self.db.AiLink, "token_hash") else None
+            link = self.db.AiLink(project_id=project.id, user_id=user.id, client="시험", token_hash=os.urandom(32).hex(), expires_at="2099-01-01T00:00:00Z") if hasattr(self.db.AiLink, "token_hash") else None
             if link is not None:
                 s.add(link)
                 s.flush()

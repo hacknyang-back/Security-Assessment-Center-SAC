@@ -1,6 +1,7 @@
 """점검 실행: 받은 소스, Git 이력, docker save 이미지 파일을 고정된 점검기로 읽기만 한다.
 대상은 신뢰하지 않는다. 대상의 코드를 실행·빌드하지 않고, 의존성을 설치하지 않으며, 대상의 점검 설정과 예외 주석을 따르지 않는다.
 비밀값 원문은 메모리에서 프로젝트별 키로 HMAC을 만든 뒤 버린다. 저장·출력·로그에 원문이 없다."""
+import base64
 import functools
 import hashlib
 import hmac
@@ -95,13 +96,24 @@ def reason(e):
     return f"점검하지 못함({type(e).__name__}): 파일이 손상되었거나 지원하지 않는 형식"
 
 
+def unbase(value):
+    """값 안의 base64를 모두 푼 글. 쿠버네티스의 Secret은 규칙이 여러 줄을 한 값으로 적기도 한다."""
+    out = []
+    for word in re.findall(r"[A-Za-z0-9+/]{12,}={0,2}", str(value or ""))[:200]:
+        try:
+            out.append(base64.b64decode(word + "=" * (-len(word) % 4)).decode("utf-8", "ignore"))
+        except ValueError:
+            continue
+    return "\n".join(out)
+
+
 def safe_step(text):
     """이미지를 만든 명령. 빌드 인자와 환경 변수, 따옴표 안, 인증 옵션의 값은 지우고 어느 단계인지 알 만큼만 남긴다."""
     if m := re.search(r"(?:^|#\(nop\)\s+)(ENV|ARG|LABEL)\s", text):
         return f"{m[1]} " + " ".join(f"{k}=***" for k in re.findall(r"([\w.-]+)=", text[m.end():])[:20])
     if len(text) > 2000:  # 적는 것은 300자뿐이다. 긴 글을 통째로 바꾸면 서버가 오래 멈춘다. 잘린 낱말과 닫히지 않은 따옴표 뒤는 버린다
         text = re.sub(r"\S{1,2000}\Z", "", text[:2000])
-        text = next((text[:text.rindex(q)] for q in "\"'" if text.count(q) % 2), text)
+        text = re.sub(r"\"[^\"]*(\"|\Z)|'[^']*('|\Z)", lambda m: m[0] if m[1] or m[2] else "", text)
     text = re.sub(r"\|\d+ .*?(?=/bin/\S*sh |/usr/bin/\S+ |$)", lambda m: "".join(f"{k}=*** " for k in re.findall(r"([\w.-]+)=", m[0])), text)
     for pat, new in ((r"\"[^\"]*\"|'[^']*'", "'***'"), (r"([\w.-]+)=(?!\*\*\*)\S+", r"\1=***"), (r"//[^/\s@]+@", "//***@"),
                      (r"(?i)(\s-[up]|\s--?[\w-]*(?:pass|token|secret|key|user|auth|cred)[\w-]*)\s+\S+", r"\1 ***"),
@@ -534,7 +546,7 @@ class Scan:
             bare = self.ws / "repo.git"
             r = self.git("clone", "--bare", "--no-local", "--template=", "-q", "--", origin, str(bare))
             head = self.git("rev-parse", "--verify", "-q", "HEAD^{commit}", git_dir=bare) if r.code == 0 else None
-            if r.code != 0 or not head or head.code != 0:
+            if r.code != 0 or not head or head.code != 0 or not re.fullmatch(rb"[0-9a-f]{40,64}", head.out.strip()):  # 답이 커밋의 이름이 아니면 읽지 못한 것이다
                 self.input["git_note"] = "Git 저장소를 읽지 못함(커밋 없음 또는 손상): 이력은 확인 못 함"
                 bare = None
             else:
@@ -619,13 +631,19 @@ class Scan:
         if r.status != "ok":
             return None, {**info, "status": r.status, "reason": f"Gitleaks {r.note}"}
         try:
-            found = json.loads(r.out or b"[]")
+            found = json.loads(r.out)  # 찾은 것이 없으면 []를 적는다. 아무 말도 없으면 점검하지 않은 것이다
         except ValueError:
             found = None
         if r.code not in (0, 3) or found is None or (r.code == 3) != bool(found):
             return None, {**info, "status": "failed", "reason": f"Gitleaks 실행 실패(종료 코드 {r.code})"}
         plain = {(x.get("File"), x.get("Commit"), x.get("StartLine")) for x in found if x.get("RuleID") == "prism-url-password" and "decoded:percent" not in (x.get("Tags") or ())}
         found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:percent" not in (x.get("Tags") or ()) or (x.get("File"), x.get("Commit"), x.get("StartLine")) not in plain]  # 비밀번호의 %40을 @로 풀면 같은 것이 잘린 채 한 번 더 나온다. 풀어야만 보이는 것은 남긴다
+        held = defaultdict(list)  # 쿠버네티스의 Secret처럼 통째로 base64인 값은 이미 다른 규칙이 찾았다. 그 안의 비밀번호를 한 번 더 세지 않는다
+        for x in found:
+            if x.get("RuleID") != "prism-url-password":
+                held[x.get("File"), x.get("Commit")].append(unbase(x.get("Secret")))
+        self.raw |= {str(x["Secret"]) for x in found if x.get("RuleID") == "prism-url-password" and x.get("Secret")}  # 세지 않아도 가리기는 한다
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:base64" not in (x.get("Tags") or ()) or not any(str(x.get("Secret")) in v for v in held[x.get("File"), x.get("Commit")])]
         out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
             secret = x.pop("Secret", "") or blank[id(x)]
@@ -1123,9 +1141,9 @@ class Scan:
         if out is None:
             self.area("skills", "failed", "AI 도구 파일을 끝까지 읽지 못함", tool="prism-skills", version=skills.VERSION)
             return
-        rows, swap = [], self.swapper()
+        rows, swap, until = [], self.swapper(), time.monotonic() + 20
         for x in out["found"]:
-            text = mask_line(swap(x["text"]))
+            text = mask_line(swap(x["text"])) if time.monotonic() < until else "[줄이 많아 여기에는 보이지 않음. 파일에서 확인]"  # 서버가 쓰는 시간의 한도
             f = {"tool": "prism", "rule": x["rule"], "area": "skills", "category": "ai", "severity": x["severity"], "severity_raw": None, "target": "declaration", "grade": "measured",
                  "file": x["file"], "line": x["line"], "resource": mask_line(swap(x["about"]), 80) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
             f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{tag(self.key, x['about'])[:16]}" if x["about"] else "")
@@ -1134,7 +1152,7 @@ class Scan:
         self.input["skills"] = [b | {"digest": tag(self.key, b["digest"]), "files": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, x in b["files"].items()), "unread": lines(b["unread"]), "unclear": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, xs in b["unclear"].items() for x in xs), "many": len(b["files"])} for b in out["bundles"]]
         shut = [x for b in out["bundles"] for x in b["unread"]]
         why = [f"읽지 못한 파일 {len(shut)}개: {', '.join(shut[:5])}"] * bool(shut) + [mask(x) for x in out["errors"][:5]]
-        self.input["skills_unsure"] = len(out["errors"])
+        self.input["skills_unsure"] = len(out["errors"]) + len(tree.blocked)  # 열 수 없는 폴더로 옮겼을 수 있다
         self.area("skills", "partial" if why else "ok" if out["bundles"] else "not_applicable", "; ".join(why) or ("" if out["bundles"] else "AI 도구 파일 없음"), tool="prism-skills", version=skills.VERSION,
                   coverage={"files": sum(len(b["files"]) for b in out["bundles"]), "what": "AI 스킬, 에이전트, 명령, 훅, MCP 설정, 지시 파일"})
 

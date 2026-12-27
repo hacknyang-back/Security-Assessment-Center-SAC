@@ -49,22 +49,27 @@ def mask_path(p):
 # 점검한 파일에 적힌 명령은 비밀번호를 이름 없이 넘기기도 한다(sshpass -p X, echo X | sudo -S). 비밀번호 자리의 것은 모양과 상관없이 지우고,
 # 나머지 낱말은 비밀번호처럼 보이면(글자와 숫자가 섞이거나 낱말 가운데 기호가 있으면) 지운다. 흔한 이름과 주소, 파일, 버전만 남긴다. 덜 보여 주는 쪽이 낫다
 HIDE = "[가림]"
-WORD = r"(?:\"(?!\$)[^\"\n]{1,2000}(?:\"|$)|'(?!\$)[^'\n]{1,2000}(?:'|$)|(?![\"'$<|&;)\[-])[^\s\"'|;&)]+(?:[\"'][^\s\"']*[\"']?)*)"
-SECRET_NAME = r"[\w.-]{0,40}(?:pass|pw|pwd|token|secret|key|(?<!un)auth|cred|pin|비밀번호|암호|열쇠|토큰)[\w.-]{0,40}"
+ASKED = r"\$(?:\(|\{?\w+\}?(?=$|[\s\"':@|;&)]))"  # 값이 아니라 변수의 이름. 작은따옴표 안의 $는 글자다
+WORD = rf"(?:\"(?!{ASKED})[^\"\n]{{1,2000}}(?:\"|$)|'[^'\n]{{1,2000}}(?:'|$)|(?!{ASKED})(?![\"'<|&;)\[-])[^\s\"'|;&)]+(?:[\"'][^\s\"']*[\"']?)*)"
+SECRET_NAME = r"[\w.-]{0,40}(?:pass|pw|pwd|token|secret|key|(?<!un)auth|cred|pin|비밀번호|비번|패스워드|암호|열쇠|토큰)[\w.-]{0,40}"
 SPOTS = [(re.compile(p, re.I), r) for p, r in (
     (rf"((?:^|[\s\"'`(])-{{1,2}}{SECRET_NAME}(?:=|\s{{1,5}}))(?!\S*\.(?:pub|pem|json|ya?ml|txt|sh|py)\b|~/){WORD}", rf"\1{HIDE}"),  # --pw X, --db-password=X, -passin X
     (rf"(\bpass:)[^\s\"'|;&]+", rf"\1{HIDE}"),  # openssl -passin pass:X
     (rf"(\b(?:mysql\w*|mariadb[\w-]*|sshpass|7za?|7zr|unrar|rar)\b[^\n|;&]{{0,600}}?\s-p)(?![\s$])(?:{WORD}|\S+)", rf"\1{HIDE}"),  # -pX
     (rf"(\b(?:zip|unzip|zipcloak)\b[^\n|;&]{{0,600}}?\s-P\s{{0,5}}){WORD}", rf"\1{HIDE}"),
     (rf"(\b(?:redis-cli|mongo\w*|cqlsh|ldap\w+)\b[^\n|;&]{{0,600}}?\s-[aw]\s{{1,5}}){WORD}", rf"\1{HIDE}"),
-    (rf"(\b(?:echo|printf|print|Write-Output)\s{{1,5}}(?:-\w+\s{{1,5}})*(?:[\"']%s(?:\\n)?[\"']\s{{1,5}})?)(?!\$)[^\n|]{{1,1000}}(\|\s{{0,5}}(?:\S{{1,40}}\s{{1,5}})?(?:sudo\b[^\n|]{{0,60}}\s-\w*S|su\b|passwd\b|chpasswd\b|cryptsetup\b|kinit\b|gpg\b|docker\s+login|[^\n|]{{1,200}}(?:-stdin|passphrase-fd)))", rf"\1{HIDE} \2"),
+    (rf"(\b(?:echo|printf|print|Write-Output)\s{{1,5}}+(?:-\w+\s{{1,5}}+){{0,4}}+(?:[\"']%s(?:\\n)?[\"']\s{{1,5}}+)?+)(?!\"?{ASKED}\"?\s{{0,5}}\|)(?:\"[^\"\n]*+\"|'[^'\n]*+'|[^\n|]){{1,1000}}+(\|(?:\s{{0,5}}(?:\S{{1,40}}\s{{1,5}})?(?:sudo\b[^\n|]{{0,60}}\s-\w*S|su\b|passwd\b|chpasswd\b|cryptsetup\b|kinit\b|gpg\b|docker\s+login)|[^\n|]{{1,200}}?(?:-stdin|passphrase-fd|--with-token)))", rf"\1{HIDE} \2"),
+    (rf"(\b(?:login|user|machine)\s{{1,5}}\S{{1,100}}\s{{1,5}}(?:password|passwd|account)\s{{1,5}}){WORD}", rf"\1{HIDE}"),  # .netrc
+    (rf"((?<![\w.-])(?:password|passwd|passphrase|pwd|pw|secret|token|identified\s+by)\s{{1,5}})(?=[\"']|[^\s\"'|;&]{{0,60}}[\d@#$!%^*])(?![~/]|[\"']?[\w./-]{{1,60}}\.[a-z]{{1,5}}\b){WORD}", rf"\1{HIDE}"),  # PASSWORD 'X', pw 20241225
+    (rf"(\bset\s{{1,5}}{SECRET_NAME}\s{{1,5}}){WORD}", rf"\1{HIDE}"),  # aws configure set aws_secret_access_key X
+    (rf"(\blftp\b[^\n|;&]{{0,200}}?\s-u\s{{0,5}}[^\s,]{{1,64}},)(?!{ASKED})\S+", rf"\1{HIDE}"),
     (rf"(<<<\s{{0,5}}){WORD}", rf"\1{HIDE}"),
     (rf"(\bnet\s+user\s+\S+\s+)(?!/){WORD}", rf"\1{HIDE}"),
-    (rf"(?<!\S)(-u|--user|--proxy-user)([\s=]{{0,3}}[\"']?[^\s:\"'$/]{{1,64}}:)(?!\d{{1,6}}(?:[\"'\s]|$)|\$|//)[^\s\"']+", rf"\1\2{HIDE}"),
+    (rf"(?<!\S)(-\w{{0,8}}u|--user|--proxy-user)([\s=]{{0,3}}[\"']?[^\s:\"'$/]{{1,64}}:)(?!\d{{1,6}}(?:[\"'\s]|$)|{ASKED}|//)[^\s\"']+", rf"\1\2{HIDE}"),
     (rf"((?:-H|--header)[\s=]{{0,3}}[\"']?(?!(?:content-|accept|user-agent|host|origin|referer|cache-control|if-|range)[\w-]*:)[\w-]{{1,60}}:\s{{0,5}})(?!\$)[^\"'\n]{{1,2000}}", rf"\1{HIDE}"),
     (rf"((?<![\w.-]){SECRET_NAME}[\"'`]?\]?\s{{0,3}}(?::=|=>|={{1,3}}|:(?=\s|[\"']))\s{{0,3}})(?!(?:[01]|true|false|none|null|yes|no)\b)(?![\w.]+\s?\(){WORD}", rf"\1{HIDE}"),
     (rf"(\b(?:password|passwd|passphrase|pwd|pw|secret|token|pin)[\"'`]?\s{{1,5}}(?:is|was|to|as|=)\s{{1,5}}[\"'`]?)(?!\$)[^\s\"'`]+", rf"\1{HIDE}"),
-    (r"((?:비밀번호|암호|토큰|비밀값|열쇠)(?:는|은|를|을|가|이|로)?\s{1,5}[\"'`]?)(?!\$)[!-~]{4,}", rf"\1{HIDE}"))]
+    (rf"((?:비밀번호|비번|패스워드|암호|토큰|비밀값|열쇠)(?:는|은|를|을|가|이|로)?(?:\s{{1,5}}|\s{{0,3}}[:=]\s{{0,3}})[\"'`]?)(?!{ASKED})[!-~]{{4,}}", rf"\1{HIDE}"))]
 PORT = re.compile(r"\d{1,5}(?::\d{1,5}){0,2}(?:/\w{3})?")
 LETTER_P = re.compile(rf"((?:^|\s)-p\s{{1,5}})({WORD})")  # -p는 포트, 폴더를 만드는 옵션, AI에게 하는 말이기도 하다
 NOT_PASS = re.compile(r"(?:^|[\s;&|(/])(?:mkdir|cp|install|claude|codex|gemini|git|read|jq|tar|touch|rsync|ps|grep|pytest|python[\d.]*|patch|tsc|nx)\s")
@@ -74,15 +79,20 @@ FILE = re.compile(r"(?i)[\w가-힣-]{1,60}(?:\.[\w-]{1,20})?\.(?:sh|bash|zsh|py|
 VERSION = re.compile(r"[v^~=<>@]{0,3}\d+(?:\.(?:\d+|x|\*))*(?:[-.]?(?:alpha|beta|rc|dev|post|lts)[.-]?\d*)?%?|\d+(?:\.\d+)?(?:ms|s|m|h|d|k|kb|mb|gb|px|x|G|M|K)?|0x[0-9a-f]{1,8}|\d{1,2}:\d{2}(?::\d{2})?", re.I)
 
 
+JOINED = re.compile(r"(?<![\w@./:$-])(?:[A-Z][A-Za-z]{1,30}[@$]\d{2,}|[a-z]{2,30}[@$]\d{3,}|[A-Za-z]{2,30}\$[A-Za-z]{0,30}\d+)(?![\w.-])")  # Summer@2024. 버전(node@20)과 주소(bob@192.0.2.7)는 남긴다
+
+
 def _plain(word):
     """비밀번호로 보이지 않는 낱말인가."""
     core = word.strip("-+.,:!?*~#%^\\")
+    if re.fullmatch(r"[0-9]{7,}", core):
+        return False
     if not core or VERSION.fullmatch(core) or FILE.fullmatch(core) or core.startswith("U+"):
         return True
     if re.search(r"[A-Za-z0-9][#!%^*+~\\]+[A-Za-z0-9]", core) and not re.fullmatch(r"(?:\\[ntrs\"'.dwb]|[a-z.]|\+)*", core):
         return False
     if not re.search(r"[A-Za-z]", core) or not re.search(r"[0-9]", core):
-        return not re.fullmatch(r"[0-9]{7,}", core)
+        return True
     parts = [x for x in re.split(r"[_.\-]|(?<=[가-힣])|(?=[가-힣])", core) if re.search(r"[0-9]", x) and re.search(r"[A-Za-z]", x)]
     return len(parts) <= 2 and all(KNOWN.fullmatch(x) for x in parts)
 
@@ -91,7 +101,8 @@ def mask_line(text, most=240):
     """점검한 파일에 적힌 명령이나 글 한 줄을, 무엇을 하는지 알 만큼만 남기고 비밀값을 지운 것. 자른 뒤에 가리면 잘린 비밀값을 알아보지 못하므로 자르는 것은 마지막이다."""
     for p, new in SPOTS:
         text = p.sub(new, text)
-    text = LETTER_P.sub(lambda m: m[0] if PORT.fullmatch(m[2].strip("\"'")) or NOT_PASS.search(text[max(0, m.start() - 200):m.start() + 1]) else m[1] + HIDE, text)
+    text = LETTER_P.sub(lambda m: m[0] if PORT.fullmatch(m[2].strip("\"'")) or NOT_PASS.search(re.split(r"[;&|]", text[max(0, m.start() - 200):m.start() + 1])[-1]) else m[1] + HIDE, text)  # 같은 명령의 이름만 본다
+    text = JOINED.sub(HIDE, text)
     for p in SECRETISH[:-1]:
         text = p.sub(HIDE, text)
     text = PATHISH.sub("[내부 경로]", text)

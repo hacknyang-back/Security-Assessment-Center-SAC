@@ -95,8 +95,12 @@ def unpack(path, root):
                         raise Stop("이미지가 한도를 넘어 중단함")
                     out = base.joinpath(*p.parts)
                     up = out.parent
-                    while not up.exists() and made <= MAX_FILES:
-                        made, up = made + 1, up.parent
+                    try:
+                        while not up.exists() and made <= MAX_FILES:
+                            made, up = made + 1, up.parent
+                    except OSError:  # 경로가 너무 긺
+                        skipped += 1
+                        continue
                     if made > MAX_FILES:
                         raise Stop("이미지의 폴더 수가 한도를 넘어 중단함")
                     try:

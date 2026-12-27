@@ -16,6 +16,8 @@ SHORT = {
     "규칙이 죽은 점검": [["add", 0, "pickle"], ["scan", []], ["veil", 0], ["scan", [["rules", "죽음"]]]],
     "점검기가 도는 중에 끔": [["add", 0, "공개 RDS"], ["kill", "trivy"], ["scan", []]],
     "강제로 끔": [["add", 0, "명령 주입"], ["add", 1, "비밀값"], ["scan", []], ["kill", "gitleaks"], ["dblock", [["rules", "죽음"]]], ["veil", 0], ["scan", [["rules", "잘린 답"]]]],
+    "아무 말이 없는 점검기": [["add", 0, "비밀값"], ["scan", [["gitleaks", "빈 답"]]]],
+    "엉뚱한 말을 하는 Git": [["add", 4, "yaml"], ["loose", 1], ["scan", [["git", "빈 답"]]]],
     "자료가 없음": [["plain"], ["add", 0, "취약한 의존성"], ["scan", []], ["vulndb", "오래됨"], ["fix", 0], ["scan", []], ["vulndb", "없음"], ["scan", []], ["vulndb", "정상"], ["lock", 0], ["scan", []]],
 }
 

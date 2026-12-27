@@ -279,7 +279,7 @@ class Doubt:
             keys = [("set", file, block)] + [("sg",)] * ports + ([*(("made", folder, w) for w in words), ("to", places.note(folder)), *([] if clear else [("block", file, block), ("loose", folder), *(("kin", folder, w) for w in words)])] if stays
                                         else [("open",), ("folder", folder), *(("word", w) for w in sorted(wide))] if mine else [("tf",)])
         elif kind == "code":
-            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem), ("code", "rule", str(f.get("rule"))), ("code", "rule", "?")][0 if stays else 2:]
+            keys = [("code", "folder", folder, ""), ("code", "stem", here.stem), ("code", "rule", str(f.get("rule"))), ("code", "rule", "?"), *[("code", "about", "")] * (not stays)][0 if stays else 2:]  # 파일이 없어졌으면 점검기가 읽지 않는 새 노트북은 어디에 있든 의심한다
         elif kind == "compose":
             setting = SETTING.get(f.get("rule"), "")  # 포트까지 변수로 여는 일은 드물어 어느 폴더든 본다
             keys = [("compose", file, block), ("compose", "folder", folder, ""), ("compose", "about", block), ("compose", "set", setting, *[folder] * (setting != "ports"))] if stays else [("compose",)]
