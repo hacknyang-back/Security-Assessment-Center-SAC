@@ -88,13 +88,13 @@ def test_a16_rebuilt_image_rescan(shop, tmp_path):
 @need_tools
 def test_a17_tool_missing_or_tampered(tmp_path, monkeypatch, shop):
     repo, img, _ = shop
+    real = S.tools.tool_path("gitleaks")
     monkeypatch.setattr(config, "HOME", tmp_path)
     r = Scan(KEY).run_all(("folder", repo), img)
     assert {r["areas"][a]["status"] for a in ("source", "history", "image")} == {"failed"}
     assert "없음" in r["areas"]["source"]["reason"] and F.counts(r)["source"] is None
     bad = S.tools.tool_path("gitleaks")
     bad.parent.mkdir(parents=True)
-    real = Path.home() / ".local/share/prism/tools/gitleaks-8.30.1/gitleaks"
     shutil.copy(real, bad)
     with open(bad, "ab") as f:
         f.write(b"\0")

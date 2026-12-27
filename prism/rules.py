@@ -425,17 +425,30 @@ SQL = re.compile(r"(?is)select\s.*from\s|delete\s+from\s|insert\s+into\s.*values
 VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
 
 
-def veiled(mod):
+LAST = {k.rpartition(".")[2] for k in DANGER}
+
+
+SHELF = {ast.ImportFrom: ast.Import, ast.AsyncFunctionDef: ast.FunctionDef}  # 나온 차례가 뜻이 있어 한 칸에 두는 것
+
+
+def shelves(mod):
+    """문법 나무를 한 번만 훑어 종류마다 모은다."""
+    by = defaultdict(list)
+    for x in ast.walk(mod):
+        by[SHELF.get(type(x), type(x))].append(x)
+    return by
+
+
+def veiled(by):
     """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
-    나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
+    by: 종류마다 모아 둔 조각(shelves). 나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
     alias, called, out, given = {}, set(), Counter(), defaultdict(list)
-    nodes = list(ast.walk(mod))
-    for x in nodes:
-        if isinstance(x, ast.Assign):
-            for t in x.targets:
-                if isinstance(t, ast.Name):
-                    given[t.id].append(x.value)
-        elif isinstance(x, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr)) and isinstance(x.target, ast.Name) and x.value:
+    for x in by[ast.Assign]:
+        for t in x.targets:
+            if isinstance(t, ast.Name):
+                given[t.id].append(x.value)
+    for x in (*by[ast.AugAssign], *by[ast.AnnAssign], *by[ast.NamedExpr]):
+        if isinstance(x.target, ast.Name) and x.value:
             given[x.target.id].append(x.value)
 
     def fixed_sql(x, deep=0):
@@ -454,10 +467,10 @@ def veiled(mod):
                 return True
             x = f.value if isinstance(f, ast.Attribute) else None
         return False
-    for x in nodes:
+    for x in by[ast.Import]:
         if isinstance(x, ast.Import):
             alias |= {a.asname or a.name.partition(".")[0]: a.name if a.asname else a.name.partition(".")[0] for a in x.names}
-        elif isinstance(x, ast.ImportFrom) and x.module and not x.level:
+        elif x.module and not x.level:
             alias |= {a.asname or a.name: f"{x.module}.{a.name}" for a in x.names}
 
     def name(x):
@@ -474,33 +487,33 @@ def veiled(mod):
             rules, fine = OPTIONS[key]
             if not isinstance(value, ast.Constant) and not (key == "autoescape" and isinstance(value, ast.Call)) or not plain and isinstance(value, ast.Constant) and not fine(value.value):
                 out.update(rules)
-    for x in nodes:
-        if isinstance(x, ast.Call):
-            called.add(id(x.func))
-            if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(x.args[0]):
-                out["B608"] += 1
-            what = name(x.func)
-            for k in x.keywords:
-                option(k.arg, k.value, what not in ("dict", "functools.partial"))
-                if k.arg is None:
-                    out.update(DANGER.get(what) or ())
-            if what == "getattr" and x.args:
-                out.update(MODULES.get(name(x.args[0]), ()))
-            elif what in ("__import__", "importlib.import_module") and x.args:
-                out.update(MODULES.get(text(x.args[0]), ()))
-            elif what == "hashlib.new" and x.args and text(x.args[0]) is None:
-                out.update(DANGER[what])
-        elif isinstance(x, ast.Dict):
-            for k, v in zip(x.keys, x.values):
-                option(text(k), v, False)
-        elif isinstance(x, ast.Assign):
-            for t in x.targets:
-                if isinstance(t, ast.Attribute):
-                    option(t.attr, x.value, False)
-                elif isinstance(t, ast.Subscript):
-                    option(text(t.slice), x.value, False)
-    for x in nodes:
-        if isinstance(x, (ast.Attribute, ast.Name)) and id(x) not in called and isinstance(x.ctx, ast.Load):
+    for x in by[ast.Call]:
+        called.add(id(x.func))
+        if (x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")) in QUERY and x.args and not fixed_sql(x.args[0]):
+            out["B608"] += 1
+        what = name(x.func)
+        for k in x.keywords:
+            option(k.arg, k.value, what not in ("dict", "functools.partial"))
+            if k.arg is None:
+                out.update(DANGER.get(what) or ())
+        if what == "getattr" and x.args:
+            out.update(MODULES.get(name(x.args[0]), ()))
+        elif what in ("__import__", "importlib.import_module") and x.args:
+            out.update(MODULES.get(text(x.args[0]), ()))
+        elif what == "hashlib.new" and x.args and text(x.args[0]) is None:
+            out.update(DANGER[what])
+    for x in by[ast.Dict]:
+        for k, v in zip(x.keys, x.values):
+            option(text(k), v, False)
+    for x in by[ast.Assign]:
+        for t in x.targets:
+            if isinstance(t, ast.Attribute):
+                option(t.attr, x.value, False)
+            elif isinstance(t, ast.Subscript):
+                option(text(t.slice), x.value, False)
+    ends = {k for k, v in alias.items() if v.rpartition(".")[2] in LAST or v in DANGER} | LAST  # 끝 낱말이 이 가운데 없으면 위험한 기능의 이름이 될 수 없다
+    for x in (*by[ast.Attribute], *by[ast.Name]):
+        if (x.attr if isinstance(x, ast.Attribute) else x.id) in ends and id(x) not in called and isinstance(x.ctx, ast.Load):
             out.update(DANGER.get(name(x)) or ())
     return out
 
@@ -513,14 +526,12 @@ def routes(root, spots=None):
         if not p.is_file() or p.stat().st_size > MAX_BYTES:
             continue
         try:
-            mod = ast.parse(p.read_bytes())
+            by = shelves(ast.parse(p.read_bytes()))
         except (SyntaxError, ValueError, MemoryError, RecursionError):
             continue
         if spots is not None:
-            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(veiled(mod).items())]
-        for node in ast.walk(mod):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
+            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(veiled(by).items())]
+        for node in by[ast.FunctionDef]:
             for d in node.decorator_list:
                 if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args
                         and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str)):
