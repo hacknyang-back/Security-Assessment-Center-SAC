@@ -463,15 +463,16 @@ class World:
             s.close()
 
     def running(self, tool):
+        """이 자료 폴더로 도는 점검기의 프로세스 번호. 감싸는 명령(prlimit, setpriv)이 점검기로 바뀐 뒤부터 센다."""
         for p in Path("/proc").iterdir():
             if p.name.isdigit():
                 try:
                     cmd = (p / "cmdline").read_bytes().split(b"\0")
                 except OSError:
                     continue
-                if str(self.home).encode() in b" ".join(cmd) and any(x.endswith(b"/" + tool.encode()) for x in cmd[:6]):
-                    return True
-        return False
+                if str(self.home).encode() in b" ".join(cmd) and cmd[0].endswith(b"/" + tool.encode()):
+                    return int(p.name)
+        return None
 
     def kill(self, after):
         """점검하는 서버 프로세스를 도중에 강제로 끄고 다시 켠다. after: 몇 초 뒤, 또는 이 점검기가 도는 순간."""
@@ -491,10 +492,18 @@ class World:
         else:
             time.sleep(after)
         rule("이야기의 장애를 정말 넣음", seen and p.poll() is None, f"점검이 시작되지 않았거나 {after}가 도는 순간을 잡지 못함")
+        if isinstance(after, str) and seen:  # 점검기가 마침 끝나 버리면 남았는지 알 수 없다. 멈춰 세워 두고 서버를 끈다
+            try:
+                os.kill(seen, signal.SIGSTOP)
+            except ProcessLookupError:
+                pass
         p.send_signal(signal.SIGKILL)
         p.wait()
         time.sleep(0.15)
-        rule("서버가 죽으면 점검기도 멈춤", not (left := [t for t in ("trivy", "gitleaks") if self.running(t)]), str(left))
+        left = {t: n for t in ("trivy", "gitleaks") if (n := self.running(t))}
+        for n in left.values():
+            os.kill(n, signal.SIGKILL)
+        rule("서버가 죽으면 점검기도 멈춤", not left, str(sorted(left)))
         self.clean = set()  # 꺼지기 직전에 끝났을 수도 있다
         self.svc.recover()
         self.idle()
