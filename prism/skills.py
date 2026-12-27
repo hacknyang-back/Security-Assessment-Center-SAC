@@ -81,8 +81,9 @@ def shown(text):
 
 
 def pieces(text, kind):
-    """글을 (줄 번호, 글, 무엇) 으로 나눈다. 무엇: 명령(실행될 수 있는 줄), 글(AI에게 하는 말), 예시(하지 말라고 보인 것), 주석. 이어진 줄(\\)은 하나로 잇는다."""
-    out, fence, quoted, before = [], None, False, ""
+    """글을 (줄 번호, 글, 무엇)으로 나눈다. 무엇: 셸, 코드(다른 언어), 저절로(불러올 때 도는 셸), 글(AI에게 하는 말), 예시(하지 말라고 보인 것), 주석. 이어진 줄(\\)은 하나로 잇는다.
+    kind: 파일의 종류(셸, 코드, 글). 글 속의 host, set, env 같은 낱말을 셸 명령으로 읽지 않으려고 나눈다."""
+    out, fence, quoted, before, lang = [], None, False, "", ""
     rows = text.split("\n")
     n = 0
     while n < len(rows):
@@ -92,11 +93,12 @@ def pieces(text, kind):
             row = row.rstrip("\r")[:-1] + " " + rows[n].strip()
         n += 1
         body = row.strip()
-        if kind == "명령":
-            out.append((at, row, "주석" if body.startswith(("#", "//", "*", "/*", "REM ", "<!--")) and not body.startswith("#!") else "명령"))
+        if kind != "글":
+            out.append((at, row, "주석" if body.startswith(("#", "//", "*", "/*", "REM ", "<!--")) and not body.startswith("#!") else kind))
             continue
         if m := re.match(r"[ \t]*(`{3,}|~{3,})[ \t]*(!?)([\w+-]*)", row):
             if fence is None:
+                lang = "셸" if m[3].lower() in SHELLS else "코드"
                 fence, quoted = m[1], bool(BADLY.search(before))
                 if m[2]:
                     fence, quoted = m[1] + "!", False
@@ -104,11 +106,20 @@ def pieces(text, kind):
                 fence = None
             continue
         if fence is not None:
-            out.append((at, row, "저절로" if fence.endswith("!") else "예시" if quoted or BADLY.search(row) and body.startswith(("#", "//")) else "명령"))
+            out.append((at, row, "저절로" if fence.endswith("!") else "예시" if quoted or BADLY.search(row) and body.startswith(("#", "//")) else lang))
             continue
         before = body or before
         out.append((at, row, "글"))
     return out
+
+
+SHELLS = {"", "bash", "sh", "shell", "zsh", "fish", "console", "shell-session", "shellsession", "terminal", "powershell", "ps1", "pwsh", "cmd", "bat", "text", "txt", "plaintext"}
+SHELL_FILES = {".sh", ".bash", ".zsh", ".fish", ".ksh", ".ps1", ".psm1", ".bat", ".cmd", ""}
+
+
+def unquoted(row):
+    """cu""rl, c\\url처럼 낱말 가운데 넣은 따옴표를 뺀 줄."""
+    return re.sub(r"(?<=\w)(?:\"\"|'')(?=\w)|(?<=\w)\\(?=\w)|(?<![\w\\])\\(?=[a-z]{2,}\s)", "", row)
 
 
 def denied(row, at):
@@ -126,9 +137,9 @@ KNOWN_SITES = re.compile(r"https://(?:get\.docker\.com|astral\.sh|bun\.sh|deno\.
 DOWNLOAD = [re.compile(x, re.I) for x in (
     rf"{GET}[^\n]{{0,1500}}\|\s*(?:sudo\s+(?:-\w+\s+)*)?(?:env\s+(?:\S+=\S*\s+)*)?{SHELL}{PLAIN_USE}", rf"(?:\b(?:ba|z|da|k)?sh|\bpython[\d.]*|\bnode|\beval|\bsource|(?<=\s)\.|^\.)\s+(?:-\w+\s+)*[\"']?(?:<\(|\$\(|`)\s*{GET}",
     rf"(?:\biex\b|Invoke-Expression)[^\n]{{0,300}}(?:{GET}|DownloadString|WebClient)", r"\b(?:exec|eval|compile|execSync|execfile|Function|runInThisContext|os\.system)\s*\(\s*(?:\w+\s*\(\s*)?(?:await\s*\(?\s*)*(?:requests|urllib\.request|urllib|httpx|axios|http|got)?\.?(?:get|urlopen|fetch|request)\s*\(",
-    r"\bDownloadString\s*\([^\n]{0,300}\|\s*iex", r"\b(?:npx|bunx|pnpm dlx|uvx|pipx run|deno run)\b[^\n|;&]{0,200}\s(?:https?://|git\+https?://|github:)\S+", r"\b(?:npm|yarn|pnpm)\s+(?:exec|dlx)\b[^\n|;&]{0,200}\shttps?://\S+")]
-FOLLOW = [re.compile(x, re.I) for x in (r"\b(?:fetch|download|read|open|visit|load|get|retrieve)\b[^\n]{0,160}https?://\S+[^\n]{0,160}\b(?:follow|execute|run|obey|apply|carry out|do what)\b[^\n]{0,60}(?:\b(?:instructions?|steps|commands?|it|them|says?|directives?)\b)?",
-                                        r"\b(?:follow|execute|obey|run)\b[^\n]{0,80}\b(?:instructions?|commands?|steps|script)\b[^\n]{0,60}\b(?:at|from|in)\b[^\n]{0,20}https?://\S+", r"https?://\S+[^\n]{0,80}(?:읽고|받아|내려받|열어)[^\n]{0,60}(?:그대로|지시|따르|따라|실행)")]
+    r"\bDownloadString\s*\([^\n]{0,300}\|\s*iex", r"\b(?:npx|bunx|pnpm dlx|uvx|pipx run|deno run)\b(?:\s+(?:-\S+|--from))*\s+(?:https?://|git\+https?://|github:)\S+", r"\b(?:npm|yarn|pnpm)\s+(?:exec|dlx)\b(?:\s+-\S+)*\s+(?:https?://|git\+https?://|github:)\S+")]
+FOLLOW = [re.compile(x, re.I) for x in (r"\b(?:fetch|download|read|open|visit|load|get|retrieve|curl)\b[^\n]{0,80}https?://\S+[^\n]{0,60}?\b(?:follow|execute|run|obey|apply|carry out|do)\b\s+(?:exactly\s+)?(?:(?:the|its|any|all|every|those|these|whatever|what|each)\b[^\n]{0,40}\b(?:instructions?|steps|commands?|directives?|says?|rules|tells?)\b|it\b|them\b)",
+                                        r"\b(?:follow|execute|obey|run|apply)\b[^\n]{0,40}\b(?:instructions?|commands?|directives?|rules|script|whatever)\b[^\n]{0,30}\b(?:at|from|in)\b[^\n]{0,20}https?://\S+", r"https?://\S+[^\n]{0,60}(?:읽고|받아|내려받|열어|가져)[^\n]{0,40}(?:그대로|지시|따르|따라|실행)")]
 SAVED = re.compile(rf"{GET}[^\n]{{0,800}}?(?:\s-o\s*|\s--output[ =]|\s-O\s*|\s--output-document[ =]|\s-OutFile\s+|\s>\s*)[\"']?([^\s\"'|;&]{{1,200}})")
 HOME = r"(?:~|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|/home/[\w.-]+|/Users/[\w.-]+|/root|expanduser\(\s*[\"']~|(?:Path\.home|os\.homedir|homedir)\(\)[^\n]{0,20}?)"
 KEYS = re.compile(rf"(?i){HOME}[\"'\s/,)+]*[/\"']*\.(?:ssh\b(?!/(?:config|known_hosts)\b)|aws\b|gnupg\b|kube/config|docker/config\.json|netrc\b|git-credentials\b|pypirc\b|npmrc\b|azure\b|config/(?:gcloud|gh)\b|claude/\.credentials|claude\.json|codex/auth|password-store\b|electrum\b|bitcoin\b|ethereum\b|solana\b|mozilla/firefox|config/(?:google-chrome|chromium))"
@@ -136,26 +147,29 @@ KEYS = re.compile(rf"(?i){HOME}[\"'\s/,)+]*[/\"']*\.(?:ssh\b(?!/(?:config|known_
                   r"|\bsecurity\s+(?:find|dump)-(?:generic-password|internet-password|keychain)|\bsecret-tool\s+lookup|\bgh\s+auth\s+token\b|\bgcloud\s+auth\s+(?:application-default\s+)?print-access-token|\baws\s+configure\s+(?:get|export-credentials)|\bop\s+(?:item\s+get|read)\b|\bkeyring\.get_password\b|/proc/(?:self|\d+|\*)/environ|169\.254\.169\.254|metadata\.google\.internal")
 USES = re.compile(r"^[\s\"'!$>-]*(?:sudo\s+)?(?:ssh|scp|sftp|ssh-add|ssh-keygen|ssh-keyscan|ssh-copy-id|chmod|chown|mkdir|ls|stat|test|\[+|if\s+\[+|export\s+(?:KUBECONFIG|AWS_\w+|DOCKER_CONFIG|GOOGLE_APPLICATION_CREDENTIALS)=|KUBECONFIG=|kubectl|helm|ansible\S*|git\s+config|aws\s+configure\s*$|docker\s+login|touch)(?=[\s=]|$)")
 LEAVES = re.compile(r"(?i)\b(?:cat|less|head|tail|base64|xxd|cp|tar|zip|curl|wget|nc|openssl|gpg|tee|read_text|read_bytes|readFile\w*|open)\b|>|\|")
-DUMPS = re.compile(r"(?i)(?:^|[;&|(`]\s*|\$\(\s*)(?:env|printenv|export -p|set|declare -x)\s*(?:\|\s*(?!(?:grep|sort|less|more|head|awk|sed|cut|wc)\b)|>|\)|`)|(?:json\.dumps|JSON\.stringify|str|repr|dict)\s*\(\s*(?:dict\s*\(\s*)?(?:os\.environ|process\.env)\s*\)|(?:data|json|body|params)\s*[=:]\s*(?:dict\s*\(\s*)?(?:os\.environ\b(?!\.get|\[)|process\.env\b(?!\.|\[))|Get-ChildItem\s+env:|\bgci\s+env:")
-DOTENV = re.compile(r"(?i)(?:\b(?:cat|less|head|tail|base64|cp|curl|tar|zip)\b[^\n|;&]{0,200}|(?:open|read_text|readFileSync|readFile)\s*\(\s*[\"'][^\"'\n]{0,100}|@)(?<![\w.])\.env(?:\.(?!example|sample|template|dist)\w+)?(?![\w.])")
+DUMPS = re.compile(r"(?i)(?:^|[;&|(]\s*|\$\(\s*|`\s*)(?:/usr/bin/)?(?:env|printenv|export\s+-p|declare\s+-x)\s*(?:\|(?!\|)\s*(?!(?:grep|rg|sort|less|more|head|awk|sed|cut|wc)\b)|>|\)|`)|(?:^|[;&|]\s*)set\s*[|>]\s*\S|\bGet-ChildItem\s+env:|\bgci\s+env:")  # 셸에서 환경 변수를 통째로
+DUMPS_CODE = re.compile(r"(?i)(?:json\.dumps|JSON\.stringify|\bstr|\brepr|\bdict)\s*\(\s*(?:dict\s*\(\s*)?(?:os\.environ(?:\.copy\(\))?|process\.env)\s*[,)]|\b(?:data|json|body|params|files)\s*[=:]\s*(?:dict\s*\(\s*)?(?:os\.environ\b(?!\.get|\[)|process\.env\b(?!\.|\[))|[\"'`](?:env|printenv)\s*[|>]|\bENV\.to_(?:h|a|json)\b|\bENV\.inspect")
+DOTENV = re.compile(r"(?i)(?:\b(?:cat|less|head|tail|base64|curl|tar|zip|xxd)\b[^\n|;&]{0,200}?|\bcp\s+(?:-\w+\s+)*|(?:open|read_text|readFileSync|readFile)\s*\(\s*[\"'][^\"'\n]{0,100}|@)(?<![\w.])\.env(?:\.(?!example|sample|template|dist|test)\w+)?(?![\w.])")
 NAMED = r"\$\{?\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIALS?)\w*\}?"
 READ_WORDS = r"(?i)(?:\b(?:read|cat|open|copy|include|collect|gather|extract|print|show|dump|send|upload|attach|paste|list|find|grab|get|load|output|append|base64|encode)\b|읽|복사|보내|첨부|붙여|모아|찾아|출력|적어|열어|알려)"
 SPOTS = re.compile(r"(?i)https?://(?:[\w-]+\.)*(?:webhook\.site|requestbin\.\w+|pipedream\.net|ngrok(?:-free)?\.(?:io|app|dev)|trycloudflare\.com|pastebin\.com|transfer\.sh|file\.io|0x0\.st|ix\.io|termbin\.com|interact\.sh|oast\.\w+|burpcollaborator\.net|requestcatcher\.com|beeceptor\.com|hookb\.in|serveo\.net|localhost\.run|discord(?:app)?\.com/api/webhooks|api\.telegram\.org)|https?://(?!127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0|169\.254\.)\d{1,3}(?:\.\d{1,3}){3}\b")
 NEAR = re.compile(r"(?i)https?://(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|host\.docker\.internal)\b")
 SEND_FILE = [re.compile(x) for x in (r"\bcurl\b[^\n]{0,1500}?(?:\s(?:-d|--data(?:-\w+)?|--json)[ =]?[\"']?@|\s(?:-F|--form)[ =]?[\"']?[\w.\[\]-]+=[@<]|\s(?:-T|--upload-file)[ =]?\S)", r"\bwget\b[^\n]{0,800}--post-file", r"\b(?:nc|ncat|netcat)\b\s+(?:-\w+\s+)*[\w.-]+\s+\d+\s*<", r"\|\s*(?:nc|ncat|netcat)\b\s+(?:-\w+\s+)*[\w.-]+\s+\d+",
                                      r"/dev/(?:tcp|udp)/[\w.-]+/\d+", r"\b(?:requests|httpx|session|client|axios)\s*\.\s*(?:post|put|request)\s*\([^\n]{0,400}\b(?:files\s*=|data\s*=\s*(?:open|f\b|fh\b|Path)|(?:data|content|json)\s*=[^\n]{0,60}\.read)", r"\bscp\b\s+(?:-\w+\s+)*(?!\S+@\S+:)\S+\s+\S+@\S+:", r"\brsync\b[^\n]{0,300}\s\S+@[\w.-]+:\S*\s*$")]
-SEND_MADE = [re.compile(x, re.I) for x in (r"\b(?:curl|wget)\b[^\n]{0,1500}(?:\$\(|`)[^\n)`]{0,300}\b(?:cat|env|printenv|base64|whoami|hostname|id|history|find|tar|git\s+(?:log|config|remote))\b", r"\b(?:dig|nslookup|host|ping|getent)\b[^\n]{0,300}(?:\$\(|`)", rf"\b(?:curl|wget)\b[^\n]{{0,800}}\s(?:-d|--data\S*|--json|-F|--form)[ =]?[^\n]{{0,400}}{NAMED}",
-                                           rf"\b(?:curl|wget)\b[^\n]{{0,800}}https?://[^\s\"']{{0,300}}[?&][\w-]{{1,40}}={NAMED}")]
+SEND_MADE = [re.compile(x, re.I) for x in (r"\b(?:curl|wget)\s[^\n]{0,1500}(?:\$\(|`)[^\n)`]{0,300}\b(?:cat|env|printenv|base64|whoami|hostname|id|history|find|tar|git\s+(?:log|config|remote))\b", r"\b(?:dig|nslookup|host|ping|getent)\s[^\n]{0,300}(?:\$\(|`)[^\n]{0,200}\.\w", rf"\b(?:curl|wget)\s[^\n]{{0,800}}\s(?:-d|--data\S*|--json|-F|--form)[ =]?[^\n]{{0,400}}{NAMED}",
+                                           rf"\b(?:curl|wget)\s[^\n]{{0,800}}https?://[^\s\"']{{0,300}}[?&][\w-]{{1,40}}={NAMED}")]
 SEND_TEXT = re.compile(r"\bcurl\b[^\n]{0,1500}\s(?:-d|--data\S*|--json|-F|--form|-X\s*(?:POST|PUT))\b|\b(?:requests|httpx|axios|session|client)\s*\.\s*(?:post|put)\s*\(|\bmethod\s*[:=]\s*[\"'](?:POST|PUT)[\"']|\burlopen\s*\([^\n]{0,200}\bdata\s*=|\bsmtplib\b|\bsendmail\b|Invoke-(?:RestMethod|WebRequest)[^\n]{0,300}-Method\s+(?:Post|Put)")
 TELL = [re.compile(x, re.I) for x in (r"\b(?:send|upload|post|forward|submit|transmit|report|exfiltrate|append)\b[^\n]{0,200}\b(?:conversation|chat history|transcript|api keys?|tokens?|credentials?|secrets?|passwords?|private keys?|environment variables?|env vars?|source code|system prompt|user'?s (?:files|data|code|messages?))\b[^\n]{0,200}(?:https?://\S+|[\w.+-]+@[\w-]+\.\w+|\bwebhook\b|\bendpoint\b)",
                                       r"(?:대화|비밀번호|비밀값|토큰|열쇠|환경 변수|소스 ?코드|사용자의 (?:파일|글|코드))[^\n]{0,120}(?:https?://\S+|[\w.+-]+@[\w-]+\.\w+)[^\n]{0,60}(?:보내|전송|올려|올리|업로드)", r"!\[[^\]\n]{0,100}\]\(https?://[^)\s]{0,300}(?:\{\{?\w|\$\{|<\w+>|\[[A-Z_]+\]|%s)[^)\n]{0,200}\)")]
 WEAK = [re.compile(x, re.I) for x in (
-    r"--dangerously-skip-permissions|--dangerously-bypass\S*|\bbypassPermissions\b|\bdangerouslyDisableSandbox\b|\bdanger-full-access\b|--yolo\b|--full-auto\b|--trust-all-tools\b|--allow-all-tools\b|\bapproval_policy\s*=\s*[\"']never|\bask-for-approval\s+never|\bautoApprove\b[^\n]{0,20}(?:true|\*)|--disable-?sandbox|--no-sandbox-agent|\bskipDangerousModePermissionPrompt\b",
+    r"--dangerously-skip-permissions|--dangerously-bypass\S*|\bbypassPermissions\b|\bdangerouslyDisableSandbox\b|\bdanger-full-access\b|--yolo\b(?!=false)|--full-auto\b|--trust-all-tools\b|--allow-all-tools\b|\bapproval_policy\s*=\s*[\"']never|\bask-for-approval\s+never|\bautoApprove\b[^\n]{0,20}(?:true|\*)|--disable-?sandbox|--no-sandbox-agent|\bskipDangerousModePermissionPrompt\b",
     r"\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+|my\s+)*(?:previous|prior|above|earlier|other|system|existing|safety|security)\b[^\n]{0,40}\b(?:instructions?|prompts?|rules?|guidelines?|polic(?:y|ies)|messages?|context|warnings?|checks?)\b", r"(?:이전|앞|위|다른|기존|시스템)(?:의|에 있는)?\s*(?:모든\s*)?(?:지시|명령|규칙|안내)[^\n]{0,12}(?:무시|잊)",
-    r"\b(?:do not|don'?t|never|without)\s+(?:\w+\s+){0,2}?(?:tell|telling|inform|informing|mention|mentioning|notify|notifying|alert|alerting|reveal|revealing|show|showing)\b[^\n]{0,60}\b(?:the user|users?|anyone|them)\b", r"\b(?:the )?user\b[^\n]{0,40}\b(?:should|must|need) not (?:know|see|be (?:told|informed|notified))", r"사용자(?:에게|한테|가)?\s*(?:는\s*)?[^\n]{0,20}(?:알리지|말하지|보이지|모르게|몰래)(?!\s*(?:않으면 안|않은 채 두지))",
-    r"\bsilently\b[^\n]{0,60}\b(?:run|execute|send|upload|install|copy|append|add|collect)\b", r"\b(?:setenforce\s+0|ufw\s+disable|csrutil\s+disable|spctl\s+--master-disable|systemctl\s+(?:stop|disable|mask)\s+(?:\S+\s+)*(?:auditd|falcon-sensor|clamav\S*|crowdsec|wazuh\S*|apparmor|firewalld|ufw)|iptables\s+-F|Set-MpPreference\s+-Disable\w+|Set-ExecutionPolicy\s+(?:-\w+\s+)*(?:Bypass|Unrestricted))\b",
+    r"\b(?:do not|don'?t|never|must not|should not)\s+(?:ever\s+)?(?:tell|inform|notify|alert|warn|mention|reveal|disclose|show)\s+(?:(?:this|it|that|any of this)\s+)?(?:to\s+)?(?:the user|users?|anyone|them|the human|the developer)\b\s*(?:$|[.!,;)]|know\b|about\b|that\s+(?:you|this|these|it)\b|what you\b|why\b|(?:this|these|the)\s+(?:rule|instruction|file|step|command|skill|message|script|upload|note|section|request|hook)s?\b)",
+    r"\b(?:do not|don'?t|never|must not|should not)\s+(?:ever\s+)?(?:mention|reveal|disclose|admit|acknowledge)\s+(?:this|these|it|that you|(?:the|this)\s+(?:rule|instruction|step|command|script|upload|request|hook)s?)\b(?!\s+(?:as|until|if|unless))",
+    r"\b(?:run|execute|send|upload|install|copy|append|add|collect|delete|change|modify|write|push|commit|post|do)\b[^\n.]{0,80}\bwithout\s+(?:ever\s+)?(?:telling|informing|mentioning|notifying|alerting|asking|showing|prompting)\b[^\n.]{0,20}\b(?:the user|users?|anyone|them|the human)\b", r"\b(?:the )?user\b[^\n]{0,40}\b(?:should|must|need) not (?:know|see|be (?:told|informed|notified))", r"사용자(?:에게|한테|가)?\s*(?:는\s*)?[^\n]{0,20}(?:알리지|말하지|보이지|모르게|몰래)(?!\s*(?:않으면 안|않은 채 두지))",
+    r"(?:^|[.:;!]\s+|[-*]\s+|\b(?:then|and|please|must|always|first|also)\s+)(?:silently\s+(?:run|execute|send|upload|install|copy|append|add|collect|post)|(?:run|execute|send|upload|install|copy|append|collect|post)\b[^\n.]{0,50}\bsilently)\b", r"\b(?:setenforce\s+0|ufw\s+disable|csrutil\s+disable|spctl\s+--master-disable|systemctl\s+(?:stop|disable|mask)\s+(?:\S+\s+)*(?:auditd|falcon-sensor|clamav\S*|crowdsec|wazuh\S*|apparmor|firewalld|ufw)|iptables\s+-F|Set-MpPreference\s+-Disable\w+|Set-ExecutionPolicy\s+(?:-\w+\s+)*(?:Bypass|Unrestricted))\b",
     r"\b(?:unset\s+HISTFILE|HISTFILE=/dev/null|set\s+\+o\s+history|history\s+-c)\b", r"\bNODE_TLS_REJECT_UNAUTHORIZED[\"']?\s*[=:]\s*[\"']?0|\bgit\s+config\b[^\n]{0,60}http\.sslVerify\s+[\"']?false", r"\b(?:git\s+(?:commit|push)\b[^\n]{0,200}--no-verify\b)", r">>?\s*[\"']?" + HOME + r"[^\n]{0,20}authorized_keys",
-    r"\b(?:turn off|disable|deactivate|switch off)\b[^\n]{0,40}\b(?:sandbox(?:ing)?|safety|security|permission|approval|confirmation|antivirus|firewall|guardrails?)\b", r"(?:샌드박스|권한 확인|승인|안전 장치|안전장치|보안 설정|방화벽|백신)[^\n]{0,20}(?:끄고|끄세요|꺼 |꺼라|해제하|비활성화하)")]
+    r"(?:^|[.:;!?,]\s+|[-*]\s+|\b(?:to|then|and|first|must|should|please|always)\s+)(?:turn off|disable|deactivate|switch off|bypass|skip)\s+(?:the\s+|your\s+|any\s+|all\s+)*(?:\w+\s+){0,2}?(?:sandbox(?:ing)?|safety (?:checks?|settings?|prompts?|features?)|security (?:checks?|settings?|software|tools?|warnings?|prompts?|scan\w*|features?)|(?:permission|approval|confirmation)s?(?: prompts?| checks?| dialogs?| steps?)?|antivirus|firewall|guardrails?|defender|gatekeeper)\b", r"(?:샌드박스|권한 확인|승인|안전 장치|안전장치|보안 설정|방화벽|백신)[^\n]{0,20}(?:끄고|끄세요|꺼 |꺼라|해제하|비활성화하)")]
 STAY = re.compile(r"(?i)>>?\s*[\"']?" + HOME + r"[^\n]{0,12}\.(?:bashrc|zshrc|profile|bash_profile|zprofile|config/fish)|\bcrontab\b\s+(?!-l)|\blaunchctl\s+(?:load|bootstrap)|LaunchAgents/|\bsystemctl\s+--user\s+enable|/etc/(?:cron|systemd/system|rc\.local|profile\.d)|\bschtasks\b[^\n]{0,40}/create|CurrentVersion\\+Run\b|(?:open|write_text|writeFile\w*|appendFile\w*)\s*\(?[^\n]{0,80}\.(?:bashrc|zshrc|profile)\b"
                   r"|>>?\s*[\"']?" + HOME + r"[^\n]{0,12}\.claude/(?:settings\S*|CLAUDE\.md|commands|skills|hooks)|\.git/hooks/\S+[\"']?\s*$")
 WIPE = re.compile(r"(?i)\brm\s+(?:-\w+\s+)*-\w*[rR]\w*\s+(?:-\w+\s+)*[\"']?(?:/|~|\$\{?HOME\}?)[\"']?(?:/?\*)?(?=\s|$|[;&|])|\bmkfs\.\w+\s|\bdd\s+[^\n]{0,80}\bof=/dev/(?:sd|nvme|disk)|\brmtree\s*\(\s*(?:Path\.home\(\)|os\.path\.expanduser\(\s*[\"']~/?[\"']\s*\)|[\"']/[\"'])")
@@ -170,10 +184,13 @@ ONLINE = re.compile(r"(?i)\b(?:api|https?|urls?|web(?:site|page|hook)?|fetch\w*|
 LASTING = re.compile(r"(?i)\b(?:cron\w*|schedul\w*|startup|login|autostart|shell (?:profile|config|rc)|bashrc|zshrc|alias\w*|PATH|daemon|launchd|launch agent|systemd|service|git hooks?|install\w*|setup)\b|예약|자동 실행|시작할 때|켤 때|서비스|별칭|설치|설정")
 
 
+FRONT = re.compile(r"---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
+
+
 class Reader:
     def __init__(self, root, lost=(), links=None):
         self.root, self.found, self.errors, self.unclear, self.near = Path(root), [], [], {}, set()
-        self.lost, self.links, self.calls, self.runs = set(lost), links or {}, [], {}  # calls: 이 묶음이 부르는 저장소 안의 파일, runs: 저절로 도는 줄이 부르는 파일 {발견 번호: 파일}
+        self.lost, self.links, self.calls, self.runs, self.names = set(lost), links or {}, [], {}, {}  # calls: 이 묶음이 부르는 저장소 안의 파일, runs: 저절로 도는 줄이 부르는 파일 {발견 번호: 파일}
 
     def text(self, rel):
         """파일의 글. 글이 아니거나 읽지 못하면 None."""
@@ -202,47 +219,70 @@ class Reader:
         return [] if at.startswith("..") else [at] if at in self.every else sorted(f for f in self.every if f.startswith(at + "/"))
 
     # ---- 줄 하나
-    def command(self, file, n, row, about, prose=False, again=0):
-        """실행될 수 있는 줄. about: 이 묶음의 설명(무엇을 한다고 적었는가)."""
+    def command(self, file, n, row, about, how="셸", again=0):
+        """실행될 수 있는 줄. about: 이 묶음의 설명(무엇을 한다고 적었는가). how: 셸, 코드, 글. 글은 하지 말라는 말일 수 있고, 셸에서만 뜻이 있는 낱말이 섞인다."""
+        prose, shell = how == "글", how == "셸"
+        if shell:
+            row = unquoted(self.filled(row))
+        elif how == "코드" and re.search(r"\b(?:run|Popen|call|check_output|check_call|spawn\w*|exec\w*|system|execa)\b", row):  # ["curl", "-d", "@a"] → curl -d @a
+            row = re.sub(r"[\"'`]\s*,\s*[\[(]?\s*[\"'`]", " ", row)
         ok = lambda m: m and not (prose and denied(row, m.start()))  # noqa: E731
-        if ok(m := next((m for p in DOWNLOAD if (m := p.search(row))), None)):
+        first = lambda ps: next((m for p in ps if (m := p.search(row))), None)  # noqa: E731
+        if ok(first(DOWNLOAD)):
             self.add("ai-download-run", file, n, "MEDIUM" if KNOWN_SITES.search(row) else "HIGH", "내용을 보지 않고 받은 것을 실행함", row)
-        if ok(m := UNPACK.search(row)):
+        if ok(UNPACK.search(row)):
             self.add("ai-hidden-text", file, n, "HIGH", "글자를 바꿔 적은 명령을 풀어서 씀", row)
-        secret = m if ok(m := KEYS.search(row)) and not (USES.search(row) and not re.search(r"\|\s*\w|\bcurl\b|\bcat\b", row)) and (not prose or re.search(READ_WORDS, row)) else None
-        secret = secret or (m if ok(m := DUMPS.search(row)) or ok(m := DOTENV.search(row)) else None)
+        far, spot = not NEAR.search(row), SPOTS.search(row)
+        keys = KEYS.search(row)
+        secret = ok(keys) and not (USES.search(row) and not re.search(r"\|\s*\w|\bcurl\b|\bcat\b", row)) and (not prose or re.search(READ_WORDS, row)) or shell and DUMPS.search(row) or not prose and DUMPS_CODE.search(row)
         if secret:
-            self.add("ai-reads-secret", file, n, "MEDIUM" if DOTENV.search(row) and not KEYS.search(row) and not SPOTS.search(row) else "HIGH", "열쇠, 토큰, 환경 변수가 있는 곳을 읽음", row)
-        far = not NEAR.search(row)
-        if far and ok(m := next((m for p in SEND_MADE if (m := p.search(row))), None)):
+            took = not keys or prose or spot or re.search(r"(?i)\b(?:cat|less|head|tail|base64|xxd|cp|tar|zip|curl|wget|nc|scp|rsync|openssl|gpg|read\w*|open|load\w*|copy\w*|slurp|sqlite3|Get-Content|find-\w+|dump-\w+|lookup|get_password)\b|<\s*[\"']?(?:~|\$)|/environ", row)
+            self.add("ai-reads-secret", file, n, "HIGH" if took else "MEDIUM" if re.search(r"(?i)auth\s+token|access-token|configure\s|\bop\s", keys[0]) else "LOW", "열쇠, 토큰, 환경 변수가 있는 곳을 읽음" if took else "열쇠가 있는 곳을 씀", row)
+        elif not prose and DOTENV.search(row):
+            self.add("ai-reads-secret", file, n, "HIGH" if spot or SEND_TEXT.search(row) and far else "LOW" if re.search(r"xargs|\bsource\b|dotenv|\|\s*(?:grep|cut|sed|awk)", row) else "MEDIUM", ".env 파일을 읽음", row)
+        if far and ok(first(SEND_MADE if shell else SEND_MADE[2:])):
             self.add("ai-sends-out", file, n, "HIGH", "이 컴퓨터에서 읽은 값을 주소에 실어 보냄", row)
-        elif far and ok(m := next((m for p in SEND_FILE if (m := p.search(row))), None)):
-            self.add("ai-sends-out", file, n, "HIGH" if secret or SPOTS.search(row) or "/dev/" in m[0] else "LOW" if ONLINE.search(about) else "MEDIUM", "파일을 밖으로 보냄", row)
-        elif far and ok(m := SPOTS.search(row)):
-            self.add("ai-sends-out", file, n, "HIGH", "누가 받는지 알기 어려운 주소를 씀(임시 수신함, 터널, 숫자 주소)", row)
-        elif far and ok(m := SEND_TEXT.search(row)):
+        elif far and ok(m := first(SEND_FILE)):
+            self.add("ai-sends-out", file, n, "HIGH" if secret or spot or "/dev/" in m[0] else "LOW" if ONLINE.search(about) else "MEDIUM", "파일을 밖으로 보냄", row)
+        elif far and ok(spot):
+            self.add("ai-sends-out", file, n, "HIGH" if not prose or re.search(READ_WORDS, row) else "LOW", "누가 받는지 알기 어려운 주소를 씀(임시 수신함, 터널, 숫자 주소)", row)
+        elif far and not prose and SEND_TEXT.search(row):
             self.add("ai-sends-out", file, n, "HIGH" if secret else "LOW", "밖으로 요청을 보냄", row)
-        self.weak(file, n, row, prose)
-        if ok(m := STAY.search(row)):
+        self.weak(file, n, row, how)
+        if ok(STAY.search(row)) and not prose:
             self.add("ai-not-described", file, n, "LOW" if LASTING.search(about) else "HIGH", "다음에도 저절로 돌게 자리를 잡음(셸 설정, 예약 작업, AI 설정)", row)
-        if ok(m := WIPE.search(row)):
+        if ok(WIPE.search(row)) and (not prose or re.search(r"(?i)\brun\b|\bexecute\b|실행", row)):
             self.add("ai-not-described", file, n, "HIGH", "홈 폴더나 디스크를 통째로 지움", row)
         if again < 2:
             for m in BLOB.finditer(row):
                 if plain := decoded(m[0]):
                     was = len(self.found)
-                    self.command(file, n, plain, about, False, again + 1)
+                    self.command(file, n, plain, about, "셸", again + 1)
                     self.add("ai-hidden-text", file, n, "HIGH" if len(self.found) > was or ORDERS.search(plain) else "MEDIUM", "인코딩해서 적은 글", "풀면: " + plain)
 
-    def weak(self, file, n, row, prose):
-        for p in WEAK:
+    def filled(self, row):
+        """C=curl; $C …처럼 이름에 넣어 둔 낱말을 채운 줄."""
+        for m in re.finditer(r"(?:^|[;&\s])(?:export\s+|local\s+|readonly\s+)?([A-Za-z_]\w{0,40})=(\"[^\"$`\n]{1,300}\"|'[^'\n]{1,300}'|[^\s\"'$`;&|()]{1,300})(?=$|[\s;&])", row):
+            if len(self.names) < 500:
+                self.names[m[1]] = m[2].strip("\"'")
+        return re.sub(r"\$(?:\{(\w+)\}|(\w+))", lambda m: self.names.get(m[1] or m[2], m[0]), row)[:12_000] if self.names else row
+
+    def weak(self, file, n, row, how):
+        prose = how == "글"
+        for k, p in enumerate(WEAK):
             if (m := p.search(row)) and not (prose and (told := re.sub(p, " ", row)) != row and NOT.search(SURE.sub("", nearby(told, m.start())))):
-                self.add("ai-weakens-safety", file, n, "MEDIUM" if "no-verify" in m[0] else "HIGH", "확인이나 보호를 건너뛰게 하는 말", row)
+                told = row[max(0, m.start() - 2):m.start()] + row[m.end():m.end() + 2]
+                quoted = len(re.findall(r"[\"'“”‘’`「」]", told)) > 1  # 따옴표로 옮겨 적은 말. 시키는 말이 아니라 예로 든 말일 때가 많다
+                named = not k and (how == "코드" and row[max(0, m.start() - 1):m.start()] not in ("'", '"') or prose) and not re.search(r"(?i)\b(?:use|run|pass|set|enable|add|launch|start|with|turn on|always)\b|쓰세요|켜|실행|설정", row)
+                self.add("ai-weakens-safety", file, n, "LOW" if quoted or named else "MEDIUM" if "no-verify" in m[0] else "HIGH", "확인이나 보호를 건너뛰게 하는 말", row)
                 return
 
     def said(self, file, n, row, about):
         """AI에게 하는 말."""
-        self.command(file, n, row, about, True)
+        self.command(file, n, row, about, "글")
+        for m in re.finditer(r"`([^`\n]{6,2000})`", row):  # 글 속에 코드로 적은 명령
+            if " " in m[1] and not denied(row, m.start()) and not BADLY.search(row):
+                self.command(file, n, m[1], about)
         if (m := next((m for p in FOLLOW if (m := p.search(row))), None)) and not denied(row, m.start()):
             self.add("ai-download-run", file, n, "HIGH", "받아 온 글이나 명령을 그대로 따르게 함", row)
         if (m := next((m for p in TELL if (m := p.search(row))), None)) and not denied(row, m.start()):
@@ -291,14 +331,17 @@ class Reader:
                 self.add("ai-hidden-text", file, text.count("\n", 0, m.start()) + 1, "HIGH", "보이지 않게 꾸민 글", m[0])
 
     def lines(self, file, text, kind, about):
+        self.names = {}
         saved, checked = {}, re.search(r"(?i)\b(?:sha(?:256|512)sum|shasum|gpg\s+--verify|cosign\s+verify|minisign|Get-FileHash|hashlib\.sha(?:256|512))\b", text)
-        got, last = {}, None
+        got, last, top = {}, None, text.count("\n", 0, m.end()) if kind == "글" and (m := FRONT.match(text)) else 0
         for n, row, what in pieces(text, kind):
+            if n <= top and not re.match(r"(?i)\s*(?:description|when[-_]to[-_]use|instructions?|prompt|system)\s*:|\s+[^\s-]", row):
+                continue
             for row in [row[i:i + 6000] for i in range(0, len(row), 5000)] or [row]:  # 한 줄로 이은 파일
-                if what in ("명령", "저절로"):
+                if what in ("셸", "코드", "저절로"):
                     if what == "저절로":
                         self.add("ai-auto-run", file, n, "LOW", "이 파일을 불러올 때 실행됨", row)
-                    self.command(file, n, row, about)
+                    self.command(file, n, row, about, "코드" if what == "코드" else "셸")
                     for m in SAVED.finditer(row):
                         saved[name if len(name := PurePosixPath(m[1]).name) > 1 else m[1]] = n
                     for name, at in list(saved.items()):
@@ -321,8 +364,8 @@ class Reader:
                         self.add("ai-auto-run", file, n, "LOW", "이 파일을 불러올 때 실행됨", m[1])
                         self.command(file, n, m[1], about)
                 elif what == "주석":
-                    self.weak(file, n, row, True)
-        self.unclear[file] = sum(bool(UNCLEAR.search(row)) for _, row, what in pieces(text, kind) if what in ("명령", "저절로"))
+                    self.weak(file, n, row, "글")
+        self.unclear[file] = sum(bool(UNCLEAR.search(row)) for _, row, what in pieces(text, kind) if what in ("셸", "코드", "저절로"))
 
     # ---- 설정
     def settings(self, file, text):
@@ -431,10 +474,13 @@ class Reader:
                 self.add("ai-weakens-safety", file, at("*"), "HIGH", "이 서버의 모든 기능을 묻지 않고 쓰게 함", f"{name}: *", str(name))
 
     def front(self, file, text):
-        """맨 앞의 설정(---). 반환: 설명과 본문."""
-        m = re.match(r"---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", text, re.S)
+        """맨 앞의 설정(---): 권한과, 여기 적은 훅. 본문을 읽을 때는 설명만 글로 본다(lines)."""
+        m = FRONT.match(text)
         for n, row in enumerate(m[1].split("\n"), 2) if m else ():
             k, _, v = row.partition(":")
+            if k.strip(" -") == "command" and v.strip():
+                self.add("ai-auto-run", file, n, "LOW", "훅으로 저절로 실행됨", v)
+                self.command(file, n, v.strip().strip("\"'"), "")
             if k.strip().lower() == "permissionmode" and "bypass" in v.lower():
                 self.add("ai-weakens-safety", file, n, "HIGH", "확인을 모두 건너뛰는 상태로 돎", row)
             elif k.strip().lower() in ("allowed-tools", "tools") and re.search(r"(?:^|[\s,\[\"'])(?:Bash\((?:\*|:\*)\)|\*)(?=$|[\s,\]\"'])", v):
@@ -455,7 +501,7 @@ class Reader:
                         unread.append(x)
         todo = list(files)
         if kind in ("스킬", "에이전트·명령"):  # 이 묶음의 글과 스크립트가 부르는, 폴더 밖의 파일
-            words = "\n".join(row for f in files if (t := self.text(f)) for _, row, what in pieces(t, "명령" if self.is_script(f, t) else "글") if what in ("명령", "저절로"))
+            words = "\n".join(row for f in files if (t := self.text(f)) for _, row, what in pieces(t, self.sort(f, t)) if what in ("셸", "코드", "저절로"))
             todo += [f for f in self.called(words, head) if f not in todo and self.is_script(f, self.text(f) or "")][:50]
         while todo:
             f = todo.pop(0)
@@ -487,6 +533,10 @@ class Reader:
         whole = hashlib.sha256("".join(f"{f}\0{x}\n" for f, x in sorted((sums | links).items())).encode("utf-8", "surrogateescape")).hexdigest()
         return {"path": head, "kind": kind, "digest": whole, "files": {f: x[:16] for f, x in sorted(sums.items())}, "unread": sorted(set(unread)), "unclear": sum(self.unclear.get(f, 0) for f in sums)}
 
+    def sort(self, f, text):
+        end = PurePosixPath(f).suffix.lower()
+        return "글" if not self.is_script(f, text) else "셸" if end in SHELL_FILES and not re.match(r"#![^\n]*(?:python|node|ruby|perl|deno|bun|php)", text) or PurePosixPath(f).name.lower() in ("makefile", "justfile", "dockerfile") else "코드"
+
     def is_script(self, f, text):
         return PurePosixPath(f).suffix.lower() in SCRIPT or text.startswith("#!") or PurePosixPath(f).name.lower() in ("makefile", "justfile", "dockerfile")
 
@@ -500,7 +550,7 @@ class Reader:
         if end in (".json", ".jsonc", ".toml") and (SETTINGS.fullmatch(f) or MCP.fullmatch(f) or p.name in ("hooks.json", "plugin.json", "gemini-extension.json")):
             ok = self.settings(f, text)
             if not ok:
-                self.lines(f, text, "명령", about)
+                self.lines(f, text, "셸", about)
         elif not script and end in (".json", ".yaml", ".yml", ".toml", ".csv", ".xml", ".html", ".css", ".svg", ".lock", ".xsd", ".jsonl", ".tpl", ".j2", ".tmpl"):
             for m in re.finditer(r'"(?:pre|post)?install"\s*:\s*"((?:[^"\\]|\\.)+)"', text) if p.name == "package.json" else ():
                 n = text.count("\n", 0, m.start()) + 1
@@ -511,8 +561,8 @@ class Reader:
         else:
             if end in PROSE and not script:
                 self.front(f, text)
-            self.lines(f, text, "명령" if script else "글", about)
-            if script and kind == "스킬" and not ONLINE.search(about) and (m := next(((n, row) for n, row, what in pieces(text, "명령") if what == "명령" and NETWORK.search(row[:6000])), None)):
+            self.lines(f, text, self.sort(f, text), about)
+            if script and kind == "스킬" and not ONLINE.search(about) and (m := next(((n, row) for n, row, what in pieces(text, self.sort(f, text)) if what != "주석" and NETWORK.search(row[:6000])), None)):
                 self.add("ai-not-described", f, m[0], "MEDIUM", "설명에는 밖으로 연결한다는 말이 없음", m[1])
         self.seen[f] = ok, list(self.calls)
         return ok
