@@ -21,7 +21,7 @@ CHECK = {"C1": "목표 소스에서 제거", "C2": "기존 인증정보 폐기·
 CHECK_STATE = {"PASS": "충족", "FAIL": "미충족", "PARTIAL": "일부 충족", "NOT_TESTED": "미검증", "NOT_APPLICABLE": "적용 제외"}
 KIND = {"source_scan": "소스 점검", "history_scan": "이력 점검", "image_scan": "이미지 점검", "deploy": "배포", "verify": "재검증", "rotation": "교체",
         "exposure": "노출 범위", "regression": "회귀 시험", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
-CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "수정 버전이 있는 심각한 취약점", 4: "나머지"}
+CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "매우 높은 문제나 수정 버전이 있는 심각한 취약점", 4: "나머지"}
 STATED = {"rotated": "교체했다는 것은 사람이 적은 기록입니다. 옛 값이 정말 폐기됐는지는 확인하지 않았습니다."}  # 판정의 바탕(basis)이 진술일 때 화면과 보고서가 함께 적는 말
 OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-db-open-to-world",
                "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open", "k8s-service-open"}
@@ -100,6 +100,8 @@ def klass(f):
         return 2
     if f.get("severity") in ("CRITICAL", "HIGH") and (f["category"] == "vuln" and f.get("fixed") or f["category"] == "outside"):  # outside: 사람이 실제 문제로 확인한 것만 온다
         return 3
+    if f.get("severity") == "CRITICAL" and not later(f):  # 고칠 버전이 없어도, 사람이 확인한 높음에 밀려 말없이 사라지지 않게
+        return 3
     return 4
 
 
@@ -119,14 +121,14 @@ def rank(f):
 
 
 def tasks(findings, limit=5):
-    """먼저 할 일. 고정 규칙: 노출된 비밀값 → 인터넷에 열린 DB·관리 기능 → 수정 버전이 있거나 사람이 확인한 심각한 문제 → 나머지.
+    """먼저 할 일. 고정 규칙: 노출된 비밀값 → 인터넷에 열린 DB·관리 기능 → 매우 높은 문제, 수정 버전이 있거나 사람이 확인한 심각한 문제 → 나머지.
     같은 순서에서는 심각도, 그다음 사람이 확인한 것이 먼저다. 확인하지 않은 경고의 수가 확인한 문제를 밀어내지 않는다."""
     groups = defaultdict(list)
     for f in sorted(findings, key=lambda f: f["key"]):  # 넣은 차례가 제목과 순서를 바꾸지 않게
         if f.get("status") in CLOSED or aside(f):
             continue
         k = klass(f)
-        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 and f["category"] == "vuln" else (k, f["category"] == "outside", bool(f.get("broke")), f["tool"], f["rule"], later(f))
+        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 and f["category"] == "vuln" and f.get("fixed") else (k, f["category"] == "outside", bool(f.get("broke")), f["tool"], f["rule"], later(f))
         groups[key].append(f)
     out = []
     for key, fs in groups.items():
@@ -140,7 +142,7 @@ def tasks(findings, limit=5):
             title = f"노출된 비밀값 {len(known)}개의 값 교체" + (f" (원문이 가려진 다른 도구 결과 {len(masked)}건 포함)" if masked else "")
             if all(f.get("test") for f in fs):
                 title += ". 모두 시험 코드에 있음: 지어낸 값이면 오탐으로 처리하세요"
-        elif k == 3 and not sure:
+        elif k == 3 and f0["category"] == "vuln" and f0.get("fixed"):
             fixed = sorted({f["fixed"] for f in fs})
             title = f"{f0['package']} {f0['installed']} → {fixed[-1]} 이상으로 올리기 (취약점 {len(fs)}건)"
             where = sorted({f["file"] for f in fs if f.get("file")})

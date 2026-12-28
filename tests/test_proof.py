@@ -208,3 +208,41 @@ def test_a_fix_that_fails_its_test_is_a_task_but_not_called_confirmed(web, monke
     assert len(by) == 2 and by[True]["confirmed"] and not by[False]["confirmed"]
     assert "고친 버전에서" in by[False]["reason"] and "사람이" not in by[False]["reason"] + by[False]["title"]
     assert got["confirmed"] == {"all": 1, "below": 0}
+
+
+def convert(tmp_path, capsys, test, texts, run=None, code=(200, 403)):
+    """진짜 pytest를 고치기 전과 뒤에 돌려 그 시험의 기록 하나를 만든다. texts: {시험 파일: 글}, run: 돌릴 파일(없으면 모두)."""
+    import subprocess
+    import sys
+
+    from scripts import regression_evidence as R
+    args = ["--project", "shop", "--tool", TOOL, "--rule", "access-control", "--test", test]
+    for d, c, commit, flag in zip(("old", "new"), code, (OLD, NEW), ("--before", "--after")):
+        for name, text in texts.items():
+            (tmp_path / d / name).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / d / name).write_text(text)
+        (tmp_path / d / "shop.py").write_text(f"def read():\n    return {c}\n")
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *(run or texts), f"--junitxml={tmp_path / d}.xml"], cwd=tmp_path / d, env={"PYTHONPATH": ".", "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True)
+        args += [flag, f"{tmp_path / d}.xml", commit, str(tmp_path / d / test.split("::")[0])]
+    R.main(args)
+    return json.loads(capsys.readouterr().out)["records"][0]
+
+
+TWO = "from shop import read\n\n\nclass TestA:\n    def test_x(self):\n        assert read() > 0\n\n\nclass TestB:\n    def test_x(self):\n        assert read() == 403\n"
+
+
+def test_the_result_of_another_class_is_not_borrowed(tmp_path, capsys):
+    """이름이 같은 다른 클래스의 실패를 가져오면 아무것도 증명하지 않는 시험이 증명이 된다."""
+    from prism import proof
+    a = convert(tmp_path, capsys, "tests/test_o.py::TestA::test_x", {"tests/test_o.py": TWO})
+    assert a["before"]["outcome"] == "passed" and proof.sort(a)[0] == "same"
+    b = convert(tmp_path, capsys, "tests/test_o.py::TestB::test_x", {"tests/test_o.py": TWO})
+    assert proof.sort(b)[0] == "proven" and a["before"]["digest"] != b["before"]["digest"]
+
+
+def test_the_result_of_another_folder_or_an_unclear_name_is_refused(tmp_path, capsys):
+    body = "from shop import read\n\n\ndef test_x():\n    assert read() == 403\n"
+    with pytest.raises(SystemExit, match="결과가 없음"):  # a의 시험은 돌리지 않았고, 이름이 같은 b의 것만 돌렸다
+        convert(tmp_path, capsys, "a/test_o.py::test_x", {"a/test_o.py": body, "b/test_o.py": body}, run=["b/test_o.py"])
+    with pytest.raises(SystemExit, match="하나가 아님"):  # 같은 이름을 두 번 적은 파일
+        convert(tmp_path, capsys, "c/test_o.py::test_x", {"c/test_o.py": body + body[23:]})

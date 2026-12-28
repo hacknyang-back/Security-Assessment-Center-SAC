@@ -26,20 +26,25 @@ def body(path, name):
     raw = Path(path).read_bytes()
     if Path(path).suffix != ".py":
         return raw
-    for n in ast.walk(ast.parse(raw)):
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == name:
-            top = min([n.lineno, *(d.lineno for d in n.decorator_list)])
-            return b"\n".join(raw.splitlines()[top - 1:n.end_lineno])
-    sys.exit(f"{path}에 {name}이(가) 없음")
+    here = [ast.parse(raw)]
+    for part in name.split("::"):  # 클래스 안의 시험은 그 클래스 안에서만 찾는다. 이름이 같은 다른 시험을 고르지 않게
+        here = [n for h in here for n in h.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.name == part]
+    if len(here) != 1:
+        sys.exit(f"{path}에 {name}이(가) {len(here)}개: 하나가 아님")
+    top = min([here[0].lineno, *(d.lineno for d in here[0].decorator_list)])
+    return b"\n".join(raw.splitlines()[top - 1:here[0].end_lineno])
 
 
 def side(xml, commit, path, test, env):
-    file, _, name = test.partition("::")
-    name = name.split("::")[-1]
-    stem, root = Path(file).stem, ET.parse(xml).getroot()
-    cases = [c for c in root.iter("testcase") if (c.get("name") == name or c.get("name", "").startswith(name + "[")) and (not file.endswith(".py") or stem in c.get("classname", "").split("."))]
+    file, _, full = test.partition("::")
+    root, py = ET.parse(xml).getroot(), file.endswith(".py")
+    *classes, name = full.split("::") if py else [full]
+    place = ".".join([*Path(file).with_suffix("").parts, *classes])  # pytest가 classname에 적는 모양. 폴더나 클래스가 다르면 이름이 같아도 다른 시험이다
+    cases = [c for c in root.iter("testcase") if (c.get("classname") == place and c.get("name", "").split("[")[0] == name if py else c.get("name") == name)]
     if not cases:
         sys.exit(f"{xml}에 {test}의 결과가 없음")
+    if not py and len(cases) > 1:
+        sys.exit(f"{xml}에 이름이 {test}인 결과가 {len(cases)}개: 하나가 아님")
     marks = [(k, c.find(k)) for k in KINDS for c in cases if c.find(k) is not None]
     kind, mark = marks[0] if marks else (None, None)  # 여러 값으로 도는 시험은 가장 나쁜 것 하나로 본다
     said = ""
@@ -47,7 +52,7 @@ def side(xml, commit, path, test, env):
         said = mark.get("message") or ""
         if m := re.search(r"^\s*cause: ((?:\w+Error)\b.*)", mark.text or "", re.M):  # node:test는 오류의 종류를 글 안에만 적는다
             said = f"{m[1]} {said}"
-    return {"commit": commit, "digest": sha(body(path, name)), "file_digest": sha(Path(path).read_bytes()), "outcome": OUTCOME[kind], **({"message": said[:2000]} if said else {}), **({"env": env} if env else {})}, root
+    return {"commit": commit, "digest": sha(body(path, full)), "file_digest": sha(Path(path).read_bytes()), "outcome": OUTCOME[kind], **({"message": said[:2000]} if said else {}), **({"env": env} if env else {})}, root
 
 
 def when(xml, root):

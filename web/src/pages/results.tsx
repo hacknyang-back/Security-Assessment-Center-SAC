@@ -62,7 +62,7 @@ export default function ResultsPage() {
         {canWrite && r.run.input?.commit && <a className="hn-btn" href={to('scope', { run: id })}>이 점검으로 범위 정하기</a>}
       </Head>
       {r.run.status !== 'ok' && <Note tone="warn">이 점검은 {RUN_LABEL[r.run.status]} 상태입니다. 아래 "확인하지 못한 것"을 함께 보세요.</Note>}
-      <Panel title="먼저 할 일" meta="정해 둔 순서: 노출된 비밀값, 인터넷에 열린 DB와 관리 기능, 수정 버전이 있거나 사람이 확인한 심각한 문제, 나머지" flush>
+      <Panel title="먼저 할 일" meta="정해 둔 순서: 노출된 비밀값, 인터넷에 열린 DB와 관리 기능, 매우 높은 문제와 수정 버전이 있거나 사람이 확인한 심각한 문제, 나머지" flush>
         {r.tasks.length ? <ol className="tasks">{r.tasks.map((t, i) => (
           <li key={i} data-class={t.class}><details open={i === 0}><summary><b>{t.title}</b>{t.confirmed && <> <span className="hn-badge err">사람이 확인함</span></>}{t.learn.some(v => v.exploited) && <> <span className="hn-badge err">실제 공격에 쓰임</span></>}<small>{t.reason}</small></summary>
             {t.where.length > 0 && <p className="where">{t.where.map(w => (/[가-힣]/.test(w) ? <span key={w}>{w}</span> : <code key={w}>{w}</code>))}</p>}{t.learn.length > 0 && <p className="learns">{t.learn.map(v => <LearnLink key={v.cve} v={v} short />)}</p>}<ExplainBox e={t.explain} /></details></li>))}</ol>

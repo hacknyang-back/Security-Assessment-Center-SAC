@@ -58,7 +58,24 @@ def test_results_tell_how_many_confirmed_problems_are_below(web, monkeypatch):
     assert web("GET", f"{P}/scans/{rid}/results")["tasks"][0]["confirmed"] and next(y for y in rows(web, P) if y["id"] == x["id"])["state"] == "back"
 
 
+@pytest.mark.parametrize("worst", [dep(99, "CRITICAL", fixed=None), dep(99, "CRITICAL", category="config", rule="AWS-9999", package=None, fixed=None)])
+def test_an_unreviewed_critical_without_a_fix_is_not_pushed_out_by_confirmed_ones(worst):
+    """확인된 높음이 다섯이어도, 고칠 버전이 아직 없는 미확인 '매우 높음'이 말없이 사라지면 안 된다."""
+    top = F.tasks([worst] + [sure(rule=f"r{n}", n=n) for n in range(5)])
+    assert (top[0]["severity"], top[0]["confirmed"]) == (4, False) and [t["confirmed"] for t in top[1:]] == [True] * 4
+    late = F.tasks([worst | {"category": "code", "test": True}] + [sure(rule=f"r{n}", n=n) for n in range(5)])
+    assert all(t["confirmed"] for t in late)  # 시험 코드의 것은 뒤에 둔다
+
+
 # ---------------- AI 스킬 검사의 범위
+@pytest.mark.parametrize("line,seen", [
+    ("os.system(json.loads(base64.b64decode(p))['c'])", True), ("d = json.loads(base64.b64decode(p))", True), ("exec(json.loads(raw.decode())['cmd'])", True), ("subprocess.run(json.loads(raw.decode())['cmd'])", True),
+    ("d = json.loads(raw.decode())", False), ("d = json.loads(out.stdout.decode())", False)])
+def test_reading_json_is_not_hiding_but_running_it_still_is(line, seen):
+    from prism import skills
+    assert bool(skills.UNPACK.search(line)) is seen
+
+
 @need_tools
 def test_test_code_named_by_an_instruction_file_waits_behind_product_code(tmp_path):
     """지시 파일이 시험을 돌리라고 적었다고 시험 코드의 줄이 제품의 문제와 같은 자리에 오지 않는다. 지우지는 않는다. 스킬 안의 tests 폴더는 그대로 앞이다."""
