@@ -44,6 +44,15 @@ def test_word_and_silence_are_not_a_confirmation(web):
     assert rows(web, P)[0]["proof"]["key"] == "none" and "시험 근거 없음" in web("GET", f"{P}/report").text
 
 
+def test_prism_says_its_own_scan_cannot_close_an_outside_problem(web, monkeypatch):
+    P = project(web)
+    put(web, P, doc(result()), commit=OLD)
+    web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": "confirmed", "reason": "읽음"})
+    before = trust(web, P)
+    run_scan(web, P, monkeypatch, report())
+    assert trust(web, P) == before and before["state"] == "action" and "Prism의 점검으로는 확인할 수 없음" in before["note"]
+
+
 def test_a_real_fix_with_its_test_is_ready_and_says_what_that_means(web):
     P = claimed(web)
     bring(web, P, "ci.json", evidence(GOOD))
@@ -65,6 +74,8 @@ CASES = {
     "없는 인자": (side("failed", OLD, "TypeError: read() got an unexpected keyword argument 'user'"), side("passed", NEW), "absent"),
     "인자 수": (side("failed", OLD, "TypeError: read() takes from 2 to 3 positional arguments but 4 were given"), side("passed", NEW), "absent"),
     "불러오지 못함": (side("failed", OLD, "ImportError: cannot import name 'x' from 'shop'"), side("passed", NEW), "absent"),
+    "없는 함수(Node)": (side("failed", OLD, "TypeError: m.owner is not a function m.owner is not a function"), side("passed", NEW), "absent"),
+    "기대가 다름(Node)": (side("failed", OLD, "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: 420 !== 384"), side("passed", NEW), "proven"),
     "준비 실패": (side("error", OLD, 'failed on setup with "AssertionError: assert 1 == 2"'), side("passed", NEW), "not_run"),
     "없는 주소": (side("failed", OLD, "assert 404 == 200"), side("passed", NEW), "unsure"),
     "화면을 기다리다 끝남": (side("failed", OLD, "AssertionError: Locator expected to be visible\nError: element(s) not found"), side("passed", NEW), "unsure"),
@@ -145,3 +156,29 @@ def test_a_backup_keeps_the_proof(web):
     raw = web("GET", f"{P}/backup").content
     new = web("POST", "/api/restore", files={"file": ("b.zip", raw)}, data={"name": "되돌림", "save": "true"})
     assert rows(web, f"/api/projects/{new['id']}")[0]["proof"]["key"] == "proven"
+
+
+def test_two_real_pytest_runs_become_one_record(web, tmp_path, capsys):
+    """진짜 pytest를 두 번 돌려 바꾼 파일이 그대로 들어가고, 시험 글이 달라지면 근거가 되지 않는다."""
+    import subprocess
+    import sys
+
+    from scripts import regression_evidence as R
+    name, xml = "tests/test_orders.py", lambda d: str(tmp_path / f"{d}.xml")
+    body = "from shop import read\n\n\ndef test_owner():\n    assert read('kim', 'lee') == 403\n"
+    for d, code in (("old", 200), ("new", 403)):
+        (tmp_path / d / "tests").mkdir(parents=True)
+        (tmp_path / d / "shop.py").write_text(f"def read(owner, user):\n    return 200 if owner == user else {code}\n")
+        (tmp_path / d / name).write_text(body)
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", name, f"--junitxml={xml(d)}"], cwd=tmp_path / d, env={"PYTHONPATH": ".", "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True)
+    args = ["--project", "shop", "--tool", TOOL, "--rule", "access-control", "--test", name + "::test_owner", "--env", "Python", "--before", xml("old"), OLD, str(tmp_path / "old" / name), "--after", xml("new"), NEW]
+    R.main([*args, str(tmp_path / "new" / name)])
+    P = claimed(web)
+    bring(web, P, "e.json", capsys.readouterr().out.encode())
+    p = rows(web, P)[0]["proof"]
+    assert (p["key"], p["notes"]) == ("proven", []) and "assert 200 == 403" in p["said"]
+    (tmp_path / "new" / name).write_text(body.replace("== 403", "> 0"))
+    R.main([*args, str(tmp_path / "new" / name)])
+    P = claimed(web)
+    bring(web, P, "e.json", capsys.readouterr().out.encode())
+    assert rows(web, P)[0]["proof"]["key"] == "mismatch"

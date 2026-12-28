@@ -12,7 +12,7 @@ LABEL = {"none": "시험 근거 없음", "open": "고친 뒤에도 실패", "pro
          "same": "앞 버전에서도 통과", "mismatch": "견줄 수 없는 결과"}
 RANK = list(LABEL)[1:]  # 시험이 여럿이면 앞의 것이 이긴다. 하나라도 고친 뒤에 실패하면 고쳐진 것이 아니다
 LATE = re.compile(r"\bTimeout\b|\btimed? ?out\b|TimeoutExpired", re.I)
-ABSENT = re.compile(r"^(?:\w+\.)*(?:AttributeError: .*has no attribute|ImportError|ModuleNotFoundError|NameError|TypeError: .*(?:unexpected keyword argument|positional argument|required keyword-only))", re.S)
+ABSENT = re.compile(r"^(?:\w+\.)*(?:AttributeError: .*has no attribute|ImportError|ModuleNotFoundError|NameError|TypeError: .*(?:unexpected keyword argument|positional argument|required keyword-only)|TypeError(?: \[\w+\])?: \S+ is not a function)", re.S)
 SCREEN = re.compile(r"Locator expected|element\(s\) not found|waiting for (?:locator|selector)|\bassert (?:404|405|501) ==|\bhasattr\(")  # 기대가 틀린 것인지 그 화면이나 주소가 아직 없던 것인지 글로는 모른다
 # shortcut: pytest의 실패 글만 안다. 다른 도구의 실패는 '사람이 봐야 함'이 된다. 그 도구의 진짜 결과로 재 본 다음 넓힌다
 EXPECTED = re.compile(r"^(?:AssertionError\b|assert |Failed: DID NOT RAISE)")

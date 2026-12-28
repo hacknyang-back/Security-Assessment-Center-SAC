@@ -449,7 +449,7 @@ def trust(s, project):
     fixed = [x for x in xs if x["review"] == "resolved"]
     broke, tested = sum(x["proof"]["key"] == "open" for x in fixed), sum(x["proof"]["current"] for x in fixed)
     if sure:
-        return {"state": "action", "note": f"사람이 실제 문제로 확인한 것 {sure}건" + (f", 확인을 기다리는 것 {wait}건" if wait else "")}
+        return {"state": "action", "note": f"사람이 실제 문제로 확인한 것 {sure}건. Prism의 점검으로는 확인할 수 없음: 고친 뒤 그 도구의 결과를 넣으세요" + (f", 확인을 기다리는 것 {wait}건" if wait else "")}
     if broke:
         return {"state": "action", "note": f"고쳤다고 적었지만 회귀 시험이 고친 버전에서도 실패한 것 {broke}건"}
     if said:
