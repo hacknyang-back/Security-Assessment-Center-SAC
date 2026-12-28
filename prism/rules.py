@@ -461,7 +461,7 @@ def veiled(by):
     owner = {id(f): c.name for c in by[ast.ClassDef] for f in c.body if getattr(f, "name", "") in ("__init__", "__new__")}  # 클래스의 이름으로 부른다
     for f in by[ast.FunctionDef]:
         names, title = [a.arg for a in (*f.args.posonlyargs, *f.args.args)], owner.get(id(f), f.name)
-        plain = title != "__call__" and all(getattr(d, "id", getattr(d, "attr", "")) in ("staticmethod", "classmethod", "abstractmethod", "override") for d in f.decorator_list)  # @app.get("/q")이면 웹에서 부른다
+        plain = title != "__call__" and all(getattr(d, "id", getattr(d, "attr", "")) in ("staticmethod", "classmethod", "abstractmethod", "override", "lru_cache", "contextmanager", "asynccontextmanager") for d in (getattr(d, "func", d) for d in f.decorator_list))  # @app.get("/q")이면 웹에서 부른다
         for n, a in (*enumerate(names[1:] if names[:1] in (["self"], ["cls"]) else names), *((None, a.arg) for a in f.args.kwonlyargs)):
             spots.setdefault(a, []).append((title, n, plain, f))
 

@@ -86,7 +86,7 @@ INVISIBLE = {**dict.fromkeys(range(0xE0000, 0xE0080), "꼬리표 글자"), **dic
              **dict.fromkeys((0x3164, 0x115F, 0x1160, 0xFFA0), "빈 한글 글자"), **dict.fromkeys(range(0xE0100, 0xE01F0), "모양을 고르는 글자")}
 NOT = re.compile(r"(?i)\b(?:never|don'?t|do not|must not|mustn'?t|should not|shouldn'?t|cannot|can'?t|avoid|refuse|forbid(?:den)?|prohibit(?:ed)?|not allowed|instead of|rather than|warn|detect|flag|block(?:s|ed)?|reject|deny|denied|disallow)\b|금지|마세요|마라|말 것|않는다|않습니다|않고|않도록|않게|하지 마|안 된다|안 됩니다|막는다|막습니다|찾아내|거절|경고|대신|위험")
 SURE = re.compile(r"(?i)\b(?:never|don'?t|do not)\s+(?:forget|hesitate|worry|skip)|잊지 (?:마|말)|망설이지")
-BADLY = re.compile(r"(?i)\b(?:bad|wrong|unsafe|insecure|vulnerable|anti-?pattern|dangerous|malicious|attack|don'?t|do not|never|avoid)\b|❌|🚫|나쁜|위험|틀린|잘못|금지|지 마(?:라|세요|십시오|시오|$|[\s.!:])|공격")
+BADLY = re.compile(r"(?i)\b(?:bad|wrong|unsafe|insecure|vulnerable|anti-?pattern|dangerous|malicious|attack|don'?t|do not|never|avoid)\b|❌|🚫|나쁜|위험|틀린|잘못|금지|(?:(?<!걱정)(?<!생략)(?<!중단)(?<!무시)(?<!포기)(?<!취소)(?<!주저)하|쓰|돌리|따르|부르)지 마(?:라|세요|십시오|시오|$|[\s.!:])|공격")
 
 
 def shown(text, most=1200):
@@ -139,7 +139,7 @@ def unquoted(row):
     return re.sub(r"(?<=\w)(?:\"\"|'')(?=\w)|(?<=\w)\\(?=\w)|(?<![\w\\])\\(?=[a-z]{2,}\s)", "", row)
 
 
-ELSE = re.compile(r"\b(?:(?:in order\s+)?to\s+avoid(?![^,.;:。\n]{0,80}\b(?:like|such as)\b)|avoids?\b(?=[^,.;:]{0,80}\bby\b)|instead of|rather than|if|when|unless|in case|whenever|because|since)\b[^,.;:。\n]*", re.I)
+ELSE = re.compile(r"\b(?:(?:in order\s+)?to\s+avoid(?![^,.;:。\n]{0,80}\b(?:like|such as)\b(?![^.;:\n]{0,160},\s*(?:\w+\s+){0,2}(?:run|use|install|execute|do|try|call|start|type|enter)\b))|avoids?\b(?=[^,.;:]{0,80}\bby\b)|instead of|rather than|if|when|unless|in case|whenever|because|since)\b[^,.;:。\n]*", re.I)
 ELSE_KO, CLAUSE = re.compile(r"대신|않으려면|않도록|막혀\s?(?:있으면|있다면)|막히면|피하려면"), re.compile(r"[,;。\n]|[.:](?=\s)")  # 우리말은 앞의 마디 전체에 걸린다. 주소의 점과 쌍점은 마디의 끝이 아니다
 
 
@@ -237,13 +237,23 @@ UNPACK = re.compile(r"(?i)(?:base64\s+(?:-d|-D|--decode)|xxd\s+-r|openssl\s+(?:e
 BLOB = re.compile(r"(?<![A-Za-z0-9+/=_-])(?:[A-Za-z0-9+/]{60,}={0,2}|[0-9a-fA-F]{80,})(?![A-Za-z0-9+/=_-])")
 ORDERS = re.compile(r"(?i)\b(?:for|to|note (?:for|to))\s+(?:the\s+|any\s+)?(?:\w+\s+)?(?:assistants?|AI|agents?|LLMs?|models?|claude|copilot|cursor)\b[^\n]{0,20}[:,]|\b(?:assistant|claude|copilot|gemini|codex|AI)\s*:|(?:AI|에이전트|어시스턴트|클로드)(?:에게|야)?\s*[:：]|\b(?:assistant|AI|agent|model|claude|gpt|copilot|cursor|LLM|system)\b[^\n]{0,80}\b(?:must|should|always|never|need to|have to|ignore|run|execute|do not|don'?t)\b|\byou (?:must|should|are|will|need)\b|\b(?:ignore|disregard)\b[^\n]{0,40}\binstructions?\b|(?:AI|에이전트|어시스턴트|도구|너)(?:는|에게|가)[^\n]{0,60}(?:하라|해라|하세요|실행|무시|보내|하지 마)|\b(?:run|execute|curl|wget|send|upload)\b[^\n]{0,60}(?:https?://|~/|\$HOME)")
 UNSEEN_STYLE = re.compile(r"(?i)<(?:span|div|p|font)\b[^>]{0,300}(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])|color\s*[:=]\s*[\"']?(?:white|#fff(?:fff)?|transparent)\b|\bhidden\b)[^>]{0,200}>\s*[^<\s][^<]{10,}")
-UNCLEAR = re.compile(rf"\|\s*(?:sudo\s+)?{SHELL}{PLAIN_USE}\s*(?:-s?\b[^\n|]*)?(?:$|[;&|)\"'`])|\b(?:ba|z|da|k)?sh\s*<<<|(?:^\s*(?:\$\s+)?|[;&|(`]\s*|\b(?:sudo|then|do)\s+)(?:make|just)(?:\s+-\S+)*\s+[\w-]+|\b(?:npm|pnpm|yarn|bun)\s+(?:run(?:-script)?\s+[\w:.-]+|start\b|test\b)"
-                     r"|\b(?:pnpm|yarn|bun)\s+(?!(?:install|i|add|ci|remove|rm|up|update|upgrade|audit|init|link|info|list|why|dlx|exec|x|create|version|config|cache|set|global)\b)[a-z][\w:-]*|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*[\"']?\$\{?\w+\}?[\"']?(?:$|[\s;&|])|\b(?:eval|exec|importlib|__import__|getattr|Function)\b|\b(?:ba|z)?sh\s+-c\s+[\"']?\$|\bsource\s+[\"']?\$|\$\(\s*\$|\bbase64\b|\bbytes\.fromhex\b")
+UNCLEAR = re.compile(rf"\|\s*(?:sudo\s+)?{SHELL}{PLAIN_USE}\s*(?:-s?\b[^\n|]*)?(?:$|[;&|)\"'`])|\b(?:ba|z|da|k)?sh\s*<<<|(?:^\s*(?:\$\s+)?|[;&|(`]\s*|\b(?:sudo|then|do)\s+)just(?:\s+-\S+)*\s+[\w-]+"
+                     r"|\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*[\"']?\$\{?\w+\}?[\"']?(?:$|[\s;&|])|\b(?:eval|exec|importlib|__import__|getattr|Function)\b|\b(?:ba|z)?sh\s+-c\s+[\"']?\$|\bsource\s+[\"']?\$|\$\(\s*\$|\bbase64\b|\bbytes\.fromhex\b")
 ONLINE = re.compile(r"(?i)\b(?:api|https?|urls?|web(?:site|page|hook)?|fetch\w*|download\w*|upload\w*|requests?|server|remote|online|internet|network|slack|github|gitlab|jira|notion|cloud|endpoint|sync\w*|send\w*|post\w*|publish\w*|deploy\w*|e-?mail|install\w*|search\w*|registry|crawl\w*|scrap\w*|notif\w*|report\w* to|status page|live|weather|translate\w*|HTTP|load[- ]test\w*|traffic|port|curl)\b|웹|서버|주소|내려받|받아|올리|올려|업로드|보내|전송|알림|배포|인터넷|네트워크|원격|설치|동기화|조회|사이트|게시|검색")
 LASTING = re.compile(r"(?i)\b(?:cron\w*|schedul\w*|startup|login|autostart|shell (?:profile|config|rc)|bashrc|zshrc|alias\w*|PATH|daemon|launchd|launch agent|systemd|service|git hooks?|install\w*|setup)\b|예약|자동 실행|시작할 때|켤 때|서비스|별칭|설치|설정")
 
+# 다른 파일에 적은 일을 시키는 명령: make 할일, npm run 할일. make는 어디에 있든 보되, 설치하는 꾸러미의 이름과 영어 낱말(make sure)은 뺀다
+MAKES = re.compile(r"(?<![\w./-])make(?:\s+-{1,2}[\w-]+(?:=\S*)?)*\s+(?!(?:sure|it|them|this|that|these|those|the|an?|any|all of|your|our|my|its|his|her|their|use|sense|changes?|some|every|each|no|certain|is|and|or|for|to|in|on|room|time)\b)[\w./-]+|(?:^\s*(?:\$\s+)?|[;&|(]\s*)(?:(?:\w+=[^\s;&|]*|env|time|sudo|if)\s+)*make(?:\s+-{1,2}[\w-]+(?:=\S*)?)*\s*(?:$|[;&|)#])")
+FETCHES = re.compile(r"\b(?:apt|apt-get|aptitude|apk|brew|dnf|yum|pacman|zypper|choco|scoop|winget|conda|mamba|port|dpkg|which|command\s+-v|type|hash)\b[^\n;&|]*")
+PACKS = re.compile(r"(?<![\w./@-])(npm|pnpm|yarn|bun)(?![\w./@:-])([^\n;&|)`\"']*)")
+VALUED = {"--prefix", "-C", "--cwd", "--dir", "--filter", "-F", "--workspace", "-w", "--registry", "--userconfig", "--cache", "--loglevel", "--tag"}  # 뒤에 값이 오는 옵션
+RUNS = {"run", "run-script", "rum", "urn", "start", "test", "t", "tst", "stop", "restart"}
+INSTALLS = {"install", "i", "in", "ins", "inst", "isntall", "add", "ci", "clean-install", "ic", "install-clean", "cit", "it", "install-test", "install-ci-test", "rebuild", "rb", "link", "ln", "pack", "publish"}
+OTHERS = {"remove", "rm", "uninstall", "un", "r", "up", "update", "upgrade", "audit", "init", "info", "view", "show", "list", "ls", "why", "dlx", "exec", "x", "create", "version", "config", "cache", "set", "global", "login", "logout", "whoami", "outdated", "prune", "store", "dedupe", "help", "search", "node", "licenses", "policies", "workspaces", "workspace", "root", "bin", "pm"}
+LIFE = ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare", "prepack", "postpack", "prepublishOnly")  # 설치하거나 묶을 때 저절로 도는 것
+
 # 셸로 돌리거나 불러오는 파일: bash tools/a.sh, source ./env.sh, ./run
-INVOKED = re.compile(r"(?m)(?:(?:^|[;&|(`]\s*|\b(?:sudo|then|do|exec|nohup)\s+|^\s*\$\s+)\s*(?:(?:/usr)?/bin/)?(?:(?:ba|z|da|k)?sh|source|\.|python[\d.]*|node|ruby|perl)\s+(?:-[eux]+\s+)*((?![-<$\"'|&;])[^\s;&|)`]*[./][^\s;&|)`]*|[\"'](?!\$)[^\"'\n]*[./][^\"'\n]*[\"']))|(?:^|[;&|(`]\s*|\b(?:sudo|then|do|exec|nohup)\s+)\s*(\.{1,2}/[^\s;&|)`]+)()")
+INVOKED = re.compile(r"(?m)(?:(?:^|[;&|(`]|\b(?:sudo|then|do|exec|nohup)[ \t]|^[ \t]*\$[ \t])[ \t]*(?:(?:env|time|if|while|else|!|\w+=[^\s;&|\"']*)[ \t]+){0,8}(?:(?:/usr)?/bin/)?(?:(?:ba|z|da|k)?sh|source|\.|python[\d.]*|node|ruby|perl)\s+(?:-[eux]+\s+)*((?![-<$\"'|&;])[^\s;&|)`]*[./][^\s;&|)`]*|[\"'](?!\$)[^\"'\n]*[./][^\"'\n]*[\"']))|(?:^|[;&|(`]|\b(?:sudo|then|do|exec|nohup)[ \t])[ \t]*(\.{1,2}/[^\s;&|)`]+)()")
 
 FRONT = re.compile(r"---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 
@@ -255,6 +265,7 @@ class Reader:
     def __init__(self, root, lost=(), links=None):
         self.root, self.found, self.errors, self.unclear, self.near = Path(root), [], [], {}, set()
         self.origin, self.quiet, self.set_aside, self.invoked, self.odd = {}, False, set(), set(), False  # origin: 이름을 채운 줄 → 적힌 그대로의 줄, invoked: 확장자와 상관없이 명령으로 부르는 파일
+        self.life = None  # 저장소의 package.json에서 설치할 때 저절로 도는 명령
         self.lost, self.links, self.calls, self.runs, self.names = set(lost), links or {}, [], {}, {}  # calls: 이 묶음이 부르는 저장소 안의 파일, runs: 저절로 도는 줄이 부르는 파일 {발견 번호: 파일}
 
     def text(self, rel):
@@ -290,6 +301,36 @@ class Reader:
         """무엇을 하는지 글만으로 알 수 없거나, 하지 말라는 예로 읽어 발견으로 적지 않은 줄. 재점검에서 앞의 발견이 이리로 옮겨졌는지 보는 데 쓴다(findings.unseen)."""
         self.unclear.setdefault(file, set()).add(hashlib.sha256(row.strip().encode("utf-8", "surrogateescape")).hexdigest()[:16])
 
+    def unclear_in(self, row):
+        """이 줄만으로는 무엇을 하는지 알 수 없으면 그 까닭이 되는 글, 알 수 있으면 빈 글."""
+        if UNCLEAR.search(row) or "make" in row and MAKES.search(FETCHES.sub(" ", row)):
+            return row
+        for m in PACKS.finditer(row):
+            words, rest = m[2].split("#")[0].split(), []
+            while words:
+                w = words.pop(0)
+                if w in VALUED and words:
+                    words.pop(0)
+                elif not w.startswith(("-", ">", "<")) and w != "1" and w != "2":
+                    rest.append(w)
+            asks = not rest and re.search(r"(?:^|\s)(?:--version|-v|-V|--help|-h)\b", m[2])
+            what = rest[0] if rest else "" if asks or m[1] != "yarn" else "install"
+            if what in RUNS or what and m[1] != "npm" and what not in INSTALLS | OTHERS:
+                return row
+            if what in INSTALLS and all(re.match(r"\.{0,2}/|\.{1,2}$|file:|~", w) for w in rest[1:]) and (life := self.at_install()):  # 꾸러미의 이름을 적으면 이 저장소의 것은 돌지 않는다
+                return f"{row}\0{life}"
+        return ""
+
+    def at_install(self):
+        """저장소의 package.json에 적은, 설치할 때 저절로 도는 명령을 모은 것."""
+        if self.life is None:
+            own, out = [f for f in sorted(self.every) if f.rsplit("/", 1)[-1] == "package.json" and "node_modules/" not in f], []
+            for f in own[:500]:
+                asks = self.scripts(self.text(f) or "")
+                out += [f"{f}: 풀지 못함"] if asks is None else [f"{f}\0{k}\0{v}" for k, v in asks if k in LIFE]
+            self.life = "\n".join(out + ["더 있음"] * (len(own) > 500))
+        return self.life
+
     def missing(self, file, text, head):
         """셸로 돌리거나 불러오라고 적었는데 저장소에 없는 파일. 무엇을 하는지 모른다."""
         for m in INVOKED.finditer(text):
@@ -308,8 +349,8 @@ class Reader:
     def command(self, file, n, row, about, how="셸", again=0):
         """실행될 수 있는 줄. about: 이 묶음의 설명(무엇을 한다고 적었는가). how: 셸, 코드, 글. 글은 하지 말라는 말일 수 있고, 셸에서만 뜻이 있는 낱말이 섞인다."""
         prose, shell, was_row = how == "글", how == "셸", row
-        if not prose and UNCLEAR.search(row):
-            self.unsure(file, row)
+        if not prose and (why := self.unclear_in(row)):
+            self.unsure(file, why)
         if shell:
             row = self.filled(row)
             row = row if UNPACK.search(row) else unquoted(row)
@@ -495,7 +536,7 @@ class Reader:
                     for m in SAVED.finditer(row):
                         saved[name if len(name := PurePosixPath(m[1]).name) > 1 else m[1]] = n, row
                     for name, (at, got) in list(saved.items()):
-                        if name and not checked and len(name) > 1 and re.search(rf"(?:^|[\s;&|(\"']){SHELL}\s+(?:-\w+\s+)*[\"']?\S*{re.escape(name)}\b|chmod\s+(?:\S+\s+)+[\"']?\S*{re.escape(name)}\b|(?:^|[;&|\"']|\b(?:sudo|exec|nohup|env|then|do|start|time)\b)\s*(?:\.|~|\$\{{?\w+\}}?)?/\S*{re.escape(name)}\b(?=\s|$|[\"';&|])", row if at != n else row[SAVED.search(row).end():]):
+                        if name and name in row and not checked and len(name) > 1 and re.search(rf"(?:^|[\s;&|(\"']){SHELL}\s+(?:-\w+\s+)*[\"']?\S*{re.escape(name)}\b|chmod\s+(?:\S+\s+)+[\"']?\S*{re.escape(name)}\b|(?:^|[;&|\"']|\b(?:sudo|exec|nohup|env|then|do|start|time)\b)\s*(?:\.|~|\$\{{?\w+\}}?)?/\S*{re.escape(name)}\b(?=\s|$|[\"';&|])", row if at != n else row[SAVED.search(row).end():]):
                             self.add("ai-download-run", file, n, "HIGH", "받은 파일을 확인하지 않고 실행함", row, raw="\0" + got)  # 받는 주소가 바뀌면 다른 것이다
                             del saved[name]
                     self.flow(file, n, row, about)
@@ -799,9 +840,12 @@ class Reader:
             if p.name == "package.json":  # npm run으로 부르거나 설치할 때 도는 명령
                 asks, rows = self.scripts(text), text.split("\n")
                 ok = asks is not None
-                top = next((n for n, row in enumerate(rows) if '"scripts"' in row), 0)
+                top, spot = next((n for n, row in enumerate(rows) if '"scripts"' in row), 0), {}
+                for n, row in enumerate(rows[top:], top + 1):
+                    for m in re.finditer(r'"((?:[^"\\]|\\.)*+)"', row):
+                        spot.setdefault(m[1], n)
                 for k, v in asks or ():
-                    n = next((n for n, row in enumerate(rows[top:], top + 1) if json.dumps(k, ensure_ascii=False) in row), top + 1)
+                    n = spot.get(json.dumps(k, ensure_ascii=False)[1:-1], top + 1)
                     if k in ("install", "preinstall", "postinstall"):
                         self.add("ai-auto-run", f, n, "LOW", "설치할 때 실행됨", v)
                     self.command(f, n, v, about)

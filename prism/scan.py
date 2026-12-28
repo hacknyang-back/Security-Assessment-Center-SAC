@@ -641,9 +641,9 @@ class Scan:
         held = defaultdict(list)  # 쿠버네티스의 Secret처럼 통째로 base64인 값은 이미 다른 규칙이 찾았다. 그 안의 비밀번호를 한 번 더 세지 않는다
         for x in found:
             if x.get("RuleID") != "prism-url-password":
-                held[x.get("File"), x.get("Commit")].append(unbase(x.get("Secret")))
+                held[x.get("File"), x.get("Commit")].append((x.get("StartLine") or 0, x.get("EndLine") or 0, unbase(x.get("Secret"))))  # 같은 자리의 것만
         self.raw |= {str(x["Secret"]) for x in found if x.get("RuleID") == "prism-url-password" and x.get("Secret")}  # 세지 않아도 가리기는 한다
-        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:base64" not in (x.get("Tags") or ()) or not any(str(x.get("Secret")) in v for v in held[x.get("File"), x.get("Commit")])]
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:base64" not in (x.get("Tags") or ()) or not any(a <= (x.get("StartLine") or 0) <= b and str(x.get("Secret")) in v for a, b, v in held[x.get("File"), x.get("Commit")])]
         out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
             secret = x.pop("Secret", "") or blank[id(x)]

@@ -1,5 +1,7 @@
 """밖으로 나가는 글(보고서, CSV, AI)과 가져온 글에서 비밀값처럼 보이는 문자열과 내부 경로를 가린다."""
 import re
+from functools import lru_cache
+from pathlib import Path
 
 PASS = "(?<=_)" + "".join(rf"(?<!\b{x}_)(?<!_{x}_)" for x in "first second third last next one two single multi proxy low high band by render forward backward".split()) + "pass(?![A-Za-z])"  # first_pass, proxy_pass는 비밀번호가 아니다
 NAME = rf"(?:password|passwd|passphrase|pwd|{PASS}|secret|token|api[_-]?key|비밀번호|암호)"
@@ -58,7 +60,8 @@ SPOTS = [(re.compile(p, re.I), r) for p, r in (
     (rf"(\b(?:mysql\w*|mariadb[\w-]*|sshpass|7za?|7zr|unrar|rar)\b[^\n|;&]{{0,600}}?\s-p)(?![\s$])(?:{WORD}|\S+)", rf"\1{HIDE}"),  # -pX
     (rf"(\b(?:zip|unzip|zipcloak)\b[^\n|;&]{{0,600}}?\s-P\s{{0,5}}){WORD}", rf"\1{HIDE}"),
     (rf"(\b(?:redis-cli|mongo\w*|cqlsh|ldap\w+)\b[^\n|;&]{{0,600}}?\s-[aw]\s{{1,5}}){WORD}", rf"\1{HIDE}"),
-    (rf"(\b(?:echo|printf|print|Write-Output)\s{{1,5}}+(?:-\w+\s{{1,5}}+){{0,4}}+(?:[\"']%s(?:\\n)?[\"']\s{{1,5}}+)?+)(?!\"?{ASKED}\"?\s{{0,5}}\|)(?:\"[^\"\n]*+\"|'[^'\n]*+'|[^\n|]){{1,1000}}+(\|(?:\s{{0,5}}(?:\S{{1,40}}\s{{1,5}})?(?:sudo\b[^\n|]{{0,60}}\s-\w*S|su\b|passwd\b|chpasswd\b|cryptsetup\b|kinit\b|gpg\b|docker\s+login)|[^\n|]{{1,200}}?(?:-stdin|passphrase-fd|--with-token)))", rf"\1{HIDE} \2"),
+    (rf"(\b(?:echo|printf|print|Write-Output)\s{{1,5}}+(?:-\w+\s{{1,5}}+){{0,4}}+(?:[\"']%s(?:\\n)?[\"']\s{{1,5}}+)?+)(?!\"?{ASKED}\"?\s{{0,5}}\|)(?:\"(?:\\.|[^\"\\\n])*+\"|'[^'\n]*+'|\\.|[^\n|]){{1,1000}}+(\|(?:\s{{0,5}}(?:\S{{1,40}}\s{{1,5}})?(?:sudo\b[^\n|]{{0,60}}\s-\w*S|su\b|passwd\b|chpasswd\b|cryptsetup\b|kinit\b|gpg\b|docker\s+login)|[^\n|]{{1,200}}?(?:-stdin|passphrase-fd|--with-token)))", rf"\1{HIDE} \2"),
+    (rf"(\b(?:echo|printf|print|Write-Output)\s{{1,5}}+)(?!\"?{ASKED}\"?\s{{0,5}}\||\[가림\])[^\n|]{{1,1000}}+(\|\s{{0,5}}(?:\S{{1,40}}\s{{1,5}})?(?:sudo\b[^\n|]{{0,60}}\s-\w*S|su\b|passwd\b|chpasswd\b|cryptsetup\b|kinit\b|gpg\b|docker\s+login))", rf"\1{HIDE} \2"),  # 따옴표의 짝이 맞지 않는 것
     (rf"(\b(?:login|user|machine)\s{{1,5}}\S{{1,100}}\s{{1,5}}(?:password|passwd|account)\s{{1,5}}){WORD}", rf"\1{HIDE}"),  # .netrc
     (rf"((?<![\w.-])(?:password|passwd|passphrase|pwd|pw|secret|token|identified\s+by)\s{{1,5}})(?=[\"']|[^\s\"'|;&]{{0,60}}[\d@#$!%^*])(?![~/]|[\"']?[\w./-]{{1,60}}\.[a-z]{{1,5}}\b){WORD}", rf"\1{HIDE}"),  # PASSWORD 'X', pw 20241225
     (rf"(\bset\s{{1,5}}{SECRET_NAME}\s{{1,5}}){WORD}", rf"\1{HIDE}"),  # aws configure set aws_secret_access_key X
@@ -97,11 +100,51 @@ def _plain(word):
     return len(parts) <= 2 and all(KNOWN.fullmatch(x) for x in parts)
 
 
+# 평범한 낱말로 된 비밀번호는 모양으로 알 수 없다. 그래서 거꾸로, 흔히 쓰는 낱말(words.txt)로 확인된 것만 남긴다
+ABOUT_SECRET = re.compile(rf"(?i)(?<![A-Za-z])(?:password|passwd|passphrase|passcode|pwd|pw|pin|secret|token|credentials?|creds)(?![A-Za-z])|(?<![A-Za-z])pass(?=\s+[a-z]+$)|비밀번호|비번|패스워드|암호")
+ABOUT_LOGIN = re.compile(r"(?i)(?<![A-Za-z])(?:log(?:ged)?[ -]?(?:in|on)|sign(?:ed)?[ -]?in|login|signin|authenticat\w+|unlock)(?![A-Za-z])|로그인|접속|계정")
+GRAMMAR = ("a an the for to from in into on at of or and is was are be been has have it its this that these those your you my our their his her any all each every no not never without with when if before after as by via then than so but only which "
+           "will must should can may do does did ask asks use using used set sets stored store stores file files prompt prompts manager managers field fields value values variable variables required needed missing optional read written passed given "
+           "here there again first once same new old same own")
+AFTER_SECRET = re.compile(rf"(?i)((?<![A-Za-z])(?:password|passwd|passphrase|passcode|pwd|pw|pass|pin|secret|token)[\"'`]?\s{{1,5}}[\"'`]?)(?!(?:{GRAMMAR.replace(' ', '|')})(?![\w-]))(?![-~/])([A-Za-z][\w-]{{3,}})")
+IS_SECRET = re.compile(rf"(?i)((?<![A-Za-z])(?:is|was|are|equals)\s{{1,5}}[\"'`]?)(?!(?:{GRAMMAR.replace(' ', '|')})(?![\w-]))([A-Za-z][\w-]{{3,}})")
+WITH_SECRET = re.compile(rf"(?i)((?<![A-Za-z])(?:with|using|use)\s{{1,5}}[\"'`]?)(?!(?:{GRAMMAR.replace(' ', '|')})(?![\w-]))(?![-~/])([A-Za-z][\w-]{{3,}})")
+KO_SECRET = re.compile(r"((?:비밀번호|비번|패스워드|암호)(?:는|은|가|이)?\s{0,3}[:=]?\s{0,3}[\"'`]?)[가-힣]{2,20}?(?=[\"'`]?(?:입니다|이다|이고|이며|이에요|예요|임(?![가-힣])|로\s|으로\s))")
+HOST = re.compile(r"(?i)(?:[a-z0-9-]{1,63}\.){1,6}(?:com|net|org|io|dev|sh|ai|app|co|kr|jp|cn|ru|me|info|biz|xyz|cloud|gov|edu|example|invalid|test|local|internal)")
+
+
+@lru_cache(1)
+def _words_seen():
+    return frozenset(x for row in Path(__file__).with_name("words.txt").read_text("utf-8").splitlines() if not row.startswith("#") for x in row.split())
+
+
+def _everyday(word, before, after, wary):
+    """흔히 쓰는 낱말, 파일, 옵션, 함수, 주소의 이름인가. wary: 비밀번호나 로그인을 말하는 줄이라 이름의 모양만으로는 믿지 않는다."""
+    core = word.strip("-+.,:!?*~#%^\\")
+    if not re.search(r"[A-Za-z]{4}", core) or word.startswith("--") or FILE.fullmatch(core) or HOST.fullmatch(core) or re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", core):
+        return True
+    seen = _words_seen()
+    if core.lower() in seen or after == "(" or not wary and "/" in (before, after):
+        return True
+    parts = [x.lower() for x in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", core)]
+    if wary and len(parts) > 1 and "/" not in (before, after) and not any(SAYS.search(x) for x in parts):  # correct-horse-battery
+        return False
+    return all(len(x) < 4 or x in seen for x in parts)
+
+
+SAYS = re.compile(r"pass|key|token|secret|auth|cred|login|sign|user|admin|file|config|host|port|name")
+
+
 def mask_line(text, most=240):
     """점검한 파일에 적힌 명령이나 글 한 줄을, 무엇을 하는지 알 만큼만 남기고 비밀값을 지운 것. 자른 뒤에 가리면 잘린 비밀값을 알아보지 못하므로 자르는 것은 마지막이다."""
     for p, new in SPOTS:
         text = p.sub(new, text)
     text = LETTER_P.sub(lambda m: m[0] if PORT.fullmatch(m[2].strip("\"'")) or NOT_PASS.search(re.split(r"[;&|]", text[max(0, m.start() - 200):m.start() + 1])[-1]) else m[1] + HIDE, text)  # 같은 명령의 이름만 본다
+    secret, login = ABOUT_SECRET.search(text), ABOUT_LOGIN.search(text)
+    if secret or login:
+        text = KO_SECRET.sub(rf"\1{HIDE}", text)
+        for p in (AFTER_SECRET, IS_SECRET, WITH_SECRET):
+            text = p.sub(rf"\1{HIDE}", text)
     text = JOINED.sub(HIDE, text)
     for p in SECRETISH[:-1]:
         text = p.sub(HIDE, text)
@@ -111,7 +154,12 @@ def mask_line(text, most=240):
         w = m[0]
         if w.startswith("$") or HIDE in w or "[내부" in w:
             return w
-        return w if _plain(w) else HIDE
+        if not _plain(w):
+            return HIDE
+        around = m.string[max(0, m.start() - 1):m.start()], m.string[m.end():m.end() + 1]
+        if re.search(r"[가-힣]", w):  # springrain으로
+            return re.sub(r"[!-~]+", lambda x: x[0] if _everyday(x[0], *around, bool(secret or login)) else HIDE, w)
+        return w if _everyday(w, *around, bool(secret or login)) else HIDE
 
     def rest(x):
         x = SECRETISH[-1].sub(lambda m: m[0] if _words(m[0]) else HIDE, x)
