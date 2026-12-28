@@ -15,7 +15,7 @@ type Overview = {
   files: { id: number; tool: string; version: string; ai: boolean; commit: string | null; complete: boolean; filename: string; imported_at: string; by: string; withdrawn: { at: string; note: string } | null }[]
   labels: { state: Record<string, string>; review: Record<string, string> }
 }
-const TONE: Record<string, string> = { new: 'warn', back: 'warn', remains: 'warn', unknown: 'warn', confirmed: 'err', resolved: 'ok' }
+const TONE: Record<string, string> = { new: 'warn', back: 'warn', remains: 'warn', unknown: 'warn', confirmed: 'err' }
 const SKIP: Record<string, string> = { suppressed: '도구에서 숨김 처리한 것', absent: '도구가 없어졌다고 적은 것', not_a_problem: '문제가 아니라고 적은 것', unread: '도구가 끝까지 읽지 못했다고 적은 곳' }
 const Made = ({ ai }: { ai: boolean }) => (ai ? <span className="hn-badge">AI가 만든 결과</span> : null)
 const counts = (c: Counts, label: Record<string, string>) => Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${label[k]} ${n}건`).join(', ') || '없음'
