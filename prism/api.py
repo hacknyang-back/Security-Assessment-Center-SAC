@@ -213,7 +213,7 @@ def system(user=User):
     cfg = config.load()
     out = {"version": __version__, "tools": svc.tool_summary(), "allowed_roots": cfg["allowed_roots"], "offline": "소스와 이미지를 점검할 때는 네트워크를 쓰지 않습니다",
            "install_need_mb": sum(t["size_mb"] for t in tools.TOOLS.values()) + tools.DB_MB}
-    out["labels"] = {"areas": F.AREAS, "scan": F.STATUS, "checks": F.CHECK, "states": F.CHECK_STATE, "finding": F.STATE, "kinds": F.KIND, "trust": views.TRUST}
+    out["labels"] = {"areas": F.AREAS, "scan": F.STATUS, "checks": F.CHECK, "states": F.CHECK_STATE, "finding": F.STATE, "kinds": F.KIND, "trust": views.TRUST, "stated": F.STATED}
     if user.is_admin:
         out["data_dir"] = str(config.HOME)
     return out

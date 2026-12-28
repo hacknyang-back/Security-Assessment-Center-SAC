@@ -1,6 +1,6 @@
 // 서버와 주고받는 것. 판정은 모두 서버가 한다. 화면에는 판정식이 없다.
 export type CheckState = 'PASS' | 'FAIL' | 'PARTIAL' | 'NOT_TESTED' | 'NOT_APPLICABLE'
-export type Check = { state: CheckState; reason: string; need?: string; evidence: string[]; stale: boolean; covered?: string; limits?: string }
+export type Check = { state: CheckState; reason: string; need?: string; evidence: string[]; stale: boolean; covered?: string; limits?: string; basis?: string }
 export type Dismissal = { id: string; secret: string; reason: string; by: string; at: string; critical: boolean; effective: boolean; note: string; reviewed_by?: string }
 export type Judgment = {
   rule: string; scope: string | null; scope_label?: string; as_of: string; checks: Record<string, Check>; conflict: boolean; conflicts: string[]
@@ -30,7 +30,7 @@ export type Finding = {
 /** 발견의 CVE에 이어진 지식센터 카드. core 해설 카드, kev 기본 카드, related 해설 카드에서 함께 다룬 CVE */
 export type Learn = { cve: string; kind: 'core' | 'kev' | 'related'; card: string | null; name: string; exploited: boolean; ransomware: boolean }
 export type Explain = { why: string; fix: string; recheck: string }
-export type Labels = Record<'areas' | 'scan' | 'checks' | 'states' | 'finding' | 'kinds' | 'trust', Record<string, string>>
+export type Labels = Record<'areas' | 'scan' | 'checks' | 'states' | 'stated' | 'finding' | 'kinds' | 'trust', Record<string, string>>
 export type Tool = { name: string; version: string; status: string; size_mb?: number; reason?: string }
 export type System = {
   version: string; labels: Labels; allowed_roots: string[]; data_dir?: string; install_need_mb: number

@@ -278,7 +278,7 @@ def node_detail(s, project, node_id, as_of=None):
 # ---------------- 보고서
 ITEM = {"problem": "문제", "unknown": "확인 못 함", "ok": "확인", "info": "사실"}
 def _bounds(check, e):
-    return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else ""
+    return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else f"<br><small>{e(F.STATED[check['basis']])}</small>" if check.get("basis") in F.STATED else ""
 
 
 def _tier_rows(s, project, e):

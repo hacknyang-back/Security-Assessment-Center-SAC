@@ -182,3 +182,14 @@ def test_two_real_pytest_runs_become_one_record(web, tmp_path, capsys):
     P = claimed(web)
     bring(web, P, "e.json", capsys.readouterr().out.encode())
     assert rows(web, P)[0]["proof"]["key"] == "mismatch"
+
+
+def test_a_rotation_record_is_not_called_a_checked_revocation(web, monkeypatch):
+    """교체했다는 기록은 사람의 말이다. 옛 값이 정말 폐기됐는지 확인한 것처럼 보이면 안 된다."""
+    P = project(web)
+    run_scan(web, P, monkeypatch, report(history=["s1" * 8]))
+    web("POST", f"{P}/scopes", json={"commit": C2, "instances": ["app-a"]})
+    said = "정말 폐기됐는지는 확인하지 않았습니다"
+    assert said not in web("GET", f"{P}/report").text
+    web("POST", f"{P}/observations", json={"kind": "rotation", "secret": "s1" * 8})
+    assert web("GET", f"{P}/judgment")["checks"]["C2"]["basis"] == "rotated" and said in web("GET", f"{P}/report").text

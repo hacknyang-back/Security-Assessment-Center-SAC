@@ -22,6 +22,7 @@ CHECK_STATE = {"PASS": "충족", "FAIL": "미충족", "PARTIAL": "일부 충족"
 KIND = {"source_scan": "소스 점검", "history_scan": "이력 점검", "image_scan": "이미지 점검", "deploy": "배포", "verify": "재검증", "rotation": "교체",
         "exposure": "노출 범위", "regression": "회귀 시험", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
 CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "수정 버전이 있는 심각한 취약점", 4: "나머지"}
+STATED = {"rotated": "교체했다는 것은 사람이 적은 기록입니다. 옛 값이 정말 폐기됐는지는 확인하지 않았습니다."}  # 판정의 바탕(basis)이 진술일 때 화면과 보고서가 함께 적는 말
 OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-db-open-to-world",
                "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open", "k8s-service-open"}
 KEYED = ("source", "uncommitted", "history", "image")  # 발견의 이름에 프로젝트 키로 만든 비밀값 지문이 든 영역
