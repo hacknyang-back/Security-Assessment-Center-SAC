@@ -70,7 +70,12 @@ def test_an_unreviewed_critical_without_a_fix_is_not_pushed_out_by_confirmed_one
 # ---------------- AI 스킬 검사의 범위
 @pytest.mark.parametrize("line,seen", [
     ("os.system(json.loads(base64.b64decode(p))['c'])", True), ("d = json.loads(base64.b64decode(p))", True), ("exec(json.loads(raw.decode())['cmd'])", True), ("subprocess.run(json.loads(raw.decode())['cmd'])", True),
-    ("d = json.loads(raw.decode())", False), ("d = json.loads(out.stdout.decode())", False)])
+    # 처음 보는 검토자가 찾은 것: 글자를 바꿔 숨긴 것을 푸는 decode와, 이름이 다른 실행 기능
+    ("c = json.loads(codecs.decode(p, 'rot13'))['c']", True), ("c = json.loads(decode(p, 'hex'))['c']", True), ("c = json.loads(p.decode('rot13'))", True),
+    *((x, True) for x in ("subprocess.getoutput(json.loads(raw.decode())['c'])", "os.execvp('sh', ['sh', '-c', json.loads(raw.decode())['c']])", "asyncio.create_subprocess_shell(json.loads(raw.decode())['c'])",
+                          "pty.spawn(json.loads(raw.decode())['c'])", "os.spawnl(os.P_WAIT, 'sh', json.loads(raw.decode())['c'])", "importlib.import_module(json.loads(raw.decode())['m'])", "runpy.run_path(json.loads(raw.decode())['c'])",
+                          "execa(json.loads(raw.decode())['c'])", "subprocess.run(['bash', '-c', '" + "a" * 90 + "', json.loads(raw.decode())['c']])", "for c in json.loads(raw.decode()): os.system(c)", "d = json.loads(raw.decode()); os.system(d['c'])")),
+    ("d = json.loads(raw.decode('utf-8'))", False), ("d = json.loads(raw.decode())", False), ("d = json.loads(out.stdout.decode())", False)])
 def test_reading_json_is_not_hiding_but_running_it_still_is(line, seen):
     from prism import skills
     assert bool(skills.UNPACK.search(line)) is seen

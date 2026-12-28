@@ -211,13 +211,14 @@ def test_a_fix_that_fails_its_test_is_a_task_but_not_called_confirmed(web, monke
 
 
 def convert(tmp_path, capsys, test, texts, run=None, code=(200, 403)):
-    """진짜 pytest를 고치기 전과 뒤에 돌려 그 시험의 기록 하나를 만든다. texts: {시험 파일: 글}, run: 돌릴 파일(없으면 모두)."""
+    """진짜 pytest를 고치기 전과 뒤에 돌려 그 시험의 기록 하나를 만든다. texts: {시험 파일: 글}이나 (앞, 뒤), run: 돌릴 파일(없으면 모두)."""
     import subprocess
     import sys
 
     from scripts import regression_evidence as R
     args = ["--project", "shop", "--tool", TOOL, "--rule", "access-control", "--test", test]
-    for d, c, commit, flag in zip(("old", "new"), code, (OLD, NEW), ("--before", "--after")):
+    both = texts if isinstance(texts, tuple) else (texts, texts)
+    for d, c, commit, flag, texts in zip(("old", "new"), code, (OLD, NEW), ("--before", "--after"), both):
         for name, text in texts.items():
             (tmp_path / d / name).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / d / name).write_text(text)
@@ -246,3 +247,32 @@ def test_the_result_of_another_folder_or_an_unclear_name_is_refused(tmp_path, ca
         convert(tmp_path, capsys, "a/test_o.py::test_x", {"a/test_o.py": body, "b/test_o.py": body}, run=["b/test_o.py"])
     with pytest.raises(SystemExit, match="하나가 아님"):  # 같은 이름을 두 번 적은 파일
         convert(tmp_path, capsys, "c/test_o.py::test_x", {"c/test_o.py": body + body[23:]})
+
+
+@pytest.mark.parametrize("how", ["list", "file"])
+def test_a_failing_value_that_was_not_run_again_is_refused(tmp_path, capsys, how):
+    """여러 값으로 도는 시험에서 실패하던 값이 고친 뒤에 빠졌으면, 고치지 않았어도 통과로 보인다. 제품은 앞뒤가 같다."""
+    head = "import json\nimport pathlib\n\nimport pytest\n\nfrom shop import read\n\n"
+    text = lambda v: head + (f"WANT = {v}\n" if how == "list" else "WANT = json.loads(pathlib.Path('c.json').read_text())\n") + "\n\n@pytest.mark.parametrize('want', WANT)\ndef test_x(want):\n    assert read() == want\n"  # noqa: E731
+    for d, v in (("old", "[200, 403]"), ("new", "[200]")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "c.json").write_text(v)
+    with pytest.raises(SystemExit, match="다시 돌지 않은"):
+        convert(tmp_path, capsys, "tests/test_o.py::test_x", ({"tests/test_o.py": text("[200, 403]")}, {"tests/test_o.py": text("[200]")}), code=(200, 200))
+
+
+def test_all_values_run_again_is_still_proof(tmp_path, capsys):
+    from prism import proof
+    body = "import pytest\n\nfrom shop import read\n\n\n@pytest.mark.parametrize('low', [0, 403])\ndef test_x(low):\n    assert read() >= low\n"
+    assert proof.sort(convert(tmp_path, capsys, "tests/test_o.py::test_x", {"tests/test_o.py": body}))[0] == "proven"
+
+
+def test_a_result_that_does_not_name_its_file_is_refused(tmp_path):
+    """node:test의 JUnit은 통과한 시험이 어느 파일의 것인지 적지 않는다. 다른 파일의 결과인지 알 수 없으면 바꾸지 않는다."""
+    from scripts import regression_evidence as R
+    (tmp_path / "a.test.js").write_text("test('owner', () => {})\n")
+    for d, mark in (("old", '<failure message="Expected 200 to equal 403">at b.test.js:3</failure>'), ("new", "")):
+        (tmp_path / f"{d}.xml").write_text(f'<testsuites><testcase name="owner" classname="test">{mark}</testcase></testsuites>')
+    with pytest.raises(SystemExit, match="pytest"):
+        R.main(["--project", "shop", "--tool", TOOL, "--rule", "access-control", "--test", "a.test.js::owner", "--before", str(tmp_path / "old.xml"), OLD, str(tmp_path / "a.test.js"),
+                "--after", str(tmp_path / "new.xml"), NEW, str(tmp_path / "a.test.js")])
