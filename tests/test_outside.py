@@ -188,7 +188,7 @@ def test_fixed_or_failed_is_not_called_ready(web):
     web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": "resolved", "reason": "고침"})
     assert trust(web, P)["state"] == "progress"
     put(web, P, doc())
-    assert trust(web, P)["state"] == "ready"
+    assert trust(web, P)["state"] == "partial" and "독립된 근거가 없음" in trust(web, P)["note"]  # 말과 침묵뿐이다. 시험으로 확인되면 ready가 되는 것은 test_proof가 본다
 
 
 def test_incomplete_run_does_not_reset_the_comparison(web):

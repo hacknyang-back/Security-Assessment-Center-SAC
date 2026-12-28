@@ -1142,10 +1142,11 @@ class Scan:
             self.area("skills", "failed", "AI 도구 파일을 끝까지 읽지 못함", tool="prism-skills", version=skills.VERSION)
             return
         rows, swap, until = [], self.swapper(), time.monotonic() + 20
+        ours = {f for b in out["bundles"] for f in (b["files"] if b["kind"] != "지시 파일" else [b["path"]])}  # AI 도구가 읽거나 부르는 파일. 지시 파일이 돌리라고 적은 저장소의 시험은 여기에 들지 않는다
         for x in out["found"]:
             text = mask_line(swap(x["text"])) if time.monotonic() < until else "[줄이 많아 여기에는 보이지 않음. 파일에서 확인]"  # 서버가 쓰는 시간의 한도
             f = {"tool": "prism", "rule": x["rule"], "area": "skills", "category": "ai", "severity": x["severity"], "severity_raw": None, "target": "declaration", "grade": "measured",
-                 "file": x["file"], "line": x["line"], "resource": mask_line(swap(x["about"]), 80) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
+                 "file": x["file"], "line": x["line"], "resource": mask_line(swap(x["about"]), 80) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "test": x["file"] not in ours and context.is_test(x["file"]), "message": text, "detail": tag(self.key, x["raw"])}
             f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{tag(self.key, x['about'])[:16]}" if x["about"] else "")
             rows.append(f)
         self.findings += number(rows)

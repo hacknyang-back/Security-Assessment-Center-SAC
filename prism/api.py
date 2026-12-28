@@ -213,7 +213,7 @@ def system(user=User):
     cfg = config.load()
     out = {"version": __version__, "tools": svc.tool_summary(), "allowed_roots": cfg["allowed_roots"], "offline": "소스와 이미지를 점검할 때는 네트워크를 쓰지 않습니다",
            "install_need_mb": sum(t["size_mb"] for t in tools.TOOLS.values()) + tools.DB_MB}
-    out["labels"] = {"areas": F.AREAS, "scan": F.STATUS, "checks": F.CHECK, "states": F.CHECK_STATE, "finding": F.STATE, "kinds": F.KIND, "trust": views.TRUST}
+    out["labels"] = {"areas": F.AREAS, "scan": F.STATUS, "checks": F.CHECK, "states": F.CHECK_STATE, "finding": F.STATE, "kinds": F.KIND, "trust": views.TRUST, "stated": F.STATED}
     if user.is_admin:
         out["data_dir"] = str(config.HOME)
     return out
@@ -502,12 +502,14 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     scope = {"rev": "임시", "commit": inp.get("commit"), "image": (inp.get("image") or {}).get("ids"), "instances": []}
     prov = J.judge(scope, [o for o in svc.judge_input(s, p) if o["id"].startswith(f"scan:{run.uuid[:8]}") or o["kind"] in ("rotation", "exposure", "dismiss", "dismiss_review")],
                    svc.now()) if p.kind == "real" else None
-    tasks, cards = F.tasks(data + outside.confirmed(s, p) + cloud.tasks(s, p)), {f["key"]: learn.for_finding(f) for f in data}
+    every, cards = F.tasks(data + outside.confirmed(s, p) + cloud.tasks(s, p), None), {f["key"]: learn.for_finding(f) for f in data}
+    tasks = every[:5]
+    sure = [sum(t["count"] for t in ts if t["confirmed"]) for ts in (every, every[5:])]
     for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
         t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
     past = s.scalars(select(db.ScanRun).where(db.ScanRun.project_id == p.id, db.ScanRun.id < run.id, db.ScanRun.status.in_(("ok", "partial"))).order_by(db.ScanRun.id.desc()).limit(5)) if inp.get("skills") else ()
     before = next((r.report for r in past if "skills" in r.report["areas"] and F.same_source(r.report, rep)), None)
-    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov, before), "skills": F.skill_rows(rep, before), "tasks": tasks, "unchecked": F.unchecked(rep),
+    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov, before), "skills": F.skill_rows(rep, before), "tasks": tasks, "confirmed": {"all": sure[0], "below": sure[1]}, "unchecked": F.unchecked(rep),
             "counts": F.counts(rep), "findings": rows, "support": F.SUPPORT, "provisional": prov,
             "dismissed": sum(r["status"] == "false_positive" for r in rows)}
 

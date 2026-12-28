@@ -20,12 +20,14 @@ CHECK = {"C1": "목표 소스에서 제거", "C2": "기존 인증정보 폐기·
          "C5": "필수 서버 배포 일치", "C6": "현재 배포의 재검증"}
 CHECK_STATE = {"PASS": "충족", "FAIL": "미충족", "PARTIAL": "일부 충족", "NOT_TESTED": "미검증", "NOT_APPLICABLE": "적용 제외"}
 KIND = {"source_scan": "소스 점검", "history_scan": "이력 점검", "image_scan": "이미지 점검", "deploy": "배포", "verify": "재검증", "rotation": "교체",
-        "exposure": "노출 범위", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
-CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "수정 버전이 있는 심각한 취약점", 4: "나머지"}
+        "exposure": "노출 범위", "regression": "회귀 시험", "dismiss": "오탐 처리", "dismiss_review": "오탐 별도 검토", "record": "수업용 진술"}
+CLASS = {1: "노출된 비밀값", 2: "인터넷에 열린 DB·관리 기능", 3: "매우 높은 문제나 수정 버전이 있는 심각한 취약점", 4: "나머지"}
+STATED = {"rotated": "교체했다는 것은 사람이 적은 기록입니다. 옛 값이 정말 폐기됐는지는 확인하지 않았습니다."}  # 판정의 바탕(basis)이 진술일 때 화면과 보고서가 함께 적는 말
 OPEN_TO_NET = {"compose-db-port-published", "compose-admin-port-published", "sg-db-open-to-world",
                "sg-admin-open-to-world", "sg-all-ports-open-to-world", "AWS-0180", "AWS-0107", "AWS-0104", "cloud-firewall-open", "k8s-service-open"}
 KEYED = ("source", "uncommitted", "history", "image")  # 발견의 이름에 프로젝트 키로 만든 비밀값 지문이 든 영역
 SEV = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+SEV_KO = {4: "매우 높음", 3: "높음", 2: "보통", 1: "낮음", 0: "적혀 있지 않음"}
 NOT_FIXED = "'이 자리에는 해당 없음'이던 것이 사라짐. 고친 것으로 세지 않음"
 CLOSED = {"false_positive", "accepted", "verified", "aside"}
 STATE = {"open": "열림", "aside": "이 자리에는 해당 없음", "fp_review": "오탐 검토 대기", "false_positive": "오탐", "accepted": "위험 수용", "fixed": "조치함",
@@ -96,7 +98,9 @@ def klass(f):
         return 1
     if f["rule"] in OPEN_TO_NET:
         return 2
-    if f["category"] == "vuln" and f.get("severity") in ("CRITICAL", "HIGH") and f.get("fixed"):
+    if f.get("severity") in ("CRITICAL", "HIGH") and (f["category"] == "vuln" and f.get("fixed") or f["category"] == "outside"):  # outside: 사람이 실제 문제로 확인한 것만 온다
+        return 3
+    if f.get("severity") == "CRITICAL" and not later(f):  # 고칠 버전이 없어도, 사람이 확인한 높음에 밀려 말없이 사라지지 않게
         return 3
     return 4
 
@@ -108,7 +112,7 @@ def aside(f):
 
 def later(f):
     """같은 순서 안에서 뒤로 미루는가: 시험 코드의 발견과 개발할 때만 쓰는 패키지. 지우거나 닫지 않는다."""
-    return bool(f.get("dev") or f.get("test") and f["category"] == "code")
+    return bool(f.get("dev") or f.get("test") and f["category"] in ("code", "ai"))
 
 
 def rank(f):
@@ -117,17 +121,19 @@ def rank(f):
 
 
 def tasks(findings, limit=5):
-    """먼저 할 일. 고정 규칙: 노출된 비밀값 → 인터넷에 열린 DB·관리 기능 → 수정 버전이 있는 심각한 취약점 → 나머지."""
+    """먼저 할 일. 고정 규칙: 노출된 비밀값 → 인터넷에 열린 DB·관리 기능 → 매우 높은 문제, 수정 버전이 있거나 사람이 확인한 심각한 문제 → 나머지.
+    같은 순서에서는 심각도, 그다음 사람이 확인한 것이 먼저다. 확인하지 않은 경고의 수가 확인한 문제를 밀어내지 않는다."""
     groups = defaultdict(list)
-    for f in findings:
+    for f in sorted(findings, key=lambda f: f["key"]):  # 넣은 차례가 제목과 순서를 바꾸지 않게
         if f.get("status") in CLOSED or aside(f):
             continue
         k = klass(f)
-        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 else (k, f["tool"], f["rule"], later(f))
+        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 and f["category"] == "vuln" and f.get("fixed") else (k, f["category"] == "outside", bool(f.get("broke")), f["tool"], f["rule"], later(f))
         groups[key].append(f)
     out = []
     for key, fs in groups.items():
         k, f0 = key[0], fs[0]
+        sure, broke = f0["category"] == "outside", f0.get("broke")  # broke: 고쳤다고 적었지만 회귀 시험이 고친 버전에서 실패함
         sev = max(SEV.get(f.get("severity"), 0) for f in fs)
         if k == 1:
             known = {f["secret"] for f in fs if f.get("secret")}
@@ -136,18 +142,20 @@ def tasks(findings, limit=5):
             title = f"노출된 비밀값 {len(known)}개의 값 교체" + (f" (원문이 가려진 다른 도구 결과 {len(masked)}건 포함)" if masked else "")
             if all(f.get("test") for f in fs):
                 title += ". 모두 시험 코드에 있음: 지어낸 값이면 오탐으로 처리하세요"
-        elif k == 3:
+        elif k == 3 and f0["category"] == "vuln" and f0.get("fixed"):
             fixed = sorted({f["fixed"] for f in fs})
             title = f"{f0['package']} {f0['installed']} → {fixed[-1]} 이상으로 올리기 (취약점 {len(fs)}건)"
             where = sorted({f["file"] for f in fs if f.get("file")})
         else:
-            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과를 사람이 확인함" if f0["category"] == "outside" else "")
+            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과" + (". 고쳤다고 적었지만 시험이 실패함" if broke else "를 사람이 확인함") if sure else "")
             where = sorted({f"{f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in fs if f.get("file")})
         if late := later(f0):
             title += ", 개발할 때만 쓰는 패키지" if f0.get("dev") else ", 시험 코드"
-        out.append({"class": k, "reason": f"고정 순서 {k}: {CLASS[k]}", "title": title, "later": late, "count": len(fs), "where": where[:6],
+        reason = f"고정 순서 {k}: {'고쳐지지 않은 심각한 문제' if broke and k == 3 else '사람이 확인한 심각한 문제' if sure and k == 3 else CLASS[k]}" + (f". 심각도 {SEV_KO[sev]}" if k > 1 else "") + (
+            ". 회귀 시험이 고친 버전에서 실패해 심각도가 같은 미확인 경고보다 앞에 둠" if broke else ". 사람이 실제 문제로 확인해 심각도가 같은 미확인 경고보다 앞에 둠" if sure else f". {'개발할 때만 쓰는 패키지' if f0.get('dev') else '시험 코드'}라 같은 순서의 뒤에 둠" if late else "")
+        out.append({"class": k, "reason": reason, "confirmed": sure and not broke, "broke": bool(broke), "title": title, "later": late, "count": len(fs), "where": where[:6],
                     "severity": sev, "explain": explain(f0), "keys": [f["key"] for f in fs]})
-    out.sort(key=lambda t: (t["class"], t["later"], -t["severity"], -t["count"], t["title"]))
+    out.sort(key=lambda t: (t["class"], t["later"], -t["severity"], not (t["confirmed"] or t["broke"]), -t["count"], t["title"]))
     return out[:limit]
 
 

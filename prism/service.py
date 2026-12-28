@@ -15,14 +15,14 @@ from pathlib import Path
 
 from sqlalchemy import func, select
 
-from . import config, db, findings as F, judge as J, learn, scan as S, tools
+from . import config, db, findings as F, judge as J, learn, proof, scan as S, tools
 
 UPLOAD_LIMIT = {"backup": 200 << 20, "zip": 512 << 20, "bundle": 512 << 20, "image": 4 << 30, "evidence": 20 << 20}
 EXT = {"backup": (".zip",), "zip": (".zip",), "bundle": (".bundle", ".pack"), "image": (".tar",), "evidence": (".json", ".csv")}
 POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scan")
 CANCEL: dict[str, threading.Event] = {}
 STATEMENT_KINDS = {"rotation", "exposure", "dismiss", "dismiss_review", "record"}
-TARGET = {"source_scan": "artifact", "history_scan": "artifact", "image_scan": "artifact", "deploy": "runtime",
+TARGET = {"regression": "artifact", "source_scan": "artifact", "history_scan": "artifact", "image_scan": "artifact", "deploy": "runtime",
           "verify": "runtime"}
 
 
@@ -370,8 +370,10 @@ def normalize(record, grade, most=1000):
     if record.get("started_at") and not (J.when(record["started_at"]) and J.when(record["started_at"]) <= t):
         raise Problem(f"컨테이너가 시작한 시각({record['started_at'][:40]})이 관측 시각보다 늦거나 형식이 틀림: inspect를 실행한 시각을 확인하세요")
     kind = record.get("kind")
-    if not isinstance(kind, str) or kind not in ("source_scan", "history_scan", "image_scan", "deploy", "verify", *STATEMENT_KINDS):
+    if not isinstance(kind, str) or kind not in ("source_scan", "history_scan", "image_scan", "deploy", "verify", "regression", *STATEMENT_KINDS):
         raise Problem(f"모르는 종류: {kind}")
+    if kind == "regression" and (err := proof.tidy(record)):
+        raise Problem(err)
     body = {k: v for k, v in record.items() if v not in (None, "")  # 빈칸과 없는 칸은 같은 내용이다(CSV와 JSON)
             and k not in ("id", "at", "imported_at", "withdrawn_at", "kind", "grade", "project", "environment")}
     if kind in STATEMENT_KINDS:
@@ -442,10 +444,11 @@ def withdraw(s, project, user, obs_id, reason):
 def judge_input(s, project, as_of=None):
     """저장한 관측을 판정 입력으로. 기록 ID는 출처 안에서만 고유하므로(5.1), 여러 출처가 같은 ID를 쓰면 모두 '출처/ID'로 구분한다.
     as_of까지 들어온 기록만 보고 이름을 정하므로, 나중에 같은 ID가 또 들어와도 지난 판정의 이름과 참조가 바뀌지 않는다.
+    회귀 시험의 결과는 인증정보 조치의 판정에 쓰지 않으므로 넣지 않는다(outside.proofs가 읽는다).
     참조는 그 참조를 반입할 때 이미 있던 기록만 보고, '출처/ID'로 적은 것 → 같은 환경 → 같은 출처 순서로 고른다.
     그래도 여럿이면 짐작하지 않고 없는 참조로 둔다. 그때 없던 참조는 가장 먼저 들어온 기록을 가리킨다."""
     w = {x.observation_id: x for x in s.scalars(select(db.Withdrawal).join(db.Observation).where(db.Observation.project_id == project.id))}
-    rows = s.scalars(select(db.Observation).where(db.Observation.project_id == project.id).order_by(db.Observation.id)).all()
+    rows = s.scalars(select(db.Observation).where(db.Observation.project_id == project.id, db.Observation.kind != "regression").order_by(db.Observation.id)).all()
     if as_of:
         until = J.when(as_of).isoformat()
         rows = [o for o in rows if o.imported_at <= until]

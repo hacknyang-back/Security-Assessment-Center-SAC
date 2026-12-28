@@ -13,7 +13,7 @@ import uuid as uuidlib
 
 from sqlalchemy import select
 
-from . import config, db, judge as J, service as svc
+from . import config, db, judge as J, outside, proof, service as svc
 
 LESSON_COLS = ["id", "at", "check", "subject", "result", "version", "refs", "detail"]
 EVIDENCE_COLS = ["id", "at", "kind", "instance", "image", "refs", "status", "secret", "secrets", "by", "detail"]
@@ -60,7 +60,8 @@ def _once(pairs):
 
 def _row(project, meta, r, lesson):
     """행 하나를 판정 입력으로. 반환: (기록, 보관본에서 가릴 칸)."""
-    known = {*ROW_COLS, *LESSON_COLS} if lesson else FIELDS | VALUE.get(r.get("kind") if isinstance(r.get("kind"), str) else "", set())
+    test = not lesson and r.get("kind") == "regression"
+    known = {*ROW_COLS, *LESSON_COLS} if lesson else ROW_COLS | proof.FIELDS if test else FIELDS | VALUE.get(r.get("kind") if isinstance(r.get("kind"), str) else "", set())
     odd = {k for k, v in r.items() if k not in known and v not in (None, "", [])}
     rec = {k: v for k, v in r.items() if k in known}
     env, name = rec.pop("environment", None), rec.pop("project", None)
@@ -70,6 +71,9 @@ def _row(project, meta, r, lesson):
         rec["_error"] = f"행의 환경({str(env)[:60]})이 이 반입의 환경({meta['environment']})과 다름"
     elif name not in (None, "", project.name, project.uuid):
         rec["_error"] = f"행의 프로젝트({str(name)[:60]})가 이 프로젝트와 다름"
+    if test and (rec.get("_error") or (err := proof.tidy(rec))):  # 틀린 기록의 실패 글은 가리지 않은 채이므로 하나도 남기지 않는다
+        odd |= {"before", "after", "test"}
+        rec = {k: v for k, v in rec.items() if k not in odd} | {"_error": rec.get("_error") or err}
     if "refs" in rec:
         rec["refs"] = _split(rec["refs"])
     if "secrets" in rec:
@@ -195,10 +199,13 @@ def parse(project, raw, filename, form):
                               "instances": doc.get("required_instances"), "revision": doc.get("scope_revision")}
     if not isinstance(doc.get("records"), list) or not all(isinstance(meta[k], str) and len(meta[k]) <= 80 for k in ("environment", "source")):
         raise svc.Problem("records는 목록, environment와 source는 80자 이내 글자여야 합니다")
-    rows, hide = [], {"top": set() if lesson else set(doc) - TOP}
+    rows, hide, tidied = [], {"top": set() if lesson else set(doc) - TOP}, False
     for n, r in enumerate(doc["records"]):
         rec, hide[n] = _row(project, meta, r, lesson) if isinstance(r, dict) else ({"_error": "행의 형식이 객체가 아님"}, {"행"})
         rows.append((rec, f"{filename} records[{n}]"))
+        if rec.get("kind") == "regression" and "_error" not in rec:  # 보관하는 원본에도 가린 글만 남긴다
+            doc["records"][n], tidied = r | {k: rec[k] for k in ("before", "after", "test")}, True
+    raw = json.dumps(doc, ensure_ascii=False, indent=1).encode() if tidied else raw
     if len(rows) > MAX_ROWS:
         raise svc.Problem(f"기록이 {MAX_ROWS}개를 넘음")
     return schema, rows, meta, raw, hide
@@ -241,10 +248,26 @@ def _match_values(s, project, rows, hide):
         hide[n] = hide[n] | VALUE[rec["kind"]]
 
 
+def _match_findings(s, project, rows):
+    """회귀 시험 기록이 가리키는 '다른 도구의 결과' 하나를 찾는다. 없거나 여럿이면 짐작하지 않는다."""
+    if not any(r.get("kind") == "regression" for r, _ in rows):
+        return
+    known = list(outside.rows(s, project))
+    for rec, _ in rows:
+        if rec.get("kind") != "regression" or rec.get("_error"):
+            continue
+        hit = [x for x in known if (x["tool"], x["rule"]) == (rec["tool"], rec["rule"]) and rec.get("file") in (None, "", x["file"]) and x["key"].startswith(rec.get("finding") or "")]
+        if len(hit) == 1:
+            rec["finding"] = hit[0]["key"]
+        else:
+            rec["_error"] = f"같은 도구와 규칙의 결과가 {len(hit)}건: file이나 finding(문제 번호 {', '.join(x['key'][:12] for x in hit[:5])})으로 하나를 고르세요" if hit else "이 도구, 규칙, 파일의 결과가 '다른 도구의 결과'에 없음"
+
+
 def preview(s, project, user, raw, filename, form):
     """DB를 바꾸지 않고 결과를 보여 준다. 확인할 때 쓸 토큰을 돌려준다."""
     fmt, rows, meta, keep, hide = parse(project, raw, filename, {**form, "environment": form.get("environment") or svc.current_env(s, project)})
     _match_values(s, project, rows, hide)
+    _match_findings(s, project, rows)
     keep = _hide(fmt, keep, hide)
     lesson = project.kind == "lesson"
     grade = "statement" if lesson or form.get("grade") == "statement" else "tool"
@@ -265,7 +288,7 @@ def preview(s, project, user, raw, filename, form):
                     db.Observation.project_id == project.id, db.Observation.environment == meta["environment"],
                     db.Observation.source_id == src.id, db.Observation.record_id == rid)).all() if src else []
                 row["status"] = "dup" if h in old else "conflict" if old else "new"
-            row["summary"] = " · ".join(str(rec.get(k)) for k in ("check", "subject", "result", "version", "instance", "status") if rec.get(k))[:160]
+            row["summary"] = " · ".join(str(rec.get(k)) for k in ("check", "subject", "result", "version", "instance", "status", "rule", "test") if rec.get(k))[:160]
             if rec.get("running") is False:
                 row["summary"] += " · 컨테이너가 멈춰 있음(배포된 이미지로 세지 않음)"
         except (svc.Problem, ValueError) as e:

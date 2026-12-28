@@ -96,7 +96,7 @@ def trust(s, project):
                        "auto": k in ("credential", "deploy", "recheck")} for k, v in areas.items()],
             "judgment": j, "run": run.uuid if run else None, "notice": svc.review_notice(s, project, j),
             "dismissed": sum(f["status"] == "false_positive" for f in fs),
-            "statement": "프로젝트 전체의 합격 표시는 없습니다. 자동 판정은 인증정보 조치와 배포 일치(재검증 포함)뿐입니다."}
+            "statement": "프로젝트 전체의 합격 표시는 없습니다. 자동 판정은 인증정보 조치와 배포 일치(재검증 포함)뿐입니다. '검토 가능'은 사람이 마지막으로 볼 준비가 됐다는 뜻이며, 안전하다는 뜻이나 승인이 아닙니다."}
 
 
 def secret_values(s, project):
@@ -278,7 +278,7 @@ def node_detail(s, project, node_id, as_of=None):
 # ---------------- 보고서
 ITEM = {"problem": "문제", "unknown": "확인 못 함", "ok": "확인", "info": "사실"}
 def _bounds(check, e):
-    return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else ""
+    return f"<br><small>점검 범위: {e(check.get('covered'))}<br>탐지 한계: {e(check['limits'])}</small>" if check.get("limits") else f"<br><small>{e(F.STATED[check['basis']])}</small>" if check.get("basis") in F.STATED else ""
 
 
 def _tier_rows(s, project, e):
@@ -339,9 +339,10 @@ def report_html(s, project):
     rows.append(f"<h2>발견과 조치</h2><table><tr><th>순서</th><th>영역</th><th>규칙</th><th>위치</th><th>심각도(원문)</th><th>상태</th></tr>{fl}</table>")
     if xs := sorted(outside.rows(s, project), key=lambda x: (x["review"] != "confirmed", x["id"])):
         ol = "".join(f"<tr><td>{e(x['tool'])}{' (AI가 만든 결과)' if x['ai'] else ''}</td><td>{e(x['rule'])}</td><td>{e(x['where'])}</td><td>{e(x['state_label'])}</td>"
-                     f"<td>{e(x['review_label'])}{' · ' + e(x['review_reason']) if x['review_reason'] else ''}</td></tr>" for x in xs[:500])
-        rows.append(f"<h2>다른 도구의 결과</h2><p class=muted>그 도구가 적은 내용이며 Prism이 측정한 것이 아닙니다. 판정에 쓰지 않습니다. 모두 {len(xs)}건"
-                    f"{', 500건까지 적음' if len(xs) > 500 else ''}</p><table><tr><th>도구</th><th>규칙</th><th>위치</th><th>앞 결과와 비교</th><th>사람의 확인</th></tr>{ol}</table>")
+                     f"<td>{e(x['review_label'])}{' · ' + e(x['review_reason']) if x['review_reason'] else ''}</td>"
+                     f"<td>{e(x['proof']['label'])}{': ' + e(x['proof']['why']) + ' · ' + e(x['proof']['test']) + ' · ' + e(x['proof']['before'][:12]) + ' → ' + e(x['proof']['after'][:12]) if x['proof']['why'] else ''}</td></tr>" for x in xs[:500])
+        rows.append(f"<h2>다른 도구의 결과</h2><p class=muted>그 도구가 적은 내용이며 Prism이 측정한 것이 아닙니다. 판정에 쓰지 않습니다. 사람의 확인, 도구가 다시 적지 않음, 시험의 통과, 운영 반영은 서로 다른 사실입니다. 시험의 결과는 넣은 파일이 말하는 것이며 Prism이 돌리지 않았습니다. 모두 {len(xs)}건"
+                    f"{', 500건까지 적음' if len(xs) > 500 else ''}</p><table><tr><th>도구</th><th>규칙</th><th>위치</th><th>앞 결과와 비교</th><th>사람의 확인</th><th>수정 근거(회귀 시험)</th></tr>{ol}</table>")
     risky = [f for f in fs if f["status"] in (*OPEN, "accepted")]
     rows.append(f"<h2>남은 위험</h2><p>열림 {sum(f['status'] in OPEN for f in risky)}건, 위험 수용 {sum(f['status'] == 'accepted' for f in risky)}건"
                 f"(만료일이 지나면 다시 열림)</p>")
