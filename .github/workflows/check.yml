@@ -1,0 +1,53 @@
+# 우분투 22.04와 24.04에서 묶음을 만들고, 새로 설치, 앞 버전에서 올리기, 되돌리기와 점검의 중심 시험을 해 본다.
+# 권한은 읽기뿐이고, 외부 액션은 커밋으로 고정한다. 발행은 하지 않는다.
+name: check
+on:
+  push:
+    branches: ["release/**"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      PRISM_HOME: ${{ github.workspace }}/../prism-home
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: 화면 빌드
+        run: cd web && npm ci --ignore-scripts && npm run build
+      - name: 개발용 설치와 점검기
+        run: |
+          mkdir -m 700 "$PRISM_HOME"
+          python -m venv .venv
+          .venv/bin/pip install -q --require-hashes -r requirements-dev.lock
+          .venv/bin/python -m prism tools install
+          .venv/bin/python -m prism tools db
+          df -h . | tail -1
+      - name: 묶음 만들기와 앞 버전 받기
+        run: |
+          .venv/bin/python scripts/bundle.py ../made
+          mkdir ../old && cd ../old
+          for f in sac-prism-0.6.0.tar.gz SHA256SUMS; do curl -sSfLO "https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/download/v0.6.0/$f"; done
+          sha256sum -c SHA256SUMS
+      - name: 새로 설치, 올리기, 되돌리기
+        run: python tests/install_check.py --new ../made/sac-prism-*.tar.gz --old ../old/sac-prism-0.6.0.tar.gz --tools "$PRISM_HOME"
+      - name: 규칙의 짧은 판과 중심 시험
+        run: .venv/bin/python -m pytest -q -rs tests/test_rules.py tests/test_scan.py tests/test_skills.py tests/test_limits.py tests/test_veiled.py tests/test_judge.py

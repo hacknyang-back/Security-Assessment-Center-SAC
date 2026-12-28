@@ -628,7 +628,7 @@ def test_policy_selector(selector, want):
 
 
 @pytest.mark.parametrize("ingress,want", [(None, True), ([], True), ([{}], False), ([{"from": []}], False), ([{"from": [{"podSelector": {}}]}], True), ([{"ports": [{"port": 80}]}], True), ([{"from": [{"podSelector": {}}]}, {}], False),
-                                          ([{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}], False), ([{"from": [{"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}}]}], True), ([{"from": [{"ipBlock": {"cidr": "10.0.0.0/8"}}]}], True),
+                                          ([{"from": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}], False), ([{"from": [{"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}}]}], None), ([{"from": [{"ipBlock": {"cidr": "10.0.0.0/8"}}]}], True),
                                           ([{"from": [{"namespaceSelector": {}}]}], False), ([{"from": [{"namespaceSelector": {}, "podSelector": {"matchLabels": {"a": "b"}}}]}], True), ([{"from": [{"namespaceSelector": {}}], "ports": [{"port": 80}]}], True),
                                           ([{"ports": [{"protocol": "TCP"}]}], False), ([{"ports": [{"port": 1, "endPort": 65535}]}], False), ([{"ports": [{"port": 3306}]}], False), ([{"ports": [{"port": "mysql"}]}], False),
                                           ([{"ports": [{"port": "web"}]}], True), ([{"ports": [{"port": 3306}], "from": [{"podSelector": {"matchLabels": {"app": "web"}}}]}], True)])
@@ -901,7 +901,8 @@ def test_who_has_the_whole_cluster(role, subject, ns, want):
 
 
 @pytest.mark.parametrize("peer,want", [
-    ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["169.254.169.254/32"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["203.0.113.0/24"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}}, True),
+    ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["169.254.169.254/32"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["203.0.113.0/24"]}}, False), ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8"]}}, None),  # 0.7.0: 파드가 다른 사설망에 있을 수 있어 "막음"이 아니라 "알 수 없음"
+    ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]}}, True),
     ({"ipBlock": {"cidr": "0.0.0.0/0", "except": ["10.244.0.0/16"]}}, None), ({"ipBlock": {"cidr": "::/0", "except": ["fc00::/7"]}}, True),
     ({"namespaceSelector": {"matchExpressions": [{"key": "kubernetes.io/metadata.name", "operator": "Exists"}]}}, False), ({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "shop"}}}, True)])
 def test_a_policy_with_a_small_hole_is_not_a_guard(peer, want):

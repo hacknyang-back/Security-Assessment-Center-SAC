@@ -1,5 +1,5 @@
 {
-  "note": "make_shop.sh 결과를 gitleaks 8.30.1과 Trivy 0.77.0, Bandit 1.9.4로 점검한 기대값. 취약점 DB는 매일 바뀌므로 CVE 개수는 비교하지 않는다. 이미지의 비밀값 3건은 image_secrets.py의 결과다. Trivy 기본 규칙은 DB 비밀번호를 알아보지 못해 2건만 찾는다.",
+  "note": "make_shop.sh 결과를 gitleaks 8.30.1과 Trivy 0.77.0, Bandit 1.9.4로 점검한 기대값. 취약점 DB는 매일 바뀌므로 CVE 개수는 비교하지 않는다. 이미지의 비밀값 3건은 image_secrets.py의 결과다. Trivy 기본 규칙은 DB 비밀번호를 알아보지 못해 2건만 찾는다. places는 코드·설정·규칙 영역에서 나와야 하는 (규칙, 파일, 줄)의 전부다. 파일을 눈으로 읽어 맞는지 확인했다.",
   "gitleaks_dir_current": 0,
   "gitleaks_git_history": 3,
   "trivy_image_secrets": 2,
@@ -23,5 +23,87 @@
     "B608",
     "B201"
   ],
-  "prism_image_secrets": 3
+  "prism_image_secrets": 3,
+  "places": [
+    [
+      "B104",
+      "app/main.py",
+      "23"
+    ],
+    [
+      "B201",
+      "app/main.py",
+      "23"
+    ],
+    [
+      "B608",
+      "app/main.py",
+      "11"
+    ],
+    [
+      "AWS-0077",
+      "infra/main.tf",
+      "10"
+    ],
+    [
+      "AWS-0080",
+      "infra/main.tf",
+      "17"
+    ],
+    [
+      "AWS-0099",
+      "infra/main.tf",
+      "1"
+    ],
+    [
+      "AWS-0124",
+      "infra/main.tf",
+      "3"
+    ],
+    [
+      "AWS-0133",
+      "infra/main.tf",
+      "10"
+    ],
+    [
+      "AWS-0177",
+      "infra/main.tf",
+      "10"
+    ],
+    [
+      "AWS-0180",
+      "infra/main.tf",
+      "16"
+    ],
+    [
+      "DS-0002",
+      "Dockerfile",
+      "0"
+    ],
+    [
+      "DS-0026",
+      "Dockerfile",
+      "0"
+    ],
+    [
+      "compose-db-port-published",
+      "docker-compose.yml",
+      "0"
+    ],
+    [
+      "compose-default-password",
+      "docker-compose.yml",
+      "0"
+    ],
+    [
+      "compose-privileged",
+      "docker-compose.yml",
+      "0"
+    ],
+    [
+      "sg-db-open-to-world",
+      "infra/main.tf",
+      "0"
+    ]
+  ]
 }

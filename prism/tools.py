@@ -72,19 +72,88 @@ def check(name):
             "sha256": got, "path": str(p), "license": t["license"]}
 
 
+LOOSE = "(?i)^true|false|null$"  # 값이 true·false·null인 것을 빼려던 줄. 괄호가 없어 null로 끝나거나 안에 false가 든 진짜 비밀값도 버린다
+
+
+# Gitleaks의 기본 규칙(generic-api-key)이 보지 않는 비밀번호: 기호가 든 것과 접속 주소(postgres://이름:값@주소)에 적은 것. 기본 규칙이 보는 모양은 빼서 같은 것을 두 번 적지 않는다
+_NAMED = r"""[\w.-]{0,40}(?:passw(?:or)?d|passphrase|pwd|(?:[_.-]|\b)pass|비밀번호)(?:[_.-]?[\w-]{0,12})"""
+_NOT_PASSWORDS = r"""
+  '^\D+$', '^[^A-Za-z]+$', '^[\w.=-]+$', '^[A-Za-z0-9][A-Za-z0-9+/]{11,}={0,3}$',
+  '\$[\{\(A-Za-z_]|\{\{|\{\w*\}|<[^>]*>|%[({]|%[A-Z_]+%|\*\*\*|\.\.\.|xxxx',
+  '^[&*!|>]|^[\[({].*|^(?:/|\.{1,2}/|~/)|://|^\w+(?:\.\w+)*[(\[]|\)$|\(\?|\\[dws]|\[\^?[a-z0]-[z9]',
+  '(?i)change.?me|example|placeholder|your[_-]|^\$(?:2[abxy]|5|6|argon2\w*|pbkdf2[\w-]*)\$|^\{\w+\}|^(?:ENC|vault|sha\d+|arn)[(\[:]',
+  '^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$', '^\w+=[^=]*[,;&]\w+=',
+"""
+OWN_RULES = rf"""
+
+[[rules]]
+id = "prism-password"
+description = "기호가 든 비밀번호"
+regex = """ + "\'\'\'" + rf"""(?i){_NAMED}\\?["'\x60]?\s*(?::=|=>|[:=])\s*(?:\\?"([^"\s\\]{{8,100}})\\?"|\\?'([^'\s\\]{{8,100}})\\?'|\x60([^\x60\s]{{8,100}})\x60)""" + "\'\'\'" + rf"""
+entropy = 2.9
+keywords = ["pass", "pwd", "비밀번호"]
+[[rules.allowlists]]
+regexes = [{_NOT_PASSWORDS}]
+
+[[rules]]
+id = "prism-password-plain"
+description = "기호가 든 비밀번호(설정 파일)"
+path = '(?i)(?:^|[/.])env(?:\.[\w-]+)?$|\.(?:ya?ml|properties|ini|cfg|conf|cnf|toml)$'
+regex = """ + "\'\'\'" + rf"""(?im)^[ \t]*(?:export[ \t]+|-[ \t]+)?{_NAMED}[ \t]*[:=][ \t]*([^\s"'\x60#]\S{{7,99}})[ \t]*(?:[ \t]#.*)?\r?$""" + "\'\'\'" + rf"""
+entropy = 2.9
+keywords = ["pass", "pwd", "비밀번호"]
+[[rules.allowlists]]
+regexes = [{_NOT_PASSWORDS}]
+
+[[rules]]
+id = "prism-connection-password"
+description = "접속 문자열에 적은 비밀번호"
+regex = """ + "\'\'\'" + r"""(?i)(?:server|host|data source|user id|uid|database|username)=[^\r\n]{0,300}?;\s*(?:password|pwd)=([^\s"'\x60;&<>{}$\\]{6,100})(?:[;"'\\]|$)|\b(?:password|pwd)=([^\s"'\x60;&<>{}$\\]{6,100});\s*(?:server|host|data source|user id|uid|database|username)=""" + "\'\'\'" + r"""
+entropy = 2.5
+keywords = ["password=", "pwd="]
+[[rules.allowlists]]
+regexes = ['^\D+$', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
+
+[[rules]]
+id = "prism-netrc-password"
+description = ".netrc에 적은 비밀번호"
+path = '(?i)(?:^|/)[._]netrc$'
+regex = """ + "\'\'\'" + r"""\bpassword\s+([^\s<>{}$]{4,200})(?:\s|$)""" + "\'\'\'" + r"""
+keywords = ["password"]
+[[rules.allowlists]]
+regexes = ['(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^password$']
+
+[[rules]]
+id = "prism-url-password"
+description = "접속 주소에 적은 비밀번호"
+regex = """ + "\'\'\'" + r"""(?i)\b[a-z][a-z0-9+.-]{1,30}://[^\s"'\x60:/@<>{}$%]{0,64}:([^\s"'\x60/@<>{}$]{8,100})@[\w\[]""" + "\'\'\'" + r"""
+entropy = 2.9
+keywords = ["://"]
+[[rules.allowlists]]
+regexes = ['^\D+$', '^\d+$', '^\d{2,5},', '(?i)change.?me|example|placeholder|your[_-]|xxxx|\*\*\*|\.\.\.|^passw(?:or)?d\d{0,4}$', '%[({s]']
+"""
+
+ESCAPED = ((r"""|\\[nr]|$)""", r"""|\\[nrt"\x27\x60]|$)"""), (r"""[\x60'"\s=]{0,5}""", r"""(?:[\x60'"\s=]|\\["\x27\x60]){0,5}"""), (r"""[\s'"]{0,3}""", r"""(?:[\s'"]|\\["\x27\x60]){0,3}"""))  # 노트북이나 JSON 안의 코드에서는 따옴표가 \"로 적힌다. 기본 규칙은 그것을 값의 처음과 끝으로 보지 않는다
+
+
 @functools.lru_cache(maxsize=1)
 def secret_rules(path, _sha256):
-    """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록만 뺀 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
+    """Gitleaks의 기본 규칙에서 '이 경로는 보지 않는다'는 목록을 빼고, 너무 넓은 허용 줄 하나(LOOSE)를 바로잡은 설정. 기본 목록은 node_modules, vendor, 잠금 파일, .svg, .pdf 이름의 파일을 말없이 건너뛴다.
     그 자리에 넣은 비밀값도 커밋된 것이다. 규칙은 해시를 확인한 실행 파일 안에 글로 들어 있어 거기서 꺼낸다. 규칙이 온전하지 않으면 점검하지 않는다."""
     data = Path(path).read_bytes()
     text = data[data.rindex(b"# Allowlists instruct gitleaks", 0, data.index(b'title = "gitleaks config"')):]
     text = text[:re.search(rb"[^\t\n\x20-\x7e\x80-\xff]", text).start()].decode()
     paths = r"paths = \[\n(?:[ \t]+[^\n]*\n)+\]\n"
     out = re.sub(rf"\[\[rules\.allowlists\]\]\n{paths}(?=\n|\[|$)", "", re.sub(rf"(\[allowlist\]\n(?:\w+ = \"[^\n]*\n)?){paths}", r"\1", text, count=1))
+    out = out.replace(f"'''{LOOSE}'''", "'''(?i)^(?:true|false|null)$'''", 1)
+    for was, new in ESCAPED:
+        if out.count(was) < 100:
+            raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
+        out = out.replace(was, new)
     doc = tomllib.loads(out)
-    if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
+    if len(doc["rules"]) != len(tomllib.loads(text)["rules"]) or "paths" in doc["allowlist"] or LOOSE in doc["allowlist"]["regexes"] or "(?i)^(?:true|false|null)$" not in doc["allowlist"]["regexes"] or any(set(a) == {"paths"} for r in doc["rules"] for a in r.get("allowlists", [])):
         raise RuntimeError("Gitleaks의 규칙을 읽지 못함")
-    return out
+    return out + OWN_RULES
 
 
 def trivy_db():
@@ -210,9 +279,14 @@ def _kill(p):
             pass
 
 
-def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None):
-    """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
+DIES_WITH_US = ["/usr/bin/setpriv", "--pdeathsig", "KILL"] if os.path.exists("/usr/bin/setpriv") else []  # 서버가 강제로 꺼져도(kill -9) 점검기가 혼자 남지 않는다
+TOO_LONG = "출력 한도 초과"
+
+
+def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20, given=None, largest=None):
+    """셸 없이 고정된 인자 배열로 실행한다. given: 표준 입력으로 줄 파일. largest: 이 프로세스가 쓸 수 있는 가장 큰 파일(바이트). 시간·출력·메모리 한도와 취소가 있고, 끝나면 프로세스 그룹 전체를 정리한다."""
     cancel = cancel or threading.Event()
+    argv = [*(["/usr/bin/prlimit", f"--fsize={largest}"] if largest else []), *DIES_WITH_US, *argv]
     with _SLOTS:
         t0 = time.monotonic()
         try:
@@ -234,19 +308,19 @@ def run(argv, *, timeout, cancel=None, cwd=None, env=None, max_output=256 << 20,
             t.start()
         state, note = "ok", ""
         while p.poll() is None and state == "ok":
-            if cancel.wait(0.1):
+            if cancel.wait(min(0.1, max(0.002, (time.monotonic() - t0) / 8))):  # 처음에는 자주, 오래 걸리면 0.1초마다 본다. 짧은 git 명령이 끝난 뒤 0.1초를 채워 기다리지 않게
                 state, note = "aborted", "사용자가 취소함"
             elif time.monotonic() - t0 > timeout:
                 state, note = "timeout", f"{timeout}초 한도 초과"
             elif over.is_set():
-                state, note = "error", "출력 한도 초과"
+                state, note = "error", TOO_LONG
             elif _used(p.pid) > MEMORY:  # 작은 파일 하나로도 점검기가 몇 GB를 쓰게 할 수 있다. 그대로 두면 같은 컴퓨터의 다른 서비스가 죽는다
                 state, note = "error", f"메모리 한도({MEMORY >> 20:,}MB) 초과"
         _kill(p)
         for t in threads:
             t.join(5)
         if over.is_set() and state == "ok":
-            state, note = "error", "출력 한도 초과"
+            state, note = "error", TOO_LONG
         return Run(state, p.returncode if state == "ok" else None, bytes(bufs[0]), bytes(bufs[1]),
                    round(time.monotonic() - t0, 2), note)
 

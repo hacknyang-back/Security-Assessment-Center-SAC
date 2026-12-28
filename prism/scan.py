@@ -1,9 +1,12 @@
 """점검 실행: 받은 소스, Git 이력, docker save 이미지 파일을 고정된 점검기로 읽기만 한다.
 대상은 신뢰하지 않는다. 대상의 코드를 실행·빌드하지 않고, 의존성을 설치하지 않으며, 대상의 점검 설정과 예외 주석을 따르지 않는다.
 비밀값 원문은 메모리에서 프로젝트별 키로 HMAC을 만든 뒤 버린다. 저장·출력·로그에 원문이 없다."""
+import base64
 import functools
 import hashlib
 import hmac
+import io
+import itertools
 import json
 import os
 import re
@@ -15,12 +18,14 @@ import tempfile
 import threading
 import time
 import zipfile
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from . import config, context, deps, odd, places, rules, tools
-from .mask import mask_path
+from . import config, context, deps, image, odd, places, rules, skills, tools
+from .image import bad_name  # noqa: F401 - service.py와 outside.py도 여기서 가져간다
+from .mask import mask, mask_line, mask_path
 
 EXCLUDE_DIRS = {"node_modules", "__pycache__", "dist", "build", ".next", ".nuxt", "target", ".tox",
                 ".mypy_cache", ".pytest_cache", ".gradle", ".cache"}
@@ -28,7 +33,6 @@ MINE = {"dist", "build", "target", ".next", ".nuxt"}  # 그 가운데 내 코드
 MADE = (".d", ".o", ".so", ".a", ".rlib", ".rmeta", ".class", ".map", ".pyc", ".bin", ".pack")  # 빌드가 만드는 파일
 IGNORED_CONFIG = {".bandit"}  # 대상이 넣은 점검 설정. 따르지 않고 지운다
 MAX_FILES, MAX_TOTAL, MAX_FILE = 100_000, 2 << 30, 50 << 20
-MAX_META = 10 << 20
 MAX_UPLOAD_RATIO = 200
 CRITICAL = ("aws", "gcp", "google", "azure", "private-key", "github", "gitlab", "slack", "stripe", "openai",
             "anthropic", "twilio", "sendgrid", "npm", "pypi", "heroku", "digitalocean", "hashicorp", "jwt")
@@ -41,7 +45,7 @@ HASHES = {32: "md5", 40: "sha1", 64: "sha256", 96: "sha384", 128: "sha512"}  # 1
 JS_CODE = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+=(?:void|function|new|typeof|null|this|class|async|true|false)")
 PROVE = 60  # 비밀값이 아님을 증명하는 데 쓰는 시간(초). 넘으면 비밀값으로 남긴다
 REMERGE = (2, 35)  # git log --diff-merges=remerge가 생긴 Git 버전. Ubuntu 22.04의 Git은 2.34다
-TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600, "context": 120, "deps": 60, "places": 60, "odd": 600}
+TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900, "bandit": 600, "context": 120, "deps": 60, "places": 60, "odd": 600, "skills": 120}
 
 
 # 대상의 .gitattributes가 파일을 빼거나(export-ignore) 바꾸거나(filter 등) 이력에서 감추지(-diff) 못하게 덮는다. info/attributes가 가장 우선한다.
@@ -49,8 +53,7 @@ TIMEOUT = {"rules": 120, "image": 900, "git": 300, "gitleaks": 600, "trivy": 900
 ATTRIBUTES = "* -export-ignore -export-subst diff !text !eol !ident !filter !working-tree-encoding\n" + "".join(
     f"*.{x} !diff\n" for x in ("png jpg jpeg gif bmp tif tiff ico webp pdf zip gz tgz bz2 xz zst 7z rar jar war class so o a dll exe bin "
                                "wasm pyc woff woff2 ttf otf eot mp3 mp4 mov avi webm doc docx xls xlsx ppt pptx").split())
-# 대상의 Git 설정(hideRefs)으로 브랜치를 숨기지 못하게 한다
-UPLOAD_PACK = "git -c transfer.hideRefs=!refs -c uploadpack.hideRefs=!refs upload-pack"
+MAX_REFS = 200_000  # 브랜치와 태그 파일의 수
 
 
 def long_list(path, most):
@@ -75,6 +78,7 @@ def tag(key, value):
     return hmac.new(key, value.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()[:16]
 
 
+LONE = re.compile("[\ud800-\udc7f\udd00-\udfff]")  # 짝이 없는 유니코드 조각. 파일 이름의 깨진 바이트(\udc80~\udcff)는 아래에서 따로 푼다
 IGNORE_KEY = re.compile(rb":ignore(?=:)")  # Trivy 0.77.0은 trivy:나 tfsec: 뒤의 키:값 쌍 어디에 있든 ignore를 받는다(pkg/iac/ignore/parse.go)
 
 
@@ -92,35 +96,30 @@ def reason(e):
     return f"점검하지 못함({type(e).__name__}): 파일이 손상되었거나 지원하지 않는 형식"
 
 
+def unbase(value):
+    """값 안의 base64를 모두 푼 글. 쿠버네티스의 Secret은 규칙이 여러 줄을 한 값으로 적기도 한다."""
+    out = []
+    for word in re.findall(r"[A-Za-z0-9+/]{12,}={0,2}", str(value or ""))[:200]:
+        try:
+            out.append(base64.b64decode(word + "=" * (-len(word) % 4)).decode("utf-8", "ignore"))
+        except ValueError:
+            continue
+    return "\n".join(out)
+
+
 def safe_step(text):
     """이미지를 만든 명령. 빌드 인자와 환경 변수, 따옴표 안, 인증 옵션의 값은 지우고 어느 단계인지 알 만큼만 남긴다."""
     if m := re.search(r"(?:^|#\(nop\)\s+)(ENV|ARG|LABEL)\s", text):
         return f"{m[1]} " + " ".join(f"{k}=***" for k in re.findall(r"([\w.-]+)=", text[m.end():])[:20])
+    if len(text) > 2000:  # 적는 것은 300자뿐이다. 긴 글을 통째로 바꾸면 서버가 오래 멈춘다. 잘린 낱말과 닫히지 않은 따옴표 뒤는 버린다
+        text = re.sub(r"\S{1,2000}\Z", "", text[:2000])
+        text = re.sub(r"\"[^\"]*(\"|\Z)|'[^']*('|\Z)", lambda m: m[0] if m[1] or m[2] else "", text)
     text = re.sub(r"\|\d+ .*?(?=/bin/\S*sh |/usr/bin/\S+ |$)", lambda m: "".join(f"{k}=*** " for k in re.findall(r"([\w.-]+)=", m[0])), text)
     for pat, new in ((r"\"[^\"]*\"|'[^']*'", "'***'"), (r"([\w.-]+)=(?!\*\*\*)\S+", r"\1=***"), (r"//[^/\s@]+@", "//***@"),
                      (r"(?i)(\s-[up]|\s--?[\w-]*(?:pass|token|secret|key|user|auth|cred)[\w-]*)\s+\S+", r"\1 ***"),
                      (r"(?<![\w+/=-])(?=[\w+/=-]*\d)[\w+/=-]{20,}", "***")):
         text = re.sub(pat, new, text)
     return text[:300]
-
-
-class Watched:
-    """압축된 층을 읽는 동안에도 취소와 시간 한도를 본다. 작은 파일이 몇 GB로 풀려도 멈출 수 있다."""
-
-    def __init__(self, raw, cancel, until):
-        self.raw, self.cancel, self.until = raw, cancel, until
-
-    def read(self, n):
-        if self.cancel.is_set():
-            raise Stop("사용자가 취소함")
-        if time.monotonic() > self.until:
-            raise Stop("시간 한도를 넘어 중단함")
-        return self.raw.read(n)
-
-
-def bad_name(name):
-    return (not name or len(name.encode("utf-8", "surrogateescape")) > 255 or any(ord(c) < 32 for c in name)
-            or "\\" in name or name in (".", "..") or any(0xD800 <= ord(c) <= 0xDFFF for c in name))
 
 
 GO_SUM = re.compile(rb"[^\s]+ v[^\s]+ h1:([A-Za-z0-9+/]{43}=)\r?")
@@ -152,6 +151,52 @@ def outside_git(git):
         if hit := next((n for n in dirs + names if os.path.islink(os.path.join(d, n))), None):
             return f"링크 {hit}"
     return None
+
+
+def spots(rows):
+    """값을 알 수 없는 자리를 글 하나로. 너무 많으면 코드의 자리는 규칙마다 합친다. 다 버리면 설정에서 정말 고친 것까지 확인하지 못한다."""
+    text = lambda xs: lines("\t".join(map(str, x)) for x in xs)  # noqa: E731
+    if (out := text(rows)) is not None:
+        return out
+    many = Counter()
+    for kind, _, _, n, about in (x for x in rows if x[0] == "code"):
+        many[about] += n
+    return text([x for x in rows if x[0] != "code"] + [["code", "*.py", "너무 많아 규칙마다 합쳐 셈", n, about] for about, n in many.items()])
+
+
+class OddGit(Exception):
+    """대상의 .git을 읽을 수 없다. 이력만 확인하지 못하고 작업 폴더는 점검한다."""
+
+
+def opened(path, most):
+    """대상의 .git에 든 작은 파일을 연다. 링크나 파이프이거나 너무 크면 OddGit. 파이프를 그냥 열면 누가 쓸 때까지 서버가 멈춘다."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise OddGit(f"{path.name}: {reason(e)}") from e
+    if not stat.S_ISREG((st := os.fstat(fd)).st_mode) or st.st_size > most:
+        os.close(fd)
+        raise OddGit(f"{path.name}의 모양이 이상함")
+    return os.fdopen(fd, "rb")
+
+
+def refs(git):
+    """브랜치와 태그의 파일. Git이 브랜치로 보지 않는 이름(.DS_Store, x.lock)은 넘어간다."""
+    return (p for p in (git / "refs").rglob("*") if not p.name.startswith(".") and not p.name.endswith(".lock") and not p.is_symlink() and not p.is_dir())
+
+
+def object_format(git):
+    """저장소가 쓰는 해시의 종류. 대상의 설정은 믿지 않고 브랜치에 적힌 커밋 번호의 길이로 정한다."""
+    texts = []
+    for p in (git / "HEAD", git / "packed-refs", *itertools.islice(refs(git), 50)):
+        try:
+            with opened(p, 200 << 20) or io.BytesIO() as f:
+                texts += f.read(500).decode("ascii", "replace").split("\n")
+        except OddGit:
+            continue
+    return "sha256" if any(re.match(r"[0-9a-f]{64}\b", x) for x in texts) else "sha1"
 
 
 def lines(names, most=90_000):
@@ -214,6 +259,8 @@ class Tree:
         self.excluded, self.skipped, self.ignored = [], [], []
         self.blocked = []  # 열 수 없는 폴더와 파일. 그 안에 무엇이 있는지 모른다
         self.lost, self.hidden, self.more = set(), set(), False  # 건너뛴 곳 모두, 빼고 본 폴더에 든 파일의 이름, 너무 많아 다 적지 못했는가
+        self.made = {self.root}  # 만든 폴더. 빈 파일 하나를 깊은 폴더에 두면 파일의 수만 세어서는 디스크를 다 쓴다
+        self.links = {}  # 따라가지 않은 링크가 가리키는 곳(위치 → 적힌 글). 읽지는 않는다. 같은 저장소 안을 가리키는지 볼 때만 쓴다
         self.side = {}  # 사본에 넣지 않은 점검기 설정 파일(위치 → 따로 둔 사본). 비밀값은 여기서도 찾는다
         self.unseen = 0  # 내용을 보지 못한 파일 수(링크는 내용이 다른 곳에 있어 세지 않는다)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -223,6 +270,10 @@ class Tree:
         self.lost.add(rel)
         if len(self.skipped) < 500:
             self.skipped.append({"path": rel, "why": why})
+
+    def link(self, rel, to):
+        if len(self.links) < 5000:
+            self.links[rel] = to[:1000]
 
     def hide(self, folder, name):
         """빼고 본 폴더에 든 파일. 앞에서 문제가 있던 파일이 이리로 옮겨졌으면 고친 것이 아니다. 남의 코드가 드는 폴더(node_modules 등)는 세지 않는다."""
@@ -264,6 +315,12 @@ class Tree:
             self.side[rel].parent.mkdir(parents=True, exist_ok=True)
             return self.side[rel]
         out = self.root.joinpath(*parts)
+        up = out.parent
+        while up not in self.made:
+            self.made.add(up)
+            up = up.parent
+        if len(self.made) > MAX_FILES:
+            raise Stop("폴더 수 한도를 넘어 중단함")
         out.parent.mkdir(parents=True, exist_ok=True)
         return out
 
@@ -288,6 +345,7 @@ class Tree:
                         self.skip(rel, "이상한 파일 이름")
                     elif e.is_symlink():
                         self.skip(rel, "링크(따라가지 않음)")
+                        self.link(rel, os.readlink(e.path))
                     elif e.is_dir(follow_symlinks=False):
                         if e.name == ".git":
                             continue
@@ -359,6 +417,7 @@ class Tree:
                     self.skip(m.name[:200], "폴더 밖을 가리키는 경로")
                 elif m.issym() or m.islnk():
                     self.skip(m.name, "링크(따라가지 않음)")
+                    self.link(m.name, m.linkname if m.issym() else "/")
                 elif m.isfile():
                     out = self.allow(m.name, m.size)
                     if out:
@@ -420,6 +479,28 @@ class Scan:
                 "-c", "transfer.fsckObjects=true", "-c", "safe.directory=*"]
         return self.run(base + (["--git-dir", str(git_dir)] if git_dir else []) + list(args), "git", **more)
 
+    def outline(self, git):
+        """대상의 .git을 그대로 부르지 않고, 우리가 만든 빈 저장소에 브랜치와 태그만 옮기고 커밋과 파일의 내용은 대상의 objects 폴더에서 읽기만 한다.
+        대상의 설정(config)에는 명령을 실행하거나 폴더 밖의 파일을 읽게 하는 줄(core.sshCommand, remote.*.uploadpack, include.path 등)을 적을 수 있다. Git은 저장소를 여는 것만으로 이것을 읽는다."""
+        mine = self.ws / "outline.git"
+        if self.git("init", "-q", "--bare", "--template=", f"--object-format={object_format(git)}", str(mine)).code != 0:
+            raise Stop("Git을 실행하지 못함")
+        (mine / "objects/info").mkdir(parents=True, exist_ok=True)
+        where = os.fsencode((git / "objects").resolve())
+        (mine / "objects/info/alternates").write_bytes((b'"' + re.sub(rb'["\\]', rb"\\\g<0>", where) + b'"' if re.search(rb'["\\]|^#', where) else where) + b"\n")
+        names = ["HEAD", "packed-refs", "shallow", *(p.relative_to(git).as_posix() for p in itertools.islice(refs(git), MAX_REFS + 1))]
+        if len(names) > MAX_REFS:
+            raise OddGit("브랜치와 태그가 너무 많음")
+        for n in names:
+            f = opened(git / n, 4096 if n == "HEAD" or n.startswith("refs/") else 200 << 20)
+            if f is None:
+                continue
+            with f:
+                (mine / n).parent.mkdir(parents=True, exist_ok=True)
+                with open(mine / n, "wb") as o:
+                    shutil.copyfileobj(f, o)
+        return mine
+
     # ---- 입력 준비
     def prepare_source(self, kind, path):
         """kind: folder | zip | bundle. 현재 소스(트리)와, 있으면 Git 저장소의 새 복제본을 만든다."""
@@ -456,11 +537,16 @@ class Scan:
         if origin and kind != "bundle" and (hit := outside_git(Path(origin) / ".git")):
             self.input["git_note"] = f".git이 이 폴더 밖을 가리킴({hit}): 이력은 확인 못 함. git bundle create shop.bundle --all 로 올리세요"
             origin = None
+        if origin and kind != "bundle":
+            try:
+                origin = str(self.outline(Path(origin) / ".git"))
+            except OddGit as e:
+                self.input["git_note"], origin = f"Git 저장소를 읽지 못함({e}): 이력은 확인 못 함", None
         if origin:
             bare = self.ws / "repo.git"
-            r = self.git("clone", "--bare", "--no-local", "--template=", "--upload-pack", UPLOAD_PACK, "-q", "--", origin, str(bare))
+            r = self.git("clone", "--bare", "--no-local", "--template=", "-q", "--", origin, str(bare))
             head = self.git("rev-parse", "--verify", "-q", "HEAD^{commit}", git_dir=bare) if r.code == 0 else None
-            if r.code != 0 or not head or head.code != 0:
+            if r.code != 0 or not head or head.code != 0 or not re.fullmatch(rb"[0-9a-f]{40,64}", head.out.strip()):  # 답이 커밋의 이름이 아니면 읽지 못한 것이다
                 self.input["git_note"] = "Git 저장소를 읽지 못함(커밋 없음 또는 손상): 이력은 확인 못 함"
                 bare = None
             else:
@@ -468,7 +554,7 @@ class Scan:
                 (bare / "info").mkdir(exist_ok=True)
                 (bare / "info/attributes").write_text(ATTRIBUTES)
                 # 복제는 브랜치와 태그만 가져온다. 원격 추적 브랜치와 stash에만 남은 커밋도 본다(refs/replace가 듣지 않는 이름으로)
-                rest = self.git("fetch", "-q", "--no-tags", "--update-shallow", "--upload-pack", UPLOAD_PACK, "--", origin, "+refs/*:refs/prism/*", git_dir=bare)
+                rest = self.git("fetch", "-q", "--no-tags", "--update-shallow", "--", origin, "+refs/*:refs/prism/*", git_dir=bare)
                 self.input["refs_missing"] = rest.status != "ok" or rest.code != 0
                 count = self.git("rev-list", "--all", "--count", git_dir=bare)
                 self.input["commits"] = int(count.out or 0) if count.code == 0 else None
@@ -479,16 +565,22 @@ class Scan:
                 self.input["root"] = first.out.decode().split()[-1] if first.code == 0 and first.out.strip() else None  # 같은 저장소인지 볼 때
         if bare:
             sizes = self.git("ls-tree", "-r", "-l", "-z", "HEAD", git_dir=bare)  # --format은 Git 2.36부터라 쓰지 않는다
-            if sum(int(x) for row in sizes.out.split(b"\0") for x in row.partition(b"\t")[0].split()[3:] if x.isdigit()) > MAX_TOTAL:
+            rows = sizes.out.split(b"\0")
+            # 같은 폴더를 겹쳐 적으면 1KB짜리 커밋이 파일 몇억 개가 된다. 끝까지 센 뒤에만 꺼낸다
+            if sizes.note == tools.TOO_LONG or len(rows) > MAX_FILES + 1:
+                raise Stop(f"커밋의 파일이 {MAX_FILES:,}개 한도를 넘음")
+            if sizes.status != "ok" or sizes.code != 0:
+                raise Stop("커밋의 파일 목록을 끝까지 읽지 못함")
+            if sum(int(x) for row in rows for x in row.partition(b"\t")[0].split()[3:] if x.isdigit()) > MAX_TOTAL:
                 raise Stop(f"커밋의 파일 합계가 {MAX_TOTAL >> 30}GB 한도를 넘음")
             tar = self.ws / "commit.tar"
-            arc = self.git("archive", "--format=tar", "-o", str(tar), "HEAD", git_dir=bare)
-            if sizes.code != 0 or arc.status != "ok" or arc.code != 0:
+            arc = self.git("archive", "--format=tar", "-o", str(tar), "HEAD", git_dir=bare, largest=MAX_TOTAL + (512 << 20))
+            if arc.status != "ok" or arc.code != 0:
                 raise Stop("커밋의 파일을 꺼내지 못함")
             tree = Tree(self.ws / "commit" / "t", drop=())  # 커밋된 파일은 dist·node_modules에 있어도 목표 소스다
             tree.add_tar(tar)
             tar.unlink()
-            for row in sizes.out.split(b"\0"):
+            for row in rows:
                 if row.startswith(b"160000 "):
                     tree.skip(row.partition(b"\t")[2].decode("utf-8", "replace"), "하위 저장소(submodule): 따로 점검하세요")
             if kind != "bundle":
@@ -539,11 +631,19 @@ class Scan:
         if r.status != "ok":
             return None, {**info, "status": r.status, "reason": f"Gitleaks {r.note}"}
         try:
-            found = json.loads(r.out or b"[]")
+            found = json.loads(r.out)  # 찾은 것이 없으면 []를 적는다. 아무 말도 없으면 점검하지 않은 것이다
         except ValueError:
             found = None
         if r.code not in (0, 3) or found is None or (r.code == 3) != bool(found):
             return None, {**info, "status": "failed", "reason": f"Gitleaks 실행 실패(종료 코드 {r.code})"}
+        plain = {(x.get("File"), x.get("Commit"), x.get("StartLine")) for x in found if x.get("RuleID") == "prism-url-password" and "decoded:percent" not in (x.get("Tags") or ())}
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:percent" not in (x.get("Tags") or ()) or (x.get("File"), x.get("Commit"), x.get("StartLine")) not in plain]  # 비밀번호의 %40을 @로 풀면 같은 것이 잘린 채 한 번 더 나온다. 풀어야만 보이는 것은 남긴다
+        held = defaultdict(list)  # 쿠버네티스의 Secret처럼 통째로 base64인 값은 이미 다른 규칙이 찾았다. 그 안의 비밀번호를 한 번 더 세지 않는다
+        for x in found:
+            if x.get("RuleID") != "prism-url-password":
+                held[x.get("File"), x.get("Commit")].append((x.get("StartLine") or 0, x.get("EndLine") or 0, unbase(x.get("Secret"))))  # 같은 자리의 것만
+        self.raw |= {str(x["Secret"]) for x in found if x.get("RuleID") == "prism-url-password" and x.get("Secret")}  # 세지 않아도 가리기는 한다
+        found = [x for x in found if x.get("RuleID") != "prism-url-password" or "decoded:base64" not in (x.get("Tags") or ()) or not any(a <= (x.get("StartLine") or 0) <= b and str(x.get("Secret")) in v for a, b, v in held[x.get("File"), x.get("Commit")])]
         out, blank = [], self.wholes(mode, target, [x for x in found if not x.get("Secret")])
         for x in found:
             secret = x.pop("Secret", "") or blank[id(x)]
@@ -561,6 +661,10 @@ class Scan:
                         "raw": secret if len(secret) in HASHES and re.fullmatch(r"[0-9a-fA-F]+", secret) or PurePosixPath(str(x.get("File"))).name == "go.sum" else None})  # 해시와 견준 뒤 버린다
             if str(x.get("File")).endswith((".js", ".mjs", ".cjs")) and JS_CODE.fullmatch(secret) and not re.search(r"[\"'`]", around):
                 out[-1]["aside"] = "따옴표 안의 글자가 아니라 JavaScript의 식(이름에 값을 넣는 코드)임"
+            if re.fullmatch(r"pk_(?:live|test)_[A-Za-z0-9]+", secret):  # 뒤에 다른 값이 붙어 있으면 그 값이 비밀일 수 있다
+                out[-1]["aside"] = "Stripe의 공개용(publishable) 키. 브라우저에 내려보내라고 만든 값이라 비밀이 아님"
+        others = {(x["file"], x["commit"], x["line"], x["secret"]) for x in out if not x["rule"].startswith("prism-")}
+        out = [x for x in out if not x["rule"].startswith("prism-") or (x["file"], x["commit"], x["line"], x["secret"]) not in others]  # 기본 규칙이 이미 찾은 값은 한 번만 적는다
         self.trouble = "Gitleaks가 일부를 읽지 못함(찾은 것은 보이지만 '없음'은 말할 수 없음)" if r.err.strip() else ""
         return out, info
 
@@ -610,6 +714,9 @@ class Scan:
                     seen.add(key)
                     out.append(one)
         if keep:
+            for n in [n for n in back if n[0] == "s"]:  # 자리만 옮긴 사본. 남은 값은 원래의 파일에서 찾는다
+                shutil.rmtree(alt / n, ignore_errors=True)
+                del back[n]
             self.remade[alt] = back
         else:
             shutil.rmtree(alt, ignore_errors=True)
@@ -764,78 +871,15 @@ class Scan:
         """docker save 파일의 모든 층을 직접 풀어 점검한다. 지운 파일도 아래층에 남아 있으면 찾는다."""
         root = self.ws / "img" / "t"
         root.mkdir(parents=True)
-        files = skipped = total = 0
+        r = self.run([sys.executable, "-I", image.__file__, str(path), str(root)], "image")
         try:
-            t = tarfile.open(path, mode="r:")  # 바깥 파일이 압축되어 있으면 풀지 않는다(작은 파일이 몇 GB로 풀릴 수 있다)
-        except (tarfile.TarError, OSError) as e:
-            raise Stop("압축하지 않은 docker save tar가 아님") from e
-
-        def meta(name):
-            """이미지 설명 파일. 층과 달리 통째로 메모리에 읽으므로 크기를 제한한다."""
-            data = t.extractfile(name).read(MAX_META + 1)  # 적힌 크기를 믿지 않는다. 링크는 0으로 적혀 있어도 큰 파일로 이어진다
-            if len(data) > MAX_META:
-                raise Stop(f"이미지 설명 파일이 너무 큼: {name[:80]}")
-            return data
-        with t:
-            names = set(t.getnames())
-            if "manifest.json" not in names:
-                raise Stop("docker save 형식이 아님(manifest.json 없음)")
-            saved = json.loads(meta("manifest.json"))
-            if len(saved) != 1:
-                raise Stop(f"이미지가 {len(saved)}개 들어 있음. 점검할 이미지 하나만 docker save로 저장하세요")
-            m = saved[0]
-            raw = meta(m["Config"])
-            cfg = json.loads(raw)
-            ids = {"config": "sha256:" + hashlib.sha256(raw).hexdigest()}
-            if "index.json" in names:
-                def blob(digest):
-                    b = "blobs/" + digest.replace(":", "/")
-                    return json.loads(meta(b)) if b in names else {}
-
-                # 실제로 점검한 이미지(config)로 이어지는 index와 manifest만 이 이미지의 식별자로 남긴다
-                tops, mans = [], []
-                for top in [x["digest"] for x in json.loads(meta("index.json"))["manifests"]]:
-                    listed = blob(top).get("manifests")
-                    mine = [d for d in ([top] if listed is None else [x["digest"] for x in listed])
-                            if (blob(d).get("config") or {}).get("digest") == ids["config"]]
-                    if mine:
-                        tops.append(top)
-                        mans += mine
-                if tops:
-                    ids |= {"index": tops[0] if len(tops) == 1 else tops, "manifest": mans}
-            until = time.monotonic() + TIMEOUT["image"]
-            steps = [safe_step(str(h.get("created_by") or "")) for h in cfg.get("history", []) if not h.get("empty_layer")]
-            for n, name in enumerate(m["Layers"]):
-                if name not in names:
-                    raise Stop(f"층 파일이 없음: {name}")
-                base = root / str(n)
-                base.mkdir()
-                try:
-                    layer = tarfile.open(fileobj=Watched(t.extractfile(name), self.cancel, until), mode="r|*")
-                except tarfile.TarError as e:
-                    raise Stop(f"이미지 층 {n + 1}을 읽지 못함(손상되었거나 zstd처럼 지원하지 않는 압축)") from e
-                with layer:
-                    for f in layer:
-                        p = PurePosixPath(f.name)
-                        if not f.isfile():
-                            continue
-                        if p.is_absolute() or ".." in p.parts or any(bad_name(x) for x in p.parts) or f.size > MAX_FILE:
-                            skipped += 1
-                            continue
-                        files, total = files + 1, total + f.size
-                        if total > MAX_TOTAL or files > MAX_FILES:
-                            raise Stop("이미지가 한도를 넘어 중단함")
-                        out = base.joinpath(*p.parts)
-                        try:
-                            out.parent.mkdir(parents=True, exist_ok=True)
-                            with layer.extractfile(f) as src, open(out, "wb") as o:
-                                shutil.copyfileobj(src, o)
-                        except OSError:
-                            skipped += 1
-        (root / "config.json").write_text(json.dumps(cfg))
-        revision = (cfg.get("config", {}).get("Labels") or {}).get("org.opencontainers.image.revision")
-        self.input["image"] = {"name": Path(path).name, "ids": ids, "revision": revision, "layers": len(m["Layers"]),
-                               "files": files, "skipped": skipped, "tags": m.get("RepoTags") or [], "steps": steps}
+            got = json.loads(r.out) if r.status == "ok" and r.code == 0 else {"stop": f"이미지를 풀지 못함({r.note or '실행 실패'})"}
+        except ValueError:
+            got = {"stop": "이미지를 풀지 못함(실행 실패)"}
+        if "stop" in got:
+            raise Stop("사용자가 취소함" if self.cancel.is_set() else "시간 한도를 넘어 중단함" if r.status == "timeout" else got["stop"])
+        steps = [safe_step(x) for x in got["steps"]]
+        self.input["image"] = {"name": Path(path).name, **got, "steps": steps}
         found, info = self.gitleaks("dir", root.parent)
         if found is None:
             self.area("image", info.pop("status"), info.pop("reason"), **info)
@@ -848,7 +892,7 @@ class Scan:
             step = steps[layer][:120] if layer is not None and layer < len(steps) else None
             self.secret_finding("image", x, layer=layer, step=step, layer_file=x["file"])
         self.secrets["image"] = sorted({x["secret"] for x in found if not x["aside"]})
-        self.area("image", "partial" if self.trouble else "ok", self.trouble, **info, coverage={"layers": len(m["Layers"]), "files": files, "skipped": skipped,
+        self.area("image", "partial" if self.trouble else "ok", self.trouble, **info, coverage={"layers": got["layers"], "files": got["files"], "skipped": got["skipped"],
                                                        "what": "모든 층(지운 파일 포함)과 이미지 설정"})
 
     # ---- Trivy
@@ -949,8 +993,9 @@ class Scan:
             self.area("deps", "not_applicable" if none else "ok", "의존성을 적은 파일 없음" if none else "", **base, read=read, gaps=gaps, coverage={"what": "잠금·의존성 파일(Trivy 지원 형식)"})
         mine = [f for f in self.findings if f["area"] == "config"]
         look = self.ask(places, "places", tree, {"seen": sorted(seen), "tf": sorted(tf), "broken": sorted(inside(top, x) for x in self.broken), "late": str(late.root) if (late := getattr(self, "uncommitted_tree", None)) else None, "at": [spans[id(f)] for f in mine]})
-        for f, name in zip(mine, look["names"] if look else [["", ""]] * len(mine)):
-            f["detail"], f["block"] = tag(self.key, f"{f['message']}\0{name[1]}\0{name[0]}") if name[0] else None, name[1]
+        for f, name in zip(mine, look["names"] if look else [["", "", ""]] * len(mine)):
+            f["detail"], f["was"] = (tag(self.key, f"{f['message']}\0{name[1]}\0{x}") if x else None for x in (name[0], name[-1]))
+            f["block"] = name[1]
         number(mine)
         missed = look["missed"] + ["이름을 알 수 없는 Terraform 파일"] * ("?" in self.broken) if look else ["어떤 파일을 읽었는지 끝까지 확인하지 못함"]
         rows = [[kind, file, name + (f" #{tag(self.key, mark)[:8]}" if mark else ""), n, about] for kind, file, (name, _, mark), n, about in ((k, f, x.partition("\x1f"), n, a) for k, f, x, n, a in (look["vague"] if look else ()))]
@@ -1026,7 +1071,8 @@ class Scan:
             f = {"tool": "bandit", "rule": x["test_id"], "area": "code", "category": "code", "severity": x["issue_severity"],
                  "severity_raw": x["issue_severity"], "confidence": x["issue_confidence"], "target": "artifact",
                  "grade": "measured", "file": rel, "line": x["line_number"], "title": (x["issue_text"].split(":")[0] if x["test_id"] in ("B105", "B106", "B107") else x["issue_text"])[:200],  # 이 셋은 비밀번호를 적는다
-                 "test": context.is_test(rel), "aside": why.get(str(n)), "at": at.get(str(n), ["", ""]), "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
+                 "test": context.is_test(rel), "aside": why.get(str(n)), "at": at.get(str(n), ["", "", ""]), "cwe": (x.get("issue_cwe") or {}).get("id")}  # code 필드는 비밀값이 들어갈 수 있어 버린다
+            f["was"] = tag(self.key, f["at"][2])
             f["at"], f["detail"] = f["at"][0], tag(self.key, f["at"][1])  # 상수가 바뀐 것은 이름이 아니라 내용(detail)에 남긴다
             f["key"] = f"bandit|{f['rule']}|{rel}|{f['at']}"
             rows.append(f)
@@ -1072,6 +1118,7 @@ class Scan:
     def scan_rules(self, tree):
         r = self.run([sys.executable, "-I", rules.__file__, str(tree.root)], "rules")
         if r.status != "ok" or r.code != 0:
+            self.vague = None  # 값을 모르는 자리를 세지 못했다. 다른 점검기의 발견이 사라져도 그리로 옮겼는지 알 수 없다
             self.area("rules", r.status if r.status != "ok" else "failed", f"Prism 규칙 {r.note or '실행 실패'}", tool="prism-rules", version=rules.VERSION)
             return
         out = json.loads(r.out)
@@ -1081,12 +1128,33 @@ class Scan:
         for x in found:
             f = {"tool": "prism", "rule": x["rule"], "area": "rules", "category": x["category"], "severity": x["severity"],
                  "severity_raw": None, "target": "declaration", "grade": "measured", "file": x["file"], "line": None,
-                 "resource": x["resource"], "title": x["title"], "detail": tag(self.key, x["detail"]), "block": x["block"]}
+                 "resource": x["resource"], "title": x["title"], "detail": tag(self.key, x["detail"]), "was": tag(self.key, x["was"]), "block": x["block"]}
             f["key"] = f"prism|{x['rule']}|{x['file']}|{x['resource']}"
             rows.append(f)
         self.findings += number(rows)
         self.area("rules", "partial" if errors else "ok" if out["files"] else "not_applicable", "; ".join(errors[:5]) or ("" if out["files"] else "Compose, Terraform 파일 없음"), tool="prism-rules", version=rules.VERSION,
                   coverage={"what": "Compose, Terraform 보안 그룹(Prism 규칙 %d개)" % len(rules.RULES)})
+
+    def scan_skills(self, tree):
+        """AI 도구가 읽는 파일(skills.py). 실행하지 않고, 적힌 글을 따르지 않는다."""
+        out = self.ask(skills, "skills", tree, {"lost": sorted(tree.lost | set(tree.excluded)), "links": tree.links})
+        if out is None:
+            self.area("skills", "failed", "AI 도구 파일을 끝까지 읽지 못함", tool="prism-skills", version=skills.VERSION)
+            return
+        rows, swap, until = [], self.swapper(), time.monotonic() + 20
+        for x in out["found"]:
+            text = mask_line(swap(x["text"])) if time.monotonic() < until else "[줄이 많아 여기에는 보이지 않음. 파일에서 확인]"  # 서버가 쓰는 시간의 한도
+            f = {"tool": "prism", "rule": x["rule"], "area": "skills", "category": "ai", "severity": x["severity"], "severity_raw": None, "target": "declaration", "grade": "measured",
+                 "file": x["file"], "line": x["line"], "resource": mask_line(swap(x["about"]), 80) or None, "title": f"{skills.RULES[x['rule']]}: {x['why']}", "message": text, "detail": tag(self.key, x["raw"])}
+            f["key"] = f"prism|{x['rule']}|{x['file']}|{x['why']}" + (f"|{tag(self.key, x['about'])[:16]}" if x["about"] else "")
+            rows.append(f)
+        self.findings += number(rows)
+        self.input["skills"] = [b | {"digest": tag(self.key, b["digest"]), "files": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, x in b["files"].items()), "unread": lines(b["unread"]), "unclear": lines(f"{f}\t{tag(self.key, x)[:12]}" for f, xs in b["unclear"].items() for x in xs), "many": len(b["files"])} for b in out["bundles"]]
+        shut = [x for b in out["bundles"] for x in b["unread"]]
+        why = [f"읽지 못한 파일 {len(shut)}개: {', '.join(shut[:5])}"] * bool(shut) + [mask(x) for x in out["errors"][:5]]
+        self.input["skills_unsure"] = len(out["errors"]) + len(tree.blocked)  # 열 수 없는 폴더로 옮겼을 수 있다
+        self.area("skills", "partial" if why else "ok" if out["bundles"] else "not_applicable", "; ".join(why) or ("" if out["bundles"] else "AI 도구 파일 없음"), tool="prism-skills", version=skills.VERSION,
+                  coverage={"files": sum(len(b["files"]) for b in out["bundles"]), "what": "AI 스킬, 에이전트, 명령, 훅, MCP 설정, 지시 파일"})
 
     def languages(self, tree):
         count, names = Counter(), set()
@@ -1103,25 +1171,42 @@ class Scan:
 
     def scrub(self):
         """찾은 원문이 다른 점검기의 설명, 파일 이름, 만든 단계에 섞여 있으면 지운다. 저장할 수 없는 글자도 바꾼다."""
-        heads, raws = {}, {x for x in self.raw if len(x) >= 6}  # 앞 여섯 글자 → 그렇게 시작하는 원문의 길이들. 원문이 몇만 개여도 글의 길이만큼만 걸린다
-        for x in raws:
-            heads.setdefault(x[:6], set()).add(len(x))
-        heads = {k: sorted(v, reverse=True) for k, v in heads.items()}
+        swap = self.swapper()
+
+        def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
+            return swap(x if x.isascii() else LONE.sub("\ufffd", x).encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
+                {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
+        self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
+
+    def swapper(self):
+        """글에서 지금까지 찾은 원문을 ***로 바꾸는 함수를 만든다."""
+        raws = sorted(x for x in self.raw if len(x) >= 6)
+        heads, up, widest, open_ = {x[:6] for x in raws}, {}, max(map(len, raws), default=0), []
+        for x in raws:  # 원문마다, 그것의 앞부분인 다른 원문(가장 긴 것)
+            while open_ and not x.startswith(open_[-1]):
+                open_.pop()
+            up[x] = open_[-1] if open_ else None
+            open_.append(x)
+
+        def longest(x, i):
+            """x의 i번째 자리에서 시작하는 가장 긴 원문의 길이. 차례로 늘어놓으면 바로 앞의 것이거나 그것의 앞부분이다. 앞 글자가 같은 원문이 몇천 개여도 하나씩 대 보지 않는다."""
+            at = x[i:i + widest]
+            n = bisect_right(raws, at)
+            one = raws[n - 1] if n else None
+            while one and not at.startswith(one):
+                one = up[one]
+            return len(one or "")
 
         def swap(x):
             out, last, i = [], 0, 0
             while heads and i <= len(x) - 6:
-                n = next((n for n in heads.get(x[i:i + 6], ()) if x[i:i + n] in raws), 0)
+                n = longest(x, i) if x[i:i + 6] in heads else 0
                 if n:
                     out += [x[last:i], "***"]
                     last = i + n
                 i += n or 1
             return "".join(out) + x[last:] if out else x
-
-        def clean(x):  # 이름을 UTF-8로 적을 수 없는 파일이 하나 있다고 점검 전체를 저장하지 못하면 안 된다
-            return swap(x if x.isascii() else x.encode("utf-8", "surrogateescape").decode("utf-8", "replace")) if isinstance(x, str) else [clean(v) for v in x] if isinstance(x, list) else \
-                {k: clean(v) for k, v in x.items()} if isinstance(x, dict) else x
-        self.findings, self.review, self.input, self.areas, self.declared = map(clean, (self.findings, self.review, self.input, self.areas, self.declared))
+        return swap
 
     # ---- 전체
     def guard(self, area, fn, *args):
@@ -1145,7 +1230,7 @@ class Scan:
                 try:
                     tree, bare = self.prepare_source(*source)
                 except Exception as e:
-                    for a in ("prepare", "source", "history", "deps", "config", "code", "rules"):
+                    for a in ("prepare", "source", "history", "deps", "config", "code", "rules", "skills"):
                         self.area(a, "aborted" if self.cancel.is_set() else "failed", reason(e))
             if tree:
                 self.guard("source", self.scan_dir_secrets, "source", tree,
@@ -1161,15 +1246,17 @@ class Scan:
                 self.guard("deps", self.scan_deps_config, tree)
                 self.guard("code", self.scan_code, tree)
                 self.guard("rules", self.scan_rules, tree)
+                self.guard("skills", self.scan_skills, tree)
                 self.input["languages"] = self.languages(tree)
-                self.input["kept"], self.input["counted"] = lines(self.kept), 2
-                self.input["vague"] = self.vague if self.vague is None else lines("\t".join(map(str, x)) for x in self.vague)
-                for a in ("source", "uncommitted", "deps", "config", "code", "rules"):
+                code = {places.note(rel) for rel, _ in tree.walk() if rel.endswith((".py", ".pyw"))}
+                self.input["kept"], self.input["counted"] = lines(self.kept) or lines(self.kept - code), 3  # 파이썬 파일이 아주 많으면 설정의 표시만 남긴다
+                self.input["vague"] = self.vague if self.vague is None else spots(self.vague)
+                for a in ("source", "uncommitted", "deps", "config", "code", "rules", "skills"):
                     shut = (self.uncommitted_from if a == "uncommitted" else tree).blocked if a != "uncommitted" or bare else []
                     if shut and self.areas.get(a, {} if a != "uncommitted" else {"status": "ok"}).get("status") in ("ok", "not_applicable"):
                         self.areas[a] = self.areas.get(a, {}) | {"status": "partial", "reason": f"열 수 없는 폴더나 파일 {len(shut)}개: {', '.join(shut[:3])}. 그 안에 무엇이 있는지 모름"}
             elif not source:
-                for a in ("source", "history", "deps", "config", "code", "rules"):
+                for a in ("source", "history", "deps", "config", "code", "rules", "skills"):
                     self.area(a, "not_checked", "소스를 넣지 않음")
             if image:
                 self.guard("image", self.scan_image, image)

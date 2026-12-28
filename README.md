@@ -7,6 +7,7 @@
 내 컴퓨터(Ubuntu 22.04, 24.04)에서만 돌고, AI 계정이나 다른 제품이 없어도 됩니다.
 
 - 노출된 비밀값, 의존성 취약점, Python 코드, Dockerfile·Compose·Terraform 설정을 찾습니다(Gitleaks, Trivy, Bandit, Prism 규칙).
+- AI 도구에 주는 파일(스킬, 에이전트, 명령, 훅, MCP 설정, `CLAUDE.md` 같은 지시 파일)을 실행하지 않고 읽어, 눈여겨볼 줄을 보여 줍니다.
 - 찾은 비밀값의 교체, 새 이미지, 서버 배포, 재검증 근거를 모아 C1~C6을 판정합니다. 마지막 결정은 사람이 합니다.
 - 소유자가 승인한 사이트를 밖에서 정해진 항목만 확인하고, 소유자가 직접 모은 서버 자료와 비교합니다.
 - AWS, Kubernetes, 네이버 클라우드의 실제 설정을 소유자가 읽기 권한으로 모아 올리면 위험한 설정을 찾고, 고친 뒤 다시 올리면 정말 고쳐졌는지 보여 줍니다.
@@ -52,7 +53,7 @@ ssh -L 18730:127.0.0.1:18730 사용자@VM주소
 
 1. 이전 폴더에서 `.venv/bin/python -m prism stop`을 실행하고 백업합니다.
 2. 새 릴리스를 새 빈 폴더에 받아 풀고, 위 명령에서 `setup`만 빼고 실행합니다. 허용 폴더, 사용자, 점검기는 그대로 씁니다.
-3. 0.6.0에서는 "고쳐짐"의 기준이 엄격해졌습니다. 0.5.0에서 올린 뒤 처음 하는 비교에서는, 전에 세지 않던 자리(노트북 등) 때문에 정말 고친 것도 "이번에 확인 못 함"일 수 있습니다. **코드를 바꾸기 전에 한 번 다시 점검해 두면** 그다음 비교부터는 그런 일이 없습니다.
+3. 새 버전은 앞 버전이 세지 않던 자리(0.6.0은 노트북 등, 0.7.0은 다른 이름으로 부른 위험한 기능 등)를 셉니다. 0.6.0이나 0.5.0에서 올린 뒤 처음 하는 비교에서는 정말 고친 것도 "이번에 확인 못 함"일 수 있습니다. **코드를 바꾸기 전에 한 번 다시 점검해 두면** 그다음 비교부터는 그런 일이 없습니다.
 4. 0.4.0에서 올렸다면 **코드를 바꾸기 전에 한 번 다시 점검하세요.** 0.4.0에서 "오탐"이나 "받아들임"으로 정한 설정과 코드의 문제는, 그때와 같은 커밋을 점검했을 때 그대로 이어집니다. 0.4.0은 정할 때의 내용을 남기지 않아서, 커밋이 달라졌거나 Git 저장소가 아니면 같은 내용인지 알 수 없어 다시 묻습니다. 앞에서 적은 까닭은 감사 기록에 남아 있습니다.
 
 ## 실행과 종료
@@ -79,6 +80,17 @@ ssh -L 18730:127.0.0.1:18730 사용자@VM주소
 5. **판정과 결정**에서 C1~C6을 보고 승인하거나 보류합니다. 나중에 배포가 달라지면 무엇을 다시 확인해야 하는지 알려 줍니다.
 
 연습하려면 이름이 `shop-demo`인 "수업용 예제" 프로젝트를 만들고 목표 커밋 `c2`, 이미지 `img2`, 서버 `app-a, app-b`로 범위를 정한 뒤 `tests/fixtures/lesson/01.json`부터 차례로 넣어 보세요.
+
+## AI 스킬과 지시 파일
+
+점검한 저장소에 AI 도구가 읽는 파일이 있으면 **점검 결과**에 "AI 스킬·지시 파일" 줄이 하나 생깁니다. 파일을 실행하지 않고 읽기만 합니다.
+
+- 보는 것: `SKILL.md`와 그 폴더의 모든 파일, 에이전트와 명령, 훅, MCP 설정, `CLAUDE.md`·`AGENTS.md`·`.cursorrules` 같은 지시 파일, 그리고 이 파일들이 부르는 저장소 안의 스크립트.
+- 찾는 것: 저절로 도는 명령, 받아서 바로 실행하는 것, 눈에 보이지 않게 가린 글, 비밀값이나 홈 폴더의 열쇠를 읽는 것, 밖으로 보내는 것, 안전 설정을 끄라는 지시, 설명에 없는 일을 하는 스크립트.
+- 딸린 파일까지 묶은 해시를 남깁니다. 다음 점검에서 하나라도 달라지면 "바뀜"이라고 하고, 열지 못한 파일이 있으면 "확인 못 함"이라고 합니다.
+
+**Prism은 찾아서 알릴 뿐, 스킬이 실행되는 것을 막지는 못합니다.** 그리고 "악성"이라고 정하지 않습니다. 무엇을 하는 줄인지 보여 드리니, 쓸지는 사람이 읽고 정하세요.
+**아무것도 나오지 않은 것이 안전하다는 뜻도 아닙니다.** 검사 규칙을 모르는 쪽이 새로 쓴 예시로 처음 채점했을 때, 위험한 줄 80개 가운데 40개만 맞혔습니다. 찾기 쉬운 "저절로 도는 명령"을 빼면 55개 가운데 15개뿐이었습니다. 고친 뒤 같은 예시에서는 51개를 맞히지만, 처음 보는 수법에서는 앞의 숫자에 더 가까울 수 있습니다. 채점표는 [docs/VERIFICATION.md](docs/VERIFICATION.md)에 있습니다.
 
 ## 배포된 사이트와 서버 비교
 
@@ -185,11 +197,15 @@ mv "$before"/{tools,trivy-cache} ~/.local/share/prism/
 .venv/bin/pip install --require-hashes -r requirements-dev.lock
 .venv/bin/playwright install chromium-headless-shell   # 브라우저 시험용
 .venv/bin/python -m pytest tests                       # 점검기가 설치되어 있어야 모두 실행됨
-.venv/bin/python -m tests.perf                         # 성능 측정
+.venv/bin/python -m bench.speed --out /tmp/speed --src 지금=.   # 성능. 다른 버전의 폴더를 --src로 더하면 번갈아 잽니다
+.venv/bin/python -m bench.score --out /tmp/score --seeds 20 --src 지금=.   # 정답지로 채점
+.venv/bin/python -m bench.fixed --out /tmp/fixed --pairs 40 --src 지금=.   # "고쳐짐" 채점
+.venv/bin/python -m bench.skills                       # AI 스킬 검사 채점
 ```
 
 - 바뀐 점 [CHANGELOG.md](CHANGELOG.md), 확인하지 못한 것과 한계 [docs/TO_VERIFY.md](docs/TO_VERIFY.md)
 - 진행 상황 [STATUS.md](STATUS.md), 결정과 이유 [docs/DECISIONS.md](docs/DECISIONS.md), 자료 형식 [docs/CONTRACT.md](docs/CONTRACT.md)
+- 지켜야 할 규칙과 깨 보는 법 [docs/RULES.md](docs/RULES.md)
 - 시험 결과와 한계 [docs/VERIFICATION.md](docs/VERIFICATION.md), 보안 경계 [SECURITY.md](SECURITY.md), 의존성 라이선스 [docs/LICENSES.md](docs/LICENSES.md)
 - 발행 기록 [memory/LOG.md](memory/LOG.md). 새로 받은 폴더에서는 `git -c alias.gate='!sh memory/gate.sh' gate start`를 한 번 실행합니다. 시험과 보안 점검의 기록이 없으면 버전 태그가 올라가지 않습니다.
 

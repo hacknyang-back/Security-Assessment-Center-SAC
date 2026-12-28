@@ -251,9 +251,11 @@ def persist(s, project, run, report):
     runs, commit = functools.lru_cache(maxsize=None)(lambda i: s.get(db.ScanRun, i)), (report["input"] or {}).get("commit")
     unchanged = lambda row: bool(commit) and bool(r := runs(row.last_run_id)) and ((r.report or {}).get("input") or {}).get("commit") == commit  # noqa: E731
     rename(rows, findings, key_for(project), unchanged)
+    older = lambda row: ((runs(row.last_run_id).report or {}).get("input") or {}).get("counted", 0) < 3  # noqa: E731. 0.6.0까지는 다른 곳에서 가져온 값의 일부를 내용에 넣지 않았다. 그때의 결정은 그때의 방법으로 견준다
     seen = set()
     for f in findings:
         seen.add(f["key"])
+        was = f.pop("was", None)
         row = rows.get(f["key"])
         if not row:
             row = db.Finding(project_id=project.id, key=f["key"], tool=f["tool"], rule=f["rule"], area=f["area"],
@@ -263,7 +265,7 @@ def persist(s, project, run, report):
         else:
             if (row.data.get("twins") or 1) != (f.get("twins") or 1):
                 again(row, f"이 자리에 모양이 같은 것이 {row.data.get('twins') or 1}개에서 {f.get('twins') or 1}개로 바뀌어, 어느 것을 두고 정한 것인지 알 수 없음")
-            elif "detail" in f and (not f["detail"] or row.data.get("detail") != f["detail"]) and not unchanged(row):
+            elif "detail" in f and (not f["detail"] or row.data.get("detail") != f["detail"] and not (was and row.data.get("detail") == was and older(row))) and not unchanged(row):
                 again(row, "이번에는 이 자리의 내용을 읽지 못해 정한 때와 같은지 알 수 없음" if not f["detail"] else "Prism 0.4.0에서 정한 것이고, 그 뒤에 코드가 바뀌었거나 Git 저장소가 아니어서 그때와 같은 내용인지 알 수 없음" if not row.data.get("detail")
                       else "정한 뒤에 이 자리의 내용(값, 포트, 권한 등)이 바뀜" if (runs(row.last_run_id).report or {}).get("restored") == report.get("restored") else "백업에서 복원하기 전에 정한 것이고 그 뒤에 코드가 바뀌어, 그때와 같은 내용인지 알 수 없음")
             row.data, row.last_run_id, row.severity = f, run.id, f.get("severity")
@@ -278,12 +280,14 @@ def persist(s, project, run, report):
         """그 점검에는 없던 발견. 바로 앞이 아니라 이 발견이 마지막으로 나온 점검과 견준다. 옮겨진 자리는 다음 점검부터 '전에도 있던 것'이 되기 때문이다."""
         return F.fresh(findings, set(s.scalars(select(db.Finding.key).join(db.Sighting, db.Sighting.finding_id == db.Finding.id).where(db.Sighting.run_id == run_id))))
     for row in rows.values():
-        if row.key in seen or row.status not in ("open", "fixed", "fp_review", "incomparable") or not F.measured(report["areas"].get(row.area, {})):
+        if row.key in seen or row.status not in ("open", "fixed", "fp_review", "incomparable") :
             continue
         last = runs(row.last_run_id)
         was = last.report if last else None
+        if not F.measured(report["areas"].get(row.area, {})) and not F.whole_skill(was, report, row.data):
+            continue
         blind, off = unseen(row.data, was, came(row.last_run_id)), row.data.get("aside") and row.status_by in (None, "Prism")
-        same = not blind and was and F.same_place(was, report, row.area)
+        same = not blind and was and F.same_place(was, report, row.area, row.data)
         if off and not same:
             continue  # 열린 문제가 아니던 것이다. 다시 보지 못했다고 열린 것으로 세지 않는다
         row.status = "verified" if same else "incomparable"
@@ -578,7 +582,7 @@ def set_status(s, project, user, finding_id, status, reason, until=None):
         if not until or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until) or until <= now()[:10]:
             raise Problem("위험 수용은 오늘 뒤의 만료일(YYYY-MM-DD)이 필요합니다")
     if status == "open" and f.category == "secret" and finding_view(f)["status"] == "aside":
-        raise Problem("파일의 해시나 코드의 식이라고 확인된 값이라 비밀값으로 세지 않습니다")
+        raise Problem("비밀이 아니라고 확인된 값(파일의 해시, 코드의 식, 공개용 키)이라 비밀값으로 세지 않습니다")
     targets, tag = [f], value_of(f)
     if tag:  # 같은 값은 한 번에 처리한다: 같은 태그의 발견을 함께 바꾼다
         same = same_value(s, project, tag)

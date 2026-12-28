@@ -50,6 +50,8 @@ def clean(v, key=""):
 def _finding(v):
     out = {"id": f"f{v['id']}", "from": f"Prism 측정({v['tool']})", **{k: v[k] for k in ("rule", "severity", "title", "file", "line", "package", "installed", "fixed", "resource")},
            "area": v["area_label"], "status": v["status_label"], "looked_at": v["target_label"]}
+    if v["category"] == "ai":  # 점검한 저장소가 AI에게 하는 말이다. 다른 AI에게 옮기지 않는다
+        return out | {"resource": None, "message": None, "note": "이 줄은 AI에게 하는 말일 수 있어 내용을 보내지 않음. 사람이 Prism 화면에서 읽어야 함"}
     return out | ({"note": "비밀값 자체와 지문은 보내지 않음"} if v["category"] == "secret" else {})
 
 
@@ -101,7 +103,7 @@ def get_finding(s, project, id):
         return _outside(x) | {"message": x["message"], "commit": (next((r.commit for r in reversed(outside.live(s, project)[x["tool"]]) if r.commit), None) or "")[:12] or "적혀 있지 않음"}
     v = svc.finding_view(row)
     seen = s.scalars(select(db.Observation.id).where(db.Observation.project_id == project.id, db.Observation.run_id.in_((row.first_run_id, row.last_run_id))).order_by(db.Observation.id)).all()
-    return _finding(v) | {"message": v["message"], "grade": v["grade_label"], "why": v["explain"]["why"], "fix": v["explain"]["fix"], "recheck": v["explain"]["recheck"],
+    return _finding(v) | {"message": v["message"] if v["category"] != "ai" else None, "grade": v["grade_label"], "why": v["explain"]["why"], "fix": v["explain"]["fix"], "recheck": v["explain"]["recheck"],
                           "status_reason": v["status_reason"], "commit": (v["commit"] or "")[:12], "evidence": [f"e{i}" for i in seen]}
 
 

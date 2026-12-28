@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
@@ -35,6 +37,54 @@ async def lifespan(_):
 
 
 app = FastAPI(title="HackNyang SAC Prism", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+
+class Gate:
+    """본문을 읽기 전에 보는 것. FastAPI는 로그인을 확인하기 전에 본문을 모두 받는다. 그대로 두면 로그인하지 않은 프로그램이 큰 본문으로 서버의 메모리와 /tmp를 채운다.
+    바꾸는 요청마다 다른 사이트에서 온 것인지 보고, 64KB가 넘거나 길이를 적지 않은 본문은 로그인과 토큰까지 확인한 뒤에 읽는다. 정한 크기를 넘으면 거기서 멈춘다."""
+    SMALL, TEXT = 64 << 10, 4 << 20  # 로그인하지 않고 보낼 수 있는 크기, 글(JSON)의 크기
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] in ("GET", "HEAD", "OPTIONS") or scope["path"] == "/mcp":  # /mcp는 스스로 64KB까지만 읽고 토큰을 본다
+            return await self.app(scope, receive, send)
+        request, most = Request(scope), self.SMALL
+        try:
+            auth.same_origin(request)
+            size = request.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > most:
+                if scope["path"] == "/api/auth/login":
+                    raise HTTPException(413, "요청이 너무 큽니다")
+                await run_in_threadpool(self.known, request)
+                files = request.headers.get("content-type", "").lower().startswith("multipart/form-data")
+                most = self.TEXT if not files else sum(svc.UPLOAD_LIMIT.values()) if scope["path"].endswith("/scans") else svc.UPLOAD_LIMIT["backup"] + (64 << 20)
+            if size.isdigit() and int(size) > most:
+                raise HTTPException(413, "요청이 너무 큽니다")
+        except HTTPException as e:
+            return await JSONResponse({"detail": e.detail}, status_code=e.status_code)(scope, receive, send)
+        got = 0
+
+        async def counted():
+            nonlocal got
+            m = await receive()
+            got += len(m.get("body") or b"")
+            if got > most:
+                raise HTTPException(413, "요청이 너무 큽니다")
+            return m
+        await self.app(scope, counted, send)
+
+    @staticmethod
+    def known(request):
+        s = db.SessionLocal()
+        try:
+            auth.current(request, s)
+        finally:
+            s.close()
+
+
+app.add_middleware(Gate)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])  # 다른 이름이 127.0.0.1을 가리키게 하는 DNS rebinding 차단
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
        "connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'")
@@ -70,6 +120,17 @@ async def broken(request, exc):
                                                                                  "X-Frame-Options": "SAMEORIGIN", "Cache-Control": "no-store"})
 
 
+BROKEN_TEXT = "저장할 수 없는 문자(짝이 없는 유니코드 조각)가 들어 있습니다"
+
+
+@app.exception_handler(RequestValidationError)
+async def misshapen(request, exc):
+    """모양이 틀린 요청. 기본 답에는 보낸 값(비밀번호일 수 있다)이 그대로 들어 있어 뺀다."""
+    if any(x.get("type") == "string_unicode" for x in exc.errors()):
+        return JSONResponse({"detail": BROKEN_TEXT}, status_code=400)
+    return JSONResponse({"detail": [{k: x[k] for k in ("type", "loc", "msg") if k in x} for x in exc.errors()]}, status_code=422)
+
+
 @app.exception_handler(svc.Problem)
 async def problem(request, exc):
     return JSONResponse({"detail": str(exc)}, status_code=400)
@@ -80,7 +141,7 @@ async def problem(request, exc):
 async def unwritable(request, exc):
     if not isinstance(getattr(exc, "orig", exc), UnicodeEncodeError):
         raise exc
-    return JSONResponse({"detail": "저장할 수 없는 문자(짝이 없는 유니코드 조각)가 들어 있습니다"}, status_code=400)
+    return JSONResponse({"detail": BROKEN_TEXT}, status_code=400)
 
 
 Db = Depends(auth.get_db)
@@ -392,7 +453,7 @@ def run_json(run, full=False):
            "progress": run.progress, "error": run.error}
     if full and run.report:
         rep = run.report
-        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague")} | {
+        out["input"] = {k: v for k, v in rep["input"].items() if k not in ("image", "blind", "vague", "kept", "counted", "skills")} | {
             "source": rep["input"].get("source") and {k: v for k, v in rep["input"]["source"].items() if k != "sketch"},
             "image": {k: v for k, v in (rep["input"].get("image") or {}).items()} or None}
         out["areas"] = {a: {**v, **({"read": [{x: y for x, y in r.items() if x != "names"} for r in v["read"]]} if v.get("read") else {}), "label": F.AREAS.get(a, a), "status_label": F.STATUS.get(v["status"], v["status"])} for a, v in rep["areas"].items()}
@@ -444,7 +505,9 @@ def scan_results(pid: str, rid: str, s=Db, user=User):
     tasks, cards = F.tasks(data + outside.confirmed(s, p) + cloud.tasks(s, p)), {f["key"]: learn.for_finding(f) for f in data}
     for t in tasks:  # 취약점 할 일에 지식센터 카드를 잇는다. 순서는 바꾸지 않는다
         t["learn"] = list({c["cve"]: c for k in t["keys"] if (c := cards.get(k))}.values())
-    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov), "tasks": tasks, "unchecked": F.unchecked(rep),
+    past = s.scalars(select(db.ScanRun).where(db.ScanRun.project_id == p.id, db.ScanRun.id < run.id, db.ScanRun.status.in_(("ok", "partial"))).order_by(db.ScanRun.id.desc()).limit(5)) if inp.get("skills") else ()
+    before = next((r.report for r in past if "skills" in r.report["areas"] and F.same_source(r.report, rep)), None)
+    return {"run": run_json(run, full=True), "table": F.scan_table(rep, prov, before), "skills": F.skill_rows(rep, before), "tasks": tasks, "unchecked": F.unchecked(rep),
             "counts": F.counts(rep), "findings": rows, "support": F.SUPPORT, "provisional": prov,
             "dismissed": sum(r["status"] == "false_positive" for r in rows)}
 

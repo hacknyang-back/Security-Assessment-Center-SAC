@@ -8,7 +8,7 @@ import os
 import re
 import resource
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import hcl2
@@ -18,6 +18,7 @@ VERSION = "prism-rules/1"
 DB = {3306, 5432, 1433, 1521, 27017, 6379, 9200, 5984, 11211}
 ADMIN = {22, 3389, 2375, 2376, 5900, 6443, 10250}
 WEAK = ("root", "admin", "password", "1234", "changeme", "test", "secret", "qwerty")
+STARTS = {"postgres", "mysql", "mariadb", "mongo", "mongodb", "redis", "guest", "example", "pass", "rabbitmq", "elastic", "grafana", "minio", "docker", "default", "letmein"}  # 값 전체가 이것이면 쉬운 비밀번호다. 다른 말에 섞인 것은 보지 않는다
 MAX_BYTES, MAX_NODES = 1 << 20, 100_000
 RULES = {
     "compose-privileged": ("exposure", "HIGH", "권한 상승 컨테이너(privileged)"),
@@ -82,7 +83,27 @@ def _load_yaml(text):
     return yaml.safe_load(text) or {}
 
 
+def beside(path):
+    """Compose가 저절로 읽는 옆의 .env에 적은 값."""
+    near = path.with_name(".env")
+    try:
+        rows = near.read_text(errors="replace").splitlines() if near.is_file() and near.stat().st_size <= MAX_BYTES else []
+    except OSError:
+        return {}
+    return {k.strip().removeprefix("export ").strip(): v.strip().strip("\"'") for k, eq, v in (x.partition("=") for x in rows) if eq and k.strip()[:1] != "#"}
+
+
 def compose(path, rel):
+    """발견마다 내용(detail)에 옆의 .env에서 가져오는 값도 넣는다. 받아들인 뒤에 .env의 주소를 0.0.0.0으로 바꾸면 다시 묻는다. 값은 부른 쪽이 키로 가린다."""
+    env = None
+    for rule, resource, detail, name in _compose(path):
+        used = re.findall(r"\$\{?(\w+)", detail)
+        if used and env is None:
+            env = beside(path)
+        yield rule, resource, detail, name, "".join(f"\0{k}={env[k]}" for k in used if k in env) if used else ""
+
+
+def _compose(path):
     doc = _load_yaml(path.read_text(errors="replace"))
     for name, svc in (doc.get("services") or {}).items() if isinstance(doc, dict) else []:
         if not isinstance(svc, dict):
@@ -99,7 +120,7 @@ def compose(path, rel):
         env = env if isinstance(env, dict) else dict(str(e).split("=", 1) for e in env if "=" in str(e))
         for k, v in env.items():
             if any(w in k.upper() for w in ("PASSWORD", "PASSWD", "PWD")) and v and not str(v).startswith("${") and not (k.upper().endswith("_FILE") and str(v).startswith(("/", "./"))) \
-                    and any(w in str(v).lower() for w in WEAK):
+                    and (any(w in str(v).lower() for w in WEAK) or str(v).lower() in STARTS):
                 yield "compose-default-password", f"{name}.{k}", str(v), name  # 값은 남기지 않는다. 바뀐 것만 알 수 있게 부른 쪽이 키로 가린다
         for vol in svc.get("volumes") or []:
             if "docker.sock" in str(vol if not isinstance(vol, dict) else vol.get("source", "")):
@@ -195,9 +216,9 @@ def run(root):
                 errors.append(f"{rel}: 1MB보다 커서 읽지 않음")
                 continue
             try:
-                for rule, resource, detail, block in fn(p, rel):
+                for rule, resource, detail, block, *more in fn(p, rel):
                     cat, sev, title = RULES[rule]
-                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title, "detail": detail, "block": block})
+                    found.append({"rule": rule, "file": rel, "resource": resource, "category": cat, "severity": sev, "title": title, "detail": detail + "".join(more), "was": detail, "block": block})
             except Exception as e:  # 잘못된 YAML·HCL은 그 파일만 '확인 못 함'
                 errors.append(f"{rel}: 읽지 못함({type(e).__name__})")
     return found, errors, files
@@ -386,20 +407,195 @@ def declared(root):
     return {"items": out[:MAX_ITEMS], "cut": len(out) > MAX_ITEMS}
 
 
-def routes(root):
-    """도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
-    out = []
+SHELL = ("B602", "B603", "B604", "B605", "B607")
+# 점검기(Bandit)가 이름과 상수로만 알아보는 위험한 기능 → 그 규칙들
+DANGER = {"eval": ("B307",), "exec": ("B102",), "tempfile.mktemp": ("B306",), "yaml.load": ("B506",), "yaml.load_all": ("B506",), "yaml.Loader": ("B506",), "yaml.UnsafeLoader": ("B506",), "yaml.unsafe_load": ("B506",), "yaml.FullLoader": ("B506",),
+          "jinja2.Environment": ("B701",), "ssl._create_unverified_context": ("B323",), "ssl.wrap_socket": ("B502", "B504"), "ssl.CERT_NONE": ("B501",), "shelve.open": ("B301",), "jsonpickle.decode": ("B301",), "pandas.read_pickle": ("B301",), "paramiko.AutoAddPolicy": ("B507",), "paramiko.WarningPolicy": ("B507",),
+          "django.utils.safestring.mark_safe": ("B308", "B703"), "markupsafe.Markup": ("B704",), "urllib.request.urlopen": ("B310",), "urllib.request.urlretrieve": ("B310",),
+          **{f"{m}.{f}": ("B301",) for m in ("pickle", "cPickle", "dill", "_pickle") for f in ("load", "loads", "Unpickler")}, **{f"marshal.{f}": ("B302",) for f in ("load", "loads")}, **{f"hashlib.{f}": ("B324", "B303") for f in ("md5", "sha1", "md4", "new")},
+          **{f"os.{f}": ("B605", "B607") for f in ("system", "popen")}, **{f"os.{a}{b}": ("B606", "B607") for a in ("exec", "spawn") for b in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")},
+          **{f"subprocess.{f}": SHELL for f in ("run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput")}, **{f"{m}.{f}": ("B501", "B113") for m in ("requests", "httpx") for f in ("get", "post", "put", "patch", "delete", "head", "options", "request")},
+          **{f"random.{f}": ("B311",) for f in ("random", "randrange", "randint", "choice", "choices", "uniform", "triangular", "randbytes")},
+          **{f"xml.{m}.{f}": tuple(f"B{n}" for n in range(313, 321)) + ("B405", "B406", "B407", "B408") for m in ("etree.ElementTree", "etree.cElementTree", "dom.minidom", "dom.pulldom", "sax", "dom.expatbuilder", "sax.expatreader") for f in ("parse", "fromstring", "iterparse", "parseString", "XMLParser", "make_parser", "create_parser")}}
+MODULES = {m: tuple(sorted({r for k, rs in DANGER.items() if k.startswith(m + ".") for r in rs})) for m in {k.rpartition(".")[0] for k in DANGER} - {""}}
+# 이름을 적어 넘기는 설정: 규칙과, 위험하지 않은 상수인가
+OPTIONS = {"shell": (SHELL, lambda v: not v), "verify": (("B501",), bool), "Loader": (("B506",), lambda v: False), "autoescape": (("B701",), bool), "debug": (("B201",), lambda v: not v), "filter": (("B202",), lambda v: v in ("data", "tar")), "usedforsecurity": (("B324",), lambda v: v is False),
+           "check_hostname": (("B501", "B502"), bool), "verify_mode": (("B501", "B502"), lambda v: False), "cert_reqs": (("B501", "B502"), lambda v: False), "ssl_version": (("B502", "B503"), lambda v: False)}
+QUERY, BUILDS = {"execute", "executemany", "executescript", "raw", "read_sql", "read_sql_query"}, {"select", "insert", "update", "delete", "text", "exists", "union", "union_all"}  # SQL을 받는 기능, SQL을 안전하게 만드는 기능(SQLAlchemy)
+SQL = re.compile(r"(?is)select\s.*from\s|delete\s+from\s|insert\s+into\s.*values\s|update\s.*set\s|with\s.*select\s")  # Bandit이 SQL이라고 알아보는 글
+WORDING = {"strip", "lstrip", "rstrip", "format", "format_map", "join", "replace", "lower", "upper", "removeprefix", "removesuffix"}  # 글을 글로 바꾸는 기능
+SAFE = {"Loader": {"yaml.SafeLoader", "yaml.CSafeLoader", "yaml.BaseLoader", "yaml.CBaseLoader"}, "verify_mode": {"ssl.CERT_REQUIRED"}, "cert_reqs": {"ssl.CERT_REQUIRED"}}  # 이름으로 적지만 안전한 값
+ALWAYS = {"create_subprocess_shell": SHELL, "subprocess_shell": SHELL}  # 셸을 부르지만 점검기의 목록에 없는 것
+VEILED = "이름을 바꿔 부르거나 변수로 넘긴 위험한 기능"
+
+
+LAST = {k.rpartition(".")[2] for k in DANGER}
+
+
+SHELF = {ast.ImportFrom: ast.Import, ast.AsyncFunctionDef: ast.FunctionDef}  # 나온 차례가 뜻이 있어 한 칸에 두는 것
+
+
+def shelves(mod):
+    """문법 나무를 한 번만 훑어 종류마다 모은다."""
+    by = defaultdict(list)
+    for x in ast.walk(mod):
+        by[SHELF.get(type(x), type(x))].append(x)
+    return by
+
+
+def veiled(by):
+    """위험한 기능을 점검기가 알아볼 수 없게 쓰는 자리 {규칙: 수}: f = pickle.loads, map(eval, …), shell=변수, {"shell": True}, s.verify = False, getattr(os, "system").
+    함께 돌려주는 것: 받은 SQL을 그대로 DB에 넘기는 함수 {(이름, 몇째 칸, 칸의 이름, 부르는 곳이 모두 코드에 보이는가)}, 넘기는 값이 글로만 적은 것이 아닌 호출 {(함수, 칸): 수}, 부르지 않고 이름만 쓴 것.
+    SQL은 그 함수를 부르는 곳에서 만들어지므로 routes가 파일을 모두 읽은 뒤 맞춘다.
+    by: 종류마다 모아 둔 조각(shelves). 나쁘다는 뜻이 아니다. 앞의 발견이 사라졌을 때, 고친 것인지 이리로 옮긴 것인지 가리는 데만 쓴다(findings.unseen)."""
+    alias, called, out, given, passes, loose = {}, set(), Counter(), defaultdict(list), set(), Counter()
+    for x in by[ast.Assign]:
+        for t in x.targets:
+            if isinstance(t, ast.Name):
+                given[t.id].append(x.value)
+    for x in (*by[ast.AugAssign], *by[ast.AnnAssign], *by[ast.NamedExpr]):
+        if isinstance(x.target, ast.Name) and x.value:
+            given[x.target.id].append(x.value)
+    stored, taken = Counter(x.id for x in by[ast.Name] if not isinstance(x.ctx, ast.Load)), {x.arg for x in by[ast.arg]}
+    spots = {}  # 함수가 받는 이름 → [(함수, 몇째 칸, 보이는 대로 불리는가, 함수의 자리)]
+    owner = {id(f): c.name for c in by[ast.ClassDef] for f in c.body if getattr(f, "name", "") in ("__init__", "__new__")}  # 클래스의 이름으로 부른다
+    for f in by[ast.FunctionDef]:
+        names, title = [a.arg for a in (*f.args.posonlyargs, *f.args.args)], owner.get(id(f), f.name)
+        plain = title != "__call__" and all(getattr(d, "id", getattr(d, "attr", "")) in ("staticmethod", "classmethod", "abstractmethod", "override", "lru_cache", "contextmanager", "asynccontextmanager") for d in (getattr(d, "func", d) for d in f.decorator_list))  # @app.get("/q")이면 웹에서 부른다
+        for n, a in (*enumerate(names[1:] if names[:1] in (["self"], ["cls"]) else names), *((None, a.arg) for a in f.args.kwonlyargs)):
+            spots.setdefault(a, []).append((title, n, plain, f))
+
+    def fixed_sql(x, deep=0):
+        """세지 않아도 되는 SQL인가: 글로만 적었거나, 글로만 적은 변수이거나, 자리표로 값을 넣어 주는 기능으로 만들었거나, 이은 글이 그 자리에 보여 점검기가 알아보는 것."""
+        if isinstance(x, ast.Constant) or (isinstance(x, (ast.BinOp, ast.JoinedStr)) or isinstance(x, ast.Call) and getattr(x.func, "attr", "") in ("format", "replace")) and SQL.search("".join(v.value for v in ast.walk(x) if isinstance(v, ast.Constant) and isinstance(v.value, str))):
+            return True
+        if isinstance(x, ast.Name):
+            return deep < 4 and len(given[x.id]) in range(1, 20) and all(fixed_sql(v, deep + 1) for v in given[x.id])
+        if isinstance(x, ast.JoinedStr):
+            return not any(isinstance(v, ast.FormattedValue) for v in x.values)
+        if isinstance(x, ast.BinOp) and isinstance(x.op, ast.Add) and deep < 40:
+            return fixed_sql(x.left, deep + 1) and fixed_sql(x.right, deep + 1)
+        if isinstance(x, (ast.List, ast.Tuple)):
+            return deep < 40 and all(fixed_sql(v, deep + 1) for v in x.elts)
+        if isinstance(x, ast.Call) and deep < 8 and ((end := getattr(x.func, "attr", getattr(x.func, "id", ""))) in ("dedent", "cleandoc") or end in WORDING and isinstance(x.func, ast.Attribute) and fixed_sql(x.func.value, deep + 1)) and all(fixed_sql(v, deep + 1) for v in (*x.args, *(k.value for k in x.keywords))):
+            return True  # dedent("SELECT …"), "…".strip(). 넘긴 것이 모두 글이다
+        while isinstance(x, (ast.Call, ast.Attribute)):  # select(User).where(…).limit(1)
+            f = x.func if isinstance(x, ast.Call) else x
+            if isinstance(x, ast.Call) and (f.id if isinstance(f, ast.Name) else getattr(f, "attr", "")) in BUILDS and (deep > 4 or all(isinstance(a, (ast.Name, ast.Attribute, ast.Call)) and getattr(f, "id", getattr(f, "attr", "")) != "text" or fixed_sql(a, deep + 1) for a in x.args)):
+                return True
+            x = f.value if isinstance(f, ast.Attribute) else None
+        return False
+    for x in by[ast.Import]:
+        if isinstance(x, ast.Import):
+            alias |= {a.asname or a.name.partition(".")[0]: a.name if a.asname else a.name.partition(".")[0] for a in x.names}
+        elif x.module and not x.level:
+            alias |= {a.asname or a.name: f"{x.module}.{a.name}" for a in x.names}
+    came = {a.asname: a.name for x in by[ast.Import] if isinstance(x, ast.ImportFrom) for a in x.names if a.asname}  # from q import query as run
+
+    def name(x):
+        parts = []
+        while isinstance(x, ast.Attribute) and len(parts) < 8:
+            parts.append(x.attr)
+            x = x.value
+        return ".".join([alias.get(x.id, x.id), *reversed(parts)]).removeprefix("builtins.") if isinstance(x, ast.Name) else ""
+    text = lambda x: x.value if isinstance(x, ast.Constant) and isinstance(x.value, str) else None  # noqa: E731
+
+    def known(key, x):
+        """이름이나 식으로 적었지만 안전한 값임을 이 파일에서 알 수 있는가."""
+        if name(x) in SAFE.get(key, ()):
+            return True
+        if isinstance(x, ast.Name):  # CA = "ca.pem"을 한 번만 정하고 verify=CA
+            return x.id not in taken and 0 < len(given[x.id]) == stored[x.id] and all(isinstance(v, ast.Constant) and OPTIONS[key][1](v.value) for v in given[x.id])
+        if key != "debug" or not isinstance(x, ast.Compare) or len(x.ops) != 1 or not isinstance(x.ops[0], (ast.Eq, ast.In)):
+            return False
+        want = [str(v.value).lower() for v in ast.walk(x.comparators[0]) if isinstance(v, ast.Constant)]  # debug=os.environ.get("DEBUG") == "1": 켜라고 적었을 때만 켜진다
+        if isinstance(x.ops[0], ast.In) and isinstance(x.comparators[0], ast.Constant):  # "" in "true"는 참이다
+            return False
+        left = x.left
+        while isinstance(left, ast.Call) and isinstance(left.func, ast.Attribute) and left.func.attr in ("lower", "strip", "upper") and not left.args:
+            left = left.func.value
+        return isinstance(left, ast.Call) and name(left.func) in ("os.environ.get", "os.getenv") and all(isinstance(v, (ast.Constant, ast.Tuple, ast.List, ast.Set, ast.Load)) for v in ast.walk(x.comparators[0])) \
+            and not left.keywords and all(isinstance(a, ast.Constant) and str(a.value).lower() not in want for a in left.args[1:]) and bool(want) and "none" not in want and "" not in want
+
+    def option(key, value, plain):
+        """plain: 점검기가 상수를 스스로 보는 자리(함수에 바로 적은 것)인가."""
+        if key in OPTIONS:
+            rules, fine = OPTIONS[key]
+            if not isinstance(value, ast.Constant) and not (key == "autoescape" and isinstance(value, ast.Call)) and not known(key, value) or not plain and isinstance(value, ast.Constant) and not fine(value.value):
+                out.update(rules)
+    for x in by[ast.Call]:
+        called.add(id(x.func))
+        end, hits = x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", ""), None
+        if end in QUERY and (q := x.args[0] if x.args else next((k.value for k in x.keywords if k.arg in ("sql", "query", "statement", "operation")), None)) is not None and not fixed_sql(q):
+            if isinstance(q, ast.Name) and q.id in spots and not given[q.id] and not stored[q.id] and (hits := [(f, n, q.id, plain) for f, n, plain, body in spots[q.id] if body.lineno <= x.lineno <= (body.end_lineno or 0)]):
+                passes.update(hits)  # def query(c, sql, params): c.execute(sql, params)
+            elif not (isinstance(q, ast.Attribute) and q.attr.isupper() and isinstance(q.value, ast.Name) and q.value.id in alias and len(x.args) > 1):  # queries.BY_NAME과 넣을 값을 따로 넘김
+                out["B608"] += 1
+        what = name(x.func)
+        out.update(ALWAYS.get(end) or ())
+        goes = came.get(end, end) if isinstance(x.func, ast.Name) else end
+        for n, a in (*enumerate(x.args[:20]), *((k.arg, k.value) for k in x.keywords)) if not hits else ():
+            if n is None or isinstance(a, ast.Starred):  # 무엇이 어느 칸에 들어가는지 알 수 없다
+                loose[goes, "*"] += 1
+            elif not fixed_sql(a):
+                loose[goes, n] += 1
+        if end == "setattr" and len(x.args) == 3:
+            option(text(x.args[1]), x.args[2], False)
+        for k in x.keywords:
+            option(k.arg, k.value, what not in ("dict", "functools.partial"))
+            if k.arg is None:
+                out.update(DANGER.get(what) or ())
+        if what == "getattr" and x.args:
+            out.update(MODULES.get(name(x.args[0]), ()))
+        elif what in ("__import__", "importlib.import_module") and x.args:
+            out.update(MODULES.get(text(x.args[0]), ()))
+        elif what == "hashlib.new" and x.args and text(x.args[0]) is None:
+            out.update(DANGER[what])
+    for x in by[ast.Dict]:
+        for k, v in zip(x.keys, x.values):
+            option(text(k), v, False)
+    for x in by[ast.Assign]:
+        for t in x.targets:
+            if isinstance(t, ast.Attribute):
+                option(t.attr, x.value, False)
+            elif isinstance(t, ast.Subscript):
+                option(text(t.slice), x.value, False)
+    ends = {k for k, v in alias.items() if v.rpartition(".")[2] in LAST or v in DANGER} | LAST  # 끝 낱말이 이 가운데 없으면 위험한 기능의 이름이 될 수 없다
+    if mods := {k: MODULES[v] for k, v in alias.items() if v in MODULES}:
+        based = {id(x.value) for x in by[ast.Attribute]}
+        for x in by[ast.Name]:  # 모듈을 다른 이름에 담거나 통째로 넘김: p = pickle, vars(pickle)
+            if x.id in mods and id(x) not in based and isinstance(x.ctx, ast.Load):
+                out.update(mods[x.id])
+    for x in by[ast.Subscript]:  # sys.modules["pickle"]
+        if getattr(x.value, "attr", "") == "modules":
+            out.update(MODULES.get(text(x.slice)) or ())
+    names = set()
+    for xs, key in ((by[ast.Attribute], "attr"), (by[ast.Name], "id")):
+        for x in xs:
+            if id(x) not in called:
+                names.add(end := getattr(x, key))
+                if end in ends and isinstance(x.ctx, ast.Load):
+                    out.update(DANGER.get(name(x)) or ())
+    return out, passes, loose, names
+
+
+def routes(root, spots=None):
+    """spots: 점검기가 알아보지 못하는 자리(veiled)를 모을 곳. 파이썬 파일을 두 번 풀지 않으려고 함께 본다. 도구로 알 수 없는 것을 숨기지 않는다. 웹 경로를 AST로만 읽어 사람·AI 검토가 필요한 곳을 안내한다."""
+    out, passes, loose, names = [], set(), {}, set()
     for p in sorted(Path(root).rglob("*.py")):
         rel = p.relative_to(root).as_posix()
         if not p.is_file() or p.stat().st_size > MAX_BYTES:
             continue
         try:
-            mod = ast.parse(p.read_bytes())
+            by = shelves(ast.parse(p.read_bytes()))
         except (SyntaxError, ValueError, MemoryError, RecursionError):
             continue
-        for node in ast.walk(mod):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
+        if spots is not None:
+            many, mine, loose[rel], used = veiled(by)
+            spots += [["code", rel, VEILED, n, "rule:" + rule] for rule, n in sorted(many.items())]
+            passes |= {(rel, *x) for x in mine}
+            names |= used
+        for node in by[ast.FunctionDef]:
             for d in node.decorator_list:
                 if not (isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.args
                         and isinstance(d.args[0], ast.Constant) and isinstance(d.args[0].value, str)):
@@ -419,6 +615,14 @@ def routes(root):
                 if set(methods) & {"POST", "PUT", "PATCH", "DELETE"} or "admin" in route.lower():
                     out.append({"kind": "auth", "route": label, "where": where,
                                 "text": f"{label}: 바꾸거나 관리하는 기능. 로그인과 권한을 확인하는지는 도구로 알 수 없음"})
+    asked = defaultdict(set)
+    for rel, f, n, word, plain in sorted(passes, key=str):  # 받은 SQL을 그대로 넘기는 함수. 부르는 곳을 모두 볼 수 없으면(웹 경로, 다른 이름에 담음) 함수를 센다
+        asked[f] |= {n, word, "*"} - {None}
+        if not plain or f in names:
+            spots.append(["code", rel, VEILED + f"({f})", 1, "rule:B608"])
+    for rel, calls in loose.items() if asked else ():  # 글로만 적지 않은 SQL을 넘기는 곳. 문제가 옮겨 간 자리는 함수가 아니라 부르는 쪽이다
+        for f, many in sorted(sum((Counter({f: n}) for (f, slot), n in calls.items() if slot in asked.get(f, ())), Counter()).items()):
+            spots.append(["code", rel, VEILED + f"({f}에 넘김)", many, "rule:B608"])
     return out
 
 
@@ -426,4 +630,11 @@ if __name__ == "__main__":  # 점검 대상의 파일은 서버 밖의 프로세
     resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
     resource.setrlimit(resource.RLIMIT_CPU, (125, 125))  # 서버가 먼저 꺼져도 혼자 계속 돌지 않는다
     (found_, errors_, files_), (vague_, kept_) = run(sys.argv[1]), vague(sys.argv[1])
-    json.dump({"found": found_, "errors": errors_, "files": files_, "review": routes(sys.argv[1]), "declared": declared(sys.argv[1]), "vague": vague_, "kept": kept_}, sys.stdout)
+    review_ = routes(sys.argv[1], spots_ := [])
+    if len(spots_) > 5000:  # 아주 큰 저장소. 파일마다 적으면 자리를 다 쓴다
+        many_ = Counter()
+        for _, _, _, n_, about_ in spots_:
+            many_[about_] += n_
+        spots_ = [["code", "*.py", VEILED, n_, about_] for about_, n_ in many_.items()]
+    vague_ += spots_
+    json.dump({"found": found_, "errors": errors_, "files": files_, "review": review_, "declared": declared(sys.argv[1]), "vague": vague_, "kept": kept_}, sys.stdout)
