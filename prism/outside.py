@@ -430,7 +430,7 @@ def related(s, project, page, everything):
 def confirmed(s, project):
     """사람이 실제 문제라고 확인한 것을 '먼저 할 일'이 읽는 모양으로. 고쳤다고 적었어도 시험이 고친 버전에서 실패하면 아직 할 일이다."""
     return [{"key": f"outside|{x['id']}", "tool": x["tool"], "rule": x["rule"], "area": "outside", "category": "outside", "severity": x["severity"], "title": x["title"],
-             "file": x["file"], "line": x["lines"][0] if x["lines"] else None, "status": "open"} for x in rows(s, project) if _left(x)]
+             "file": x["file"], "line": x["lines"][0] if x["lines"] else None, "status": "open", "broke": x["review"] == "resolved"} for x in rows(s, project) if _left(x)]
 
 
 def _left(x):

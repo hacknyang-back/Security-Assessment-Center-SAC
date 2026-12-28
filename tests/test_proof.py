@@ -193,3 +193,18 @@ def test_a_rotation_record_is_not_called_a_checked_revocation(web, monkeypatch):
     assert said not in web("GET", f"{P}/report").text
     web("POST", f"{P}/observations", json={"kind": "rotation", "secret": "s1" * 8})
     assert web("GET", f"{P}/judgment")["checks"]["C2"]["basis"] == "rotated" and said in web("GET", f"{P}/report").text
+
+
+def test_a_fix_that_fails_its_test_is_a_task_but_not_called_confirmed(web, monkeypatch):
+    """고쳤다고 적었지만 시험이 실패한 것도 할 일이다. 사람이 실제 문제로 확인한 것과 섞어 세지 않는다(화면의 링크가 여는 목록과 수가 맞아야 한다)."""
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(record(side("failed", OLD, "assert 200 == 403"), side("failed", NEW, "assert 200 == 403"))))
+    put(web, P, doc(result("other", "다른 문제", "src/b.py")), commit=NEW)
+    y = next(y for y in rows(web, P) if y["rule"] == "other")
+    web("POST", f"{P}/outside/findings/{y['id']}/review", json={"decision": "confirmed", "reason": "읽음"})
+    run = run_scan(web, P, monkeypatch, report())
+    got = web("GET", f"{P}/scans/{run['id']}/results")
+    by = {("other" in t["title"]): t for t in got["tasks"] if "access-control" in t["title"] or "other" in t["title"]}
+    assert len(by) == 2 and by[True]["confirmed"] and not by[False]["confirmed"]
+    assert "고친 버전에서" in by[False]["reason"] and "사람이" not in by[False]["reason"] + by[False]["title"]
+    assert got["confirmed"] == {"all": 1, "below": 0}

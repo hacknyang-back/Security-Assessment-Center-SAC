@@ -126,12 +126,12 @@ def tasks(findings, limit=5):
         if f.get("status") in CLOSED or aside(f):
             continue
         k = klass(f)
-        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 and f["category"] == "vuln" else (k, f["category"] == "outside", f["tool"], f["rule"], later(f))
+        key = (k, "secrets") if k == 1 else (k, f.get("package") or f["rule"], later(f)) if k == 3 and f["category"] == "vuln" else (k, f["category"] == "outside", bool(f.get("broke")), f["tool"], f["rule"], later(f))
         groups[key].append(f)
     out = []
     for key, fs in groups.items():
         k, f0 = key[0], fs[0]
-        sure = f0["category"] == "outside"
+        sure, broke = f0["category"] == "outside", f0.get("broke")  # broke: 고쳤다고 적었지만 회귀 시험이 고친 버전에서 실패함
         sev = max(SEV.get(f.get("severity"), 0) for f in fs)
         if k == 1:
             known = {f["secret"] for f in fs if f.get("secret")}
@@ -145,15 +145,15 @@ def tasks(findings, limit=5):
             title = f"{f0['package']} {f0['installed']} → {fixed[-1]} 이상으로 올리기 (취약점 {len(fs)}건)"
             where = sorted({f["file"] for f in fs if f.get("file")})
         else:
-            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과를 사람이 확인함" if sure else "")
+            title = f"{f0.get('title') or f0['rule']} ({f0['rule']}, {len(fs)}곳)" + (f", {f0['tool']}의 결과" + (". 고쳤다고 적었지만 시험이 실패함" if broke else "를 사람이 확인함") if sure else "")
             where = sorted({f"{f['file']}" + (f":{f['line']}" if f.get("line") else "") for f in fs if f.get("file")})
         if late := later(f0):
             title += ", 개발할 때만 쓰는 패키지" if f0.get("dev") else ", 시험 코드"
-        reason = f"고정 순서 {k}: {'사람이 확인한 심각한 문제' if sure and k == 3 else CLASS[k]}" + (f". 심각도 {SEV_KO[sev]}" if k > 1 else "") + (
-            ". 사람이 실제 문제로 확인해 심각도가 같은 미확인 경고보다 앞에 둠" if sure else f". {'개발할 때만 쓰는 패키지' if f0.get('dev') else '시험 코드'}라 같은 순서의 뒤에 둠" if late else "")
-        out.append({"class": k, "reason": reason, "confirmed": sure, "title": title, "later": late, "count": len(fs), "where": where[:6],
+        reason = f"고정 순서 {k}: {'고쳐지지 않은 심각한 문제' if broke and k == 3 else '사람이 확인한 심각한 문제' if sure and k == 3 else CLASS[k]}" + (f". 심각도 {SEV_KO[sev]}" if k > 1 else "") + (
+            ". 회귀 시험이 고친 버전에서 실패해 심각도가 같은 미확인 경고보다 앞에 둠" if broke else ". 사람이 실제 문제로 확인해 심각도가 같은 미확인 경고보다 앞에 둠" if sure else f". {'개발할 때만 쓰는 패키지' if f0.get('dev') else '시험 코드'}라 같은 순서의 뒤에 둠" if late else "")
+        out.append({"class": k, "reason": reason, "confirmed": sure and not broke, "broke": bool(broke), "title": title, "later": late, "count": len(fs), "where": where[:6],
                     "severity": sev, "explain": explain(f0), "keys": [f["key"] for f in fs]})
-    out.sort(key=lambda t: (t["class"], t["later"], -t["severity"], not t["confirmed"], -t["count"], t["title"]))
+    out.sort(key=lambda t: (t["class"], t["later"], -t["severity"], not (t["confirmed"] or t["broke"]), -t["count"], t["title"]))
     return out[:limit]
 
 
