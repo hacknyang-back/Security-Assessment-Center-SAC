@@ -1,0 +1,147 @@
+"""고쳤다는 말과 확인된 것의 구분, 회귀 시험의 전후 결과(근거 종류 regression)."""
+import json
+import random
+
+import pytest
+
+from tests.test_api import C2, bring, home, project, report, run_scan, upload, web  # noqa: F401
+from tests.test_outside import TOOL, doc, put, result, rows, trust
+
+OLD, NEW = "a" * 40, "b" * 40
+T = "tests/test_orders.py::test_only_the_owner_reads_an_order"
+
+
+# ---------------- 고쳤다는 말과 확인된 것
+def side(outcome, commit, message="", **k):
+    return {"commit": commit, "digest": "1" * 64, "outcome": outcome, **({"message": message} if message else {}), **k}
+
+
+def record(before, after, **k):
+    return {"id": "t1", "at": "2026-12-27T10:00:00+09:00", "kind": "regression", "tool": TOOL, "rule": "access-control", "file": "src/orders/[id].py", "test": T, "before": before, "after": after, **k}
+
+
+GOOD = record(side("failed", OLD, "AssertionError: assert 200 == 403"), side("passed", NEW))
+
+
+def evidence(*records):
+    return json.dumps({"schema": "prism.evidence/1", "project": "shop", "source": "ci", "records": records}).encode()
+
+
+def claimed(web, commit=NEW):
+    """사람이 고쳤다고 적었고, 같은 도구의 다음 결과에는 없다."""
+    P = project(web)
+    put(web, P, doc(result()), commit=OLD)
+    web("POST", f"{P}/outside/findings/{rows(web, P)[0]['id']}/review", json={"decision": "resolved", "reason": "고침"})
+    put(web, P, doc(), commit=commit)
+    assert rows(web, P)[0]["state"] == "gone"
+    return P
+
+
+def test_word_and_silence_are_not_a_confirmation(web):
+    P = claimed(web)
+    t = trust(web, P)
+    assert t["state"] == "partial" and "1건" in t["note"] and "근거가 없음" in t["note"]
+    assert rows(web, P)[0]["proof"]["key"] == "none" and "시험 근거 없음" in web("GET", f"{P}/report").text
+
+
+def test_a_real_fix_with_its_test_is_ready_and_says_what_that_means(web):
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(GOOD))
+    x, t = rows(web, P)[0], trust(web, P)
+    assert x["proof"]["key"] == "proven" and x["proof"]["test"] == T and (x["proof"]["before"], x["proof"]["after"]) == (OLD, NEW)
+    assert t["state"] == "ready" and "시험으로 확인됨 1건" in t["note"] and "안전" in t["note"]
+    assert "시험으로 확인됨" in web("GET", f"{P}/report").text
+    put(web, P, doc(result("other", "다른 문제", "src/b.py")), commit="c" * 40)  # 그 뒤의 다른 버전을 보았다. 시험은 그 버전에서 돌지 않았다
+    y = next(y for y in rows(web, P) if y["rule"] == "other")
+    web("POST", f"{P}/outside/findings/{y['id']}/review", json={"decision": "dismissed", "reason": "예제"})
+    p = next(x for x in rows(web, P) if x["rule"] == "access-control")["proof"]
+    assert (p["key"], p["current"]) == ("proven", False) and "다른 버전" in p["label"] and trust(web, P)["state"] == "partial"
+
+
+CASES = {
+    "기대 조건에서 실패": (side("failed", OLD, "assert ('--host 127.0.0.1' in '--host 0.0.0.0')"), side("passed", NEW), "proven"),
+    "실패해야 하는데 안 함": (side("failed", OLD, "Failed: DID NOT RAISE <class 'ValueError'>"), side("passed", NEW), "proven"),
+    "함수 없음": (side("failed", OLD, "AttributeError: module 'shop' has no attribute 'owner'"), side("passed", NEW), "absent"),
+    "없는 인자": (side("failed", OLD, "TypeError: read() got an unexpected keyword argument 'user'"), side("passed", NEW), "absent"),
+    "인자 수": (side("failed", OLD, "TypeError: read() takes from 2 to 3 positional arguments but 4 were given"), side("passed", NEW), "absent"),
+    "불러오지 못함": (side("failed", OLD, "ImportError: cannot import name 'x' from 'shop'"), side("passed", NEW), "absent"),
+    "준비 실패": (side("error", OLD, 'failed on setup with "AssertionError: assert 1 == 2"'), side("passed", NEW), "not_run"),
+    "없는 주소": (side("failed", OLD, "assert 404 == 200"), side("passed", NEW), "unsure"),
+    "화면을 기다리다 끝남": (side("failed", OLD, "AssertionError: Locator expected to be visible\nError: element(s) not found"), side("passed", NEW), "unsure"),
+    "다른 오류": (side("failed", OLD, "UnicodeEncodeError: 'utf-8' codec can't encode"), side("passed", NEW), "unsure"),
+    "까닭 없음": (side("failed", OLD), side("passed", NEW), "unsure"),
+    "시간 초과": (side("timeout", OLD), side("passed", NEW), "not_run"),
+    "시간 초과라고 적은 실패": (side("failed", OLD, "Failed: Timeout >10.0s"), side("passed", NEW), "not_run"),
+    "건너뜀": (side("skipped", OLD), side("passed", NEW), "not_run"),
+    "고친 뒤 건너뜀": (side("failed", OLD, "assert 1 == 2"), side("skipped", NEW), "not_run"),
+    "둘 다 통과": (side("passed", OLD), side("passed", NEW), "same"),
+    "둘 다 실패": (side("failed", OLD, "assert 1 == 2"), side("failed", NEW, "assert 1 == 2"), "open"),
+    "고친 뒤에만 실패": (side("passed", OLD), side("failed", NEW, "assert 1 == 2"), "open"),
+    "같은 버전": (side("failed", OLD, "assert 1 == 2"), side("passed", OLD), "mismatch"),
+    "다른 시험": (side("failed", OLD, "assert 1 == 2"), side("passed", NEW, digest="2" * 64), "mismatch"),
+    "다른 환경": (side("failed", OLD, "assert 1 == 2", env="py3.10"), side("passed", NEW, env="py3.12"), "unsure"),
+}
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_only_a_failed_expectation_that_later_passes_is_proof(web, name):
+    before, after, want = CASES[name]
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(record(before, after)))
+    p = rows(web, P)[0]["proof"]
+    assert p["key"] == want and p["label"] and (want == "proven" or p["why"])
+    assert (trust(web, P)["state"] == "ready") is (want == "proven")
+
+
+def test_the_same_test_body_in_a_changed_file_is_said_so(web):
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(record(side("failed", OLD, "assert 1 == 2", file_digest="3" * 64), side("passed", NEW, file_digest="4" * 64))))
+    p = rows(web, P)[0]["proof"]
+    assert p["key"] == "proven" and any("파일의 다른 부분" in n for n in p["notes"]) and any("실행 환경" in n for n in p["notes"])
+
+
+def test_a_statement_or_a_contradiction_proves_nothing(web):
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(GOOD), grade="statement")
+    assert rows(web, P)[0]["proof"]["key"] == "unsure"
+    P = claimed(web)
+    bring(web, P, "a.json", evidence(GOOD))
+    bring(web, P, "b.json", evidence(record(GOOD["before"], side("failed", NEW, "assert 1 == 2"))))
+    assert rows(web, P)[0]["proof"]["key"] == "unsure" and "서로 다름" in rows(web, P)[0]["proof"]["why"]
+
+
+def test_a_test_result_never_touches_the_credential_judgment(web, monkeypatch):
+    P = project(web)
+    put(web, P, doc(result()), commit=OLD)
+    run_scan(web, P, monkeypatch, report(history=["s1"]))
+    web("POST", f"{P}/scopes", json={"commit": C2, "instances": ["app-a"]})
+    look = lambda: {k: v for k, v in web("GET", f"{P}/judgment").items() if k not in ("as_of", "unique")}  # noqa: E731  unique는 모든 기록의 수
+    before = look()
+    bring(web, P, "a.json", evidence(GOOD))
+    bring(web, P, "b.json", evidence(record(GOOD["before"], side("skipped", NEW))))
+    assert look() == before
+
+
+@pytest.mark.parametrize("change", [{"tool": "없는 도구"}, {"file": "src/none.py"}, {"test": ""}, {"before": "x"}, {"after": {"commit": "abc", "digest": "1" * 64, "outcome": "passed"}},
+                                    {"after": side("proven", NEW)}, {"after": side("passed", NEW, password="hunter2-zz")}, {"after": {"outcome": "passed"}}])
+def test_a_row_that_does_not_fit_is_refused(web, home, change):
+    P = project(web)
+    put(web, P, doc(result()), commit=OLD)
+    seen = upload(web, P, "ci.json", evidence({**GOOD, **change}))
+    assert seen["counts"]["error"] == 1 and seen["rows"][0]["message"]
+    assert b"hunter2-zz" not in b"".join(p.read_bytes() for p in home.rglob("*") if p.is_file())
+
+
+def test_a_secret_in_a_failure_message_is_not_kept(web, home):
+    P, word = claimed(web), "ghp_" + "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789", k=36))
+    bring(web, P, "ci.json", evidence(record(side("failed", OLD, f"assert '{word}' == ''"), side("passed", NEW))))
+    assert rows(web, P)[0]["proof"]["key"] == "proven"
+    assert word.encode() not in b"".join(p.read_bytes() for p in home.rglob("*") if p.is_file())
+
+
+def test_a_backup_keeps_the_proof(web):
+    P = claimed(web)
+    bring(web, P, "ci.json", evidence(GOOD))
+    raw = web("GET", f"{P}/backup").content
+    new = web("POST", "/api/restore", files={"file": ("b.zip", raw)}, data={"name": "되돌림", "save": "true"})
+    assert rows(web, f"/api/projects/{new['id']}")[0]["proof"]["key"] == "proven"

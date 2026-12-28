@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from sqlalchemy import select
 
-from . import db, findings as F, sarif, scan as S, service as svc
+from . import db, findings as F, proof, sarif, scan as S, service as svc
 from .mask import mask, mask_path as hide
 
 LIMIT, SECONDS = 50 << 20, 60
@@ -384,14 +384,23 @@ def _place(x):
     return x | {"where": x["file"] + (f":{', '.join(map(str, x['lines'][:5]))}" + (" 등" if len(x["lines"]) > 5 else "") if x["lines"] else "")}
 
 
+def proofs(s, project):
+    """회귀 시험의 기록을 가리키는 결과의 이름으로 묶은 것. 사람이 제외한 기록은 뺀다."""
+    out = {}
+    for o, name in s.execute(select(db.Observation, db.Source.name).join(db.Source, db.Source.id == db.Observation.source_id).where(
+            db.Observation.project_id == project.id, db.Observation.kind == "regression", ~db.Observation.id.in_(select(db.Withdrawal.observation_id)))):
+        out.setdefault(o.body.get("finding"), []).append({**o.body, "at": o.at, "grade": o.grade, "source": name})
+    return out
+
+
 def rows(s, project):
-    """가져온 결과마다 앞 결과와의 비교. state_why는 '이번에 확인 못 함'의 까닭."""
-    runs, seen = live(s, project), sightings(s, project)
+    """가져온 결과마다 앞 결과와의 비교. state_why는 '이번에 확인 못 함'의 까닭, proof는 회귀 시험이 말해 주는 것."""
+    runs, seen, tested = live(s, project), sightings(s, project), proofs(s, project)
     for f in s.scalars(select(db.ExtFinding).where(db.ExtFinding.project_id == project.id).order_by(db.ExtFinding.id)):
         if f.id in seen:
             st = state(seen[f.id], runs[f.tool], f.key)
             why = BLIND.get(runs[f.tool][-1].blind.get(f.key), "") if st == "unknown" else ""
-            yield {"id": f.id, "tool": f.tool, "ai": runs[f.tool][-1].ai, **_place(f.data), "state": st, "state_label": STATE[st], "state_why": why, "review": f.review, "review_label": REVIEW.get(f.review, "사람의 확인을 기다림"),
+            yield {"id": f.id, "key": f.key, "proof": proof.view(tested.get(f.key), runs[f.tool][-1].commit), "tool": f.tool, "ai": runs[f.tool][-1].ai, **_place(f.data), "state": st, "state_label": STATE[st], "state_why": why, "review": f.review, "review_label": REVIEW.get(f.review, "사람의 확인을 기다림"),
                    "review_reason": f.review_reason, "review_by": f.review_by, "review_at": f.review_at}
 
 
@@ -419,9 +428,13 @@ def related(s, project, page, everything):
 
 
 def confirmed(s, project):
-    """사람이 실제 문제라고 확인한 것을 '먼저 할 일'이 읽는 모양으로."""
+    """사람이 실제 문제라고 확인한 것을 '먼저 할 일'이 읽는 모양으로. 고쳤다고 적었어도 시험이 고친 버전에서 실패하면 아직 할 일이다."""
     return [{"key": f"outside|{x['id']}", "tool": x["tool"], "rule": x["rule"], "area": "outside", "category": "outside", "severity": x["severity"], "title": x["title"],
-             "file": x["file"], "line": x["lines"][0] if x["lines"] else None, "status": "open"} for x in rows(s, project) if x["review"] == "confirmed"]
+             "file": x["file"], "line": x["lines"][0] if x["lines"] else None, "status": "open"} for x in rows(s, project) if _left(x)]
+
+
+def _left(x):
+    return x["review"] == "confirmed" or x["review"] == "resolved" and x["proof"]["key"] == "open"
 
 
 def trust(s, project):
@@ -433,8 +446,12 @@ def trust(s, project):
     last = {t: rs[-1] for t, rs in live(s, project).items()}
     half = [t for t, r in last.items() if not r.complete]
     hidden, unread = (sum(r.skipped.get(k, 0) for r in last.values()) for k in ("suppressed", "unread"))
+    fixed = [x for x in xs if x["review"] == "resolved"]
+    broke, tested = sum(x["proof"]["key"] == "open" for x in fixed), sum(x["proof"]["current"] for x in fixed)
     if sure:
         return {"state": "action", "note": f"사람이 실제 문제로 확인한 것 {sure}건" + (f", 확인을 기다리는 것 {wait}건" if wait else "")}
+    if broke:
+        return {"state": "action", "note": f"고쳤다고 적었지만 회귀 시험이 고친 버전에서도 실패한 것 {broke}건"}
     if said:
         return {"state": "progress", "note": f"고쳤다고 적은 것 {said}건: 고친 뒤의 결과를 넣어 없어졌는지 확인하세요" + (f". 확인을 기다리는 것 {wait}건" if wait else "")}
     if wait:
@@ -444,7 +461,10 @@ def trust(s, project):
     if hidden or unread:  # 도구가 못 봤거나 보이지 않은 것이 있으면 '문제 없음'이 아니다
         return {"state": "partial", "note": "사람의 확인을 기다리는 것은 없지만 " + ", ".join(
             ([f"코드의 무시 주석으로 도구가 숨긴 결과 {hidden}건은 보지 못함(무시 주석을 따르지 않게 돌려 넣으면 볼 수 있음)"] if hidden else []) + ([f"도구가 끝까지 읽지 못한 곳 {unread}곳"] if unread else []))}
-    return {"state": "ready", "note": "넣은 결과를 사람이 모두 확인함(그 도구가 본 범위 안에서)" if xs else "그 도구가 적은 문제 없음(그 도구가 본 범위 안에서)"}
+    if tested < len(fixed):
+        return {"state": "partial", "note": f"고쳤다고 적은 것 {len(fixed)}건 가운데 {len(fixed) - tested}건은 마지막 결과의 버전에서 고쳐졌다는 독립된 근거가 없음: 사람의 말과, 도구가 이번에 적지 않았다는 것뿐"}
+    return {"state": "ready", "note": ("넣은 결과를 사람이 모두 확인함(그 도구가 본 범위 안에서)" + (f". 고쳤다고 적은 것 {tested}건은 시험으로 확인됨 {tested}건" if tested else "") if xs else
+                                       "그 도구가 적은 문제 없음(그 도구가 본 범위 안에서)") + ". 안전하다는 뜻이나 승인이 아님"}
 
 
 def overview(s, project):

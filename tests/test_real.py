@@ -399,7 +399,7 @@ def test_missing_is_not_gone_when_the_tool_could_not_see_it(web, second, why):
     assert x["state"] == "unknown" and why in x["state_why"]
     assert outside_trust(web, P)["state"] == "progress"
     put(web, P, semgrep((0, BAD, 280, False)))  # 같은 규칙으로 끝까지 본 결과에 없으면 그때 없어진 것이다
-    assert next(x for x in rows(web, P) if "tarfile" in x["rule"])["state"] == "gone" and outside_trust(web, P)["state"] == "ready"
+    assert next(x for x in rows(web, P) if "tarfile" in x["rule"])["state"] == "gone" and outside_trust(web, P)["state"] == "partial" and "독립된 근거가 없음" in outside_trust(web, P)["note"]
 
 
 def test_hidden_or_unread_is_not_no_problem(web):

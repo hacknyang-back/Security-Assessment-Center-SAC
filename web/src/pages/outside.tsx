@@ -5,6 +5,7 @@ import { Btn, Empty, Fail, Field, Head, Note, Panel, ReadOnly, submit, Time, use
 type Row = {
   id: number; tool: string; ai: boolean; rule: string; severity: string | null; severity_raw: string; title: string; message: string; where: string; confidence: string; unsure: boolean; lines: number[]
   state: string; state_label: string; state_why: string; review: string | null; review_label: string; review_reason: string | null; review_by: string | null; review_at: string | null
+  key: string; proof: { key: string; label: string; why: string; current: boolean; notes?: string[]; test?: string; before?: string; after?: string; said?: string; at?: string; source?: string }
   maybe: { kind: 'prism' | 'outside'; id: number; tool: string; rule: string; line: number }[]
 }
 type Counts = Record<'new' | 'remains' | 'back' | 'gone' | 'unknown', number>
@@ -34,8 +35,8 @@ function Check({ x, onChange }: { x: Row; onChange: () => void }) {
 }
 
 function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
-  const { base, canWrite, to } = useProject()
-  const [f, set] = useState({ tool: '', state: '', review: '', page: 1 })
+  const { base, canWrite, to, q } = useProject()
+  const [f, set] = useState({ tool: '', state: '', review: q.get('review') ?? '', page: 1 })
   const [open, setOpen] = useState<number>()
   const { data, error, reload } = useData<{ total: number; page: number; rows: Row[] }>(`${base}/outside/findings?${new URLSearchParams({ ...f, page: `${f.page}` })}`, true)
   const [last, setLast] = useState(data)
@@ -52,7 +53,7 @@ function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
       <Fail>{error}</Fail>
       {!shown ? !error && <Wait /> : !shown.rows.length ? <Empty>해당하는 결과가 없습니다.</Empty> : (
         <div className="hn-table-wrap"><table className="hn-table stack finds">
-          <thead><tr><th>무엇</th><th>위치</th><th>심각도(도구)</th><th>앞 결과와 비교</th><th>사람의 확인</th></tr></thead>
+          <thead><tr><th>무엇</th><th>위치</th><th>심각도(도구)</th><th>앞 결과와 비교</th><th>사람의 확인</th><th>수정 근거</th></tr></thead>
           <tbody>{shown.rows.map(x => (
             <Fragment key={x.id}>
               <tr>
@@ -60,14 +61,19 @@ function Results({ o, onChange }: { o: Overview; onChange: () => void }) {
                 <td data-label="위치"><code>{x.where || '적혀 있지 않음'}</code></td><td data-label="심각도(도구)">{x.severity_raw || x.severity || '-'}</td>
                 <td data-label="앞 결과와 비교"><span className={`hn-badge ${TONE[x.state] ?? ''}`}>{x.state_label}</span></td>
                 <td data-label="사람의 확인">{x.review ? <span className={`hn-badge ${TONE[x.review] ?? ''}`}>{x.review_label}</span> : x.review_label}</td>
+                <td data-label="수정 근거"><span className={`hn-badge ${x.proof.current ? 'ok' : x.proof.key === 'open' ? 'err' : ''}`}>{x.proof.label}</span></td>
               </tr>
-              {open === x.id && <tr className="more"><td colSpan={5}>
+              {open === x.id && <tr className="more"><td colSpan={6}>
                 <p><b>{x.tool}의 설명</b> <Made ai={x.ai} /></p><p>{x.message || '설명이 없습니다.'}</p>
                 {x.confidence && <p>도구가 적은 확신 정도: {x.confidence}</p>}
                 {x.state === 'gone' && <Note>이번 결과에 없다고 해서 고쳐졌다는 뜻은 아닙니다. 도구가 이번에는 다른 범위를 봤거나, 같은 문제를 다르게 적었을 수 있습니다.</Note>}
                 {x.state_why && <Note tone="warn">이번 결과에 없지만 없어졌다고 볼 수 없습니다: {x.state_why}.</Note>}
                 {x.unsure && <Note>설명에서 비밀값을 가렸고 도구가 지문을 주지 않아, 앞 결과와 같은 문제인지 줄 번호로만 견줍니다.</Note>}
                 {x.maybe.length > 0 && <p>같은 문제일 수 있음(같은 파일의 가까운 줄): {x.maybe.map(m => m.kind === 'prism' ? <a key={`p${m.id}`} href={to('findings', { q: m.rule })}>{m.tool} {m.rule} {m.line}줄 </a> : <span key={`o${m.id}`}>{m.tool} {m.rule} {m.line}줄 </span>)}</p>}
+                {x.proof.key === 'none' ? x.review === 'resolved' && <Note tone="warn">고쳤다는 말뿐이고 시험으로 확인된 것은 아닙니다. 고치기 전과 뒤에 같은 시험을 돌린 결과를 근거 화면에서 넣을 수 있습니다.</Note>
+                  : <p><b>회귀 시험</b> {x.proof.label}: {x.proof.why}.{x.proof.notes!.map(n => ` ${n}.`)}<br /><code>{x.proof.test}</code> <code>{x.proof.before!.slice(0, 12)}</code> → <code>{x.proof.after!.slice(0, 12)}</code>{x.proof.said && <> 고치기 전의 실패: <code>{x.proof.said}</code></>}<br />
+                    <Time at={x.proof.at!} />에 돌린 것으로 {x.proof.source}이(가) 적음. Prism이 돌린 시험이 아니며, 파일이 진짜인지는 확인하지 못합니다.</p>}
+                <p>문제 번호 <code>{x.key.slice(0, 12)}</code></p>
                 {x.review_by && <p>{x.review_label}: {x.review_by}, <Time at={x.review_at} />{x.review_reason && `, ${x.review_reason}`}</p>}
                 {canWrite && <Check key={`${x.review}${x.review_at}`} x={x} onChange={() => { void reload(); onChange() }} />}
               </td></tr>}
