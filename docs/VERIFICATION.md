@@ -22,6 +22,17 @@ v0.4.0까지는 다른 VM(Ubuntu 24.04.5)에서 확인했습니다. "v0.5.0", "v
 PRISM_SHOTS=/tmp/shots .venv/bin/python -m pytest tests/test_browser.py   # 화면 저장
 ```
 
+## v0.7.2에서 실행한 것(발행 전)
+
+| 시험 | 결과 |
+|---|---|
+| 바뀐 곳의 시험(`tests/test_proof.py`, `tests/test_outside.py`) | 모두 통과(58b275c) |
+| GitHub Actions의 우분투 22.04와 24.04 | 묶음 만들기, 새로 설치, 0.7.1에서 올리기, 되돌리기, 규칙의 짧은 판과 중심 시험이 모두 통과(58b275c) |
+| 전체 시험(`pytest tests`) | **NOT RUN.** 58b275c에서 시작했지만 약 37%에서 사람이 멈춤. 통과로 치지 않음 |
+| 전체 시험 말고 이번에 다시 하지 않은 것 | NOT RUN: `run_chain_product.py`, `offline.py`, `validate.py`, 정답지 채점, 깨 보기, 성능, FAC 시험 20개 다시 재기 |
+
+아래의 "마지막 실행 결과"는 v0.7.1의 것입니다.
+
 ## 마지막 실행 결과
 
 | 시험 | 결과 |
