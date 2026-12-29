@@ -70,17 +70,18 @@ def sort(rec, grade="tool"):
         return "unsure", "고치기 전에 왜 실패했는지 적혀 있지 않음"
     if SCREEN.search(said) or not EXPECTED.match(said):
         return "unsure", "고치기 전의 실패가 기대한 조건 때문인지 글만으로 알 수 없음"
-    if b.get("file_digest") != a.get("file_digest"):
+    whole = b.get("file_digest"), a.get("file_digest")
+    if all(whole) and whole[0] != whole[1]:
         return "unsure", "시험의 본문은 같지만 시험 파일의 다른 부분이 앞뒤로 다름: 고쳐서가 아니라 시험이 느슨해져서 통과했을 수 있음"
     if not (b.get("support_digest") and a.get("support_digest")):  # v0.7.1까지의 기록에는 이 칸이 없다
-        return "unsure", "시험이 부르는 도우미와 conftest가 앞뒤로 같았는지 적혀 있지 않음: 변환 도구로 다시 만들어 넣으세요"
+        return "unsure", "시험이 부르는 도우미와 conftest가 앞뒤로 같았는지 적혀 있지 않음. v0.7.1의 도구로 만든 근거면 새 도구로 다시 만들어 넣으세요. 시험이 제품과 같은 맨 위 폴더에 있으면 가를 수 없습니다"
     if b["support_digest"] != a["support_digest"]:
         return "unsure", "시험의 본문은 같지만 도우미나 conftest가 든 시험 폴더나 pytest 설정이 앞뒤로 다름: 고쳐서가 아니라 시험이 느슨해져서 통과했을 수 있음"
     if all(env) and env[0] != env[1]:
         return "unsure", "앞뒤를 돌린 환경이 다름"
     if grade == "statement":
         return "unsure", "시험 도구의 결과가 아니라 사람이 적은 진술임"
-    return "proven", "같은 시험이 고치기 전에는 기대한 조건에서 실패하고 고친 뒤에는 통과함. 시험 폴더와 conftest, pytest 설정도 앞뒤가 같음"
+    return "proven", "같은 시험이 고치기 전에는 기대한 조건에서 실패하고 고친 뒤에는 통과함. 시험 폴더와 그 위의 conftest, 맨 위 폴더의 pytest 설정도 앞뒤가 같음"
 
 
 def view(records, seen=None):
@@ -91,8 +92,11 @@ def view(records, seen=None):
     for r in sorted(records, key=lambda r: r["at"]):  # 같은 시험은 나중에 돌린 것이 앞의 것을 대신한다
         tests.setdefault(r["test"], []).append(r)
     got = []
+    bare = lambda r: [{k: v for k, v in r[s].items() if k != "support_digest"} for s in ("before", "after")]  # noqa: E731
     for rs in tests.values():
-        last = [(sort(r, r["grade"]), r) for r in rs if r["at"] == rs[-1]["at"]]
+        last = [r for r in rs if r["at"] == rs[-1]["at"]]
+        whole = [bare(r) for r in last if r["after"].get("support_digest")]  # 같은 결과에서 도우미의 지문까지 적어 다시 만든 것이 있으면, 적지 않은 것은 그것으로 대신한다
+        last = [(sort(r, r["grade"]), r) for r in last if r["after"].get("support_digest") or bare(r) not in whole]
         got.append(last[0] if len({k for (k, _), _ in last}) == 1 else (("unsure", "같은 시각에 돌린 같은 시험의 결과가 서로 다름"), last[0][1]))
     (key, why), r = min(got, key=lambda x: (RANK.index(x[0][0]), x[1]["test"]))
     b, a = r["before"], r["after"]

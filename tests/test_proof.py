@@ -389,3 +389,124 @@ def test_a_test_beside_the_product_without_a_test_folder_is_left_to_a_person(tmp
     body = "from helpers import want\nfrom shop import read\n\n\ndef test_x():\n    assert read() == want()\n"
     got = convert(tmp_path, capsys, "test_o.py::test_x", tuple({"test_o.py": body, "helpers.py": f"def want():\n    return {v}\n"} for v in (403, 200)), run=["test_o.py"], code=(200, 200))
     assert got["after"]["outcome"] == "passed" and proof.sort(got)[0] == "unsure"
+
+
+# ---------------- 처음 보는 검토자가 찾은 것(v0.7.2를 내기 전)
+def convert_at(tmp_path, capsys, base, test, files, code, cwd=".", args=()):
+    """앞뒤의 폴더(old, new)에 files(want: 기대값을 넣을 자리)를 놓고 cwd에서 돌린다. 제품은 src/shop.py."""
+    import os
+    import subprocess
+    import sys
+
+    from scripts import regression_evidence as R
+    cmd = ["--project", "shop", "--tool", TOOL, "--rule", "access-control", "--test", test]
+    for d, commit, c, want in zip(("old", "new"), (OLD, NEW), code, base):
+        at = tmp_path / d
+        for name, text in {**files, "src/shop.py": f"def read():\n    return {c}\n"}.items():
+            (at / name).parent.mkdir(parents=True, exist_ok=True)
+            (at / name).write_text(text.replace("WANT", str(want)))
+        subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *(args or [test.split("::")[0]]), f"--junitxml={at}.xml"], cwd=at / cwd,
+                       env={"PYTHONPATH": os.pathsep.join(map(str, (at, at / "src"))), "PYTHONDONTWRITEBYTECODE": "1"}, capture_output=True)
+        cmd += [f"--{'before' if d == 'old' else 'after'}", f"{at}.xml", commit, str(at / cwd / test.split("::")[0])]
+    R.main(cmd)
+    got = json.loads(capsys.readouterr().out)["records"][0]
+    assert (got["before"]["outcome"], got["after"]["outcome"]) == ("failed", "passed")
+    return got
+
+
+HELP = "def want():\n    return WANT\n"
+USE = lambda where: f"from shop import read\nfrom {where} import want\n\n\ndef test_x():\n    assert read() == want()\n"  # noqa: E731
+PLACES = {  # 이름: (시험, 파일, 돌린 자리)
+    "tests 안에서 돌림": ("unit/test_o.py::test_x", {"tests/unit/test_o.py": USE("tests.helpers"), "tests/helpers.py": HELP}, "tests"),
+    "tests에 설정이 있음": ("unit/test_o.py::test_x", {"tests/unit/test_o.py": USE("tests.helpers"), "tests/helpers.py": HELP, "tests/pytest.ini": "[pytest]\n"}, "tests"),
+    "tests 바로 아래의 시험": ("test_o.py::test_x", {"tests/test_o.py": USE("tests.helpers"), "tests/helpers.py": HELP, "tests/pytest.ini": "[pytest]\n"}, "tests"),
+    "testing": ("testing/unit/test_o.py::test_x", {"testing/unit/test_o.py": USE("testing.helpers"), "testing/helpers.py": HELP}, "."),
+    "unittests": ("unittests/unit/test_o.py::test_x", {"unittests/unit/test_o.py": USE("unittests.helpers"), "unittests/helpers.py": HELP}, "."),
+    "test_suite": ("test_suite/unit/test_o.py::test_x", {"test_suite/unit/test_o.py": USE("test_suite.helpers"), "test_suite/helpers.py": HELP}, "."),
+    "이름에 test가 없음": ("integration/api/test_o.py::test_x", {"integration/api/test_o.py": USE("integration.helpers"), "integration/helpers.py": HELP}, "."),
+    "test가 든 이름의 서비스": ("test-service/tests/test_o.py::test_x", {"test-service/tests/test_o.py": USE("helpers"), "test-service/tests/helpers.py": HELP, "test-service/app.py": "VERSION = 'WANT'\n"}, "."),
+    "시험 폴더 안의 시험 폴더": ("tests/api/tests/test_o.py::test_x", {"tests/api/tests/test_o.py": USE("tests.helpers"), "tests/helpers.py": HELP}, "."),
+}
+
+
+@pytest.mark.parametrize("where", PLACES)
+def test_helpers_are_found_wherever_the_test_folder_is(tmp_path, capsys, where):
+    from prism import proof
+    test, files, cwd = PLACES[where]
+    (tmp_path / "a").mkdir()
+    assert proof.sort(convert_at(tmp_path / "a", capsys, (403, 200), test, files, (200, 200), cwd))[0] == "unsure"
+    files = {k: v.replace("'WANT'", "'1'") for k, v in files.items()}
+    assert proof.sort(convert_at(tmp_path / "b", capsys, (403, 403), test, files, (200, 403), cwd))[0] == "proven"
+
+
+def test_a_product_folder_named_test_something_is_not_a_test_folder(tmp_path, capsys):
+    """test-service/src의 제품을 고친 것이 시험을 바꾼 것으로 보이면 안 된다."""
+    from prism import proof
+    files = {"test-service/tests/test_o.py": USE("helpers"), "test-service/tests/helpers.py": "def want():\n    return 403\n", "test-service/src/app.py": "VERSION = WANT\n"}
+    assert proof.sort(convert_at(tmp_path, capsys, (1, 2), "test-service/tests/test_o.py::test_x", files, (200, 403)))[0] == "proven"
+
+
+def test_a_project_folder_named_test_is_not_taken_for_a_test_folder(tmp_path):
+    from scripts import regression_evidence as R
+    (tmp_path / "test/tests").mkdir(parents=True)
+    (tmp_path / "test/app.py").write_text("")
+    (tmp_path / "test/.git").write_text("gitdir: x")
+    (tmp_path / "test/tests/test_o.py").write_text("")
+    assert set(R.support(tmp_path / "test", "tests/test_o.py")) == {"tests/test_o.py"}
+
+
+def test_a_link_inside_a_linked_folder_and_a_loop(tmp_path):
+    from scripts import regression_evidence as R
+    for d, v in (("a", 403), ("b", 200)):
+        for name in ("tests", "shared", "more"):
+            (tmp_path / d / name).mkdir(parents=True)
+        (tmp_path / d / "tests/test_o.py").write_text("")
+        (tmp_path / d / "more/helpers.py").write_text(str(v))
+        (tmp_path / d / "tests/lib").symlink_to("../shared")
+        (tmp_path / d / "shared/x").symlink_to("../more")
+        (tmp_path / d / "tests/loop").symlink_to(".")
+    a, b = (R.support(tmp_path / d, "tests/test_o.py") for d in "ab")
+    assert set(a) == set(b) == {"tests/test_o.py", "tests/lib/x/helpers.py"} and a != b
+
+
+def test_files_pytest_does_not_need_do_not_stop_the_converter(tmp_path):
+    """읽을 권한이 없는 파일과 우리가 못 읽는 모양의 설정이 있어도 멈추지 않는다. 달라졌으면 달라졌다고는 한다."""
+    from scripts import regression_evidence as R
+    (tmp_path / "tests/shut").mkdir(parents=True)
+    (tmp_path / "tests/test_o.py").write_text("")
+    (tmp_path / "tests/key.pem").write_text("x")
+    (tmp_path / "tests/key.pem").chmod(0)
+    (tmp_path / "tests/shut").chmod(0)
+    (tmp_path / "tox.ini").write_bytes("\ufeff[tox]\nenvlist = a\n".encode())
+    (tmp_path / "setup.cfg").write_text("no section\n")
+    (tmp_path / "pyproject.toml").write_text("not toml\n")
+    try:
+        a = R.support(tmp_path, "tests/test_o.py")
+    finally:
+        (tmp_path / "tests/shut").chmod(0o700)
+    assert {"tests/key.pem", "tests/shut", "setup.cfg", "pyproject.toml"} <= set(a) and "tox.ini" not in a
+    (tmp_path / "setup.cfg").write_text("other\n")
+    (tmp_path / "tests/shut/new.py").write_text("")
+    b = R.support(tmp_path, "tests/test_o.py")
+    assert a["setup.cfg"] != b["setup.cfg"] and a != b
+
+
+def test_rebuilt_evidence_takes_the_place_of_the_old_record(web, tmp_path, capsys):
+    """v0.7.1의 기록을 새 도구로 다시 만들어 넣으라고 안내한다. 같은 결과에서 만들었으니 시각도 같다. 충돌이라고 하거나 서로 다르다고 하면 안내가 틀린 것이다."""
+    new = run_only(tmp_path, capsys, pair("conftest", 403, 403))
+    new = {**new, "file": "src/orders/[id].py"}
+    old = {**new, "id": f"{new['rule']}:{new['test']}", **{k: {n: v for n, v in new[k].items() if n != "support_digest"} for k in ("before", "after")}}
+    P = claimed(web)
+    bring(web, P, "a.json", evidence(old))
+    assert rows(web, P)[0]["proof"]["key"] == "unsure"
+    seen = upload(web, P, "b.json", evidence(new))
+    assert seen["counts"]["new"] == 1 and seen["counts"]["conflict"] == 0
+    bring(web, P, "b.json", evidence(new))
+    assert rows(web, P)[0]["proof"]["key"] == "proven" and trust(web, P)["state"] == "ready"
+    bring(web, P, "c.json", evidence({**old, "id": "z", "after": side("failed", NEW, "assert 1 == 2", support_digest="")}))  # 내용까지 다른 옛 기록은 묻히지 않는다
+    assert rows(web, P)[0]["proof"]["key"] == "unsure" and "서로 다름" in rows(web, P)[0]["proof"]["why"]
+
+
+def test_a_file_digest_on_one_side_only_is_not_called_different():
+    from prism import proof
+    assert proof.sort(record(side("failed", OLD, "assert 1 == 2", file_digest="3" * 64), side("passed", NEW)))[0] == "proven"

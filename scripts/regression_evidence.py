@@ -8,13 +8,15 @@
     python scripts/regression_evidence.py --project shop --tool 감사 --rule owner-check --test tests/test_orders.py::test_owner \\
         --before ../before/before.xml <커밋> ../before/tests/test_orders.py --after after.xml <커밋> tests/test_orders.py --env "Python 3.12" > evidence.json
 
-시험 폴더(이름에 test가 든 맨 위 폴더, 없으면 시험 파일이 든 폴더), 그 위의 conftest.py, pytest 설정이 앞뒤로 다르면 "시험으로 확인됨"이 되지 않는다. 그 밖에서 불러오는 것은 견주지 않는다.
+시험 폴더(tests, testing, api_tests처럼 이름이 시험 폴더인 맨 위 폴더, 없으면 돌린 자리 바로 아래의 폴더), 그 위의 conftest.py, 맨 위의 pytest 설정이 앞뒤로 다르면
+"시험으로 확인됨"이 되지 않는다. 그 밖에서 불러오는 것은 견주지 않는다. 결과 파일(--junitxml)은 시험 폴더 밖에 둔다.
 """
 import argparse
 import ast
 import configparser
 import hashlib
 import json
+import os
 import re
 import sys
 import tomllib
@@ -47,30 +49,59 @@ def place_of(path, file):
     return path.parents[len(parts) - 1]
 
 
+def digest(p):
+    try:
+        return sha(p.read_bytes())
+    except OSError:  # 같은 사람이 돌린 pytest도 읽지 못한 파일이다
+        return "못 읽음"
+
+
 def settings(root):
     """pytest가 읽는 설정. 다른 도구와 함께 쓰는 파일에서는 pytest의 칸만 본다. 버전을 올린 것이 시험을 바꾼 것으로 보이지 않게."""
-    out = {n: (root / n).read_text() for n in ("pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml") if (root / n).is_file()}
-    if (p := root / "pyproject.toml").is_file():
-        out[p.name] = json.dumps(tomllib.loads(p.read_text()).get("tool", {}).get("pytest"), sort_keys=True, default=str)
-    for n, part in (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
-        ini = configparser.RawConfigParser(strict=False, allow_no_value=True)
-        ini.read(root / n)
-        if ini.has_section(part):
-            out[n] = json.dumps(ini.items(part))
-    return {n: sha(t.encode()) for n, t in out.items() if t != "null"}
+    out = {n: digest(root / n) for n in ("pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml") if (root / n).is_file()}
+    for n, part in (("pyproject.toml", None), ("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        if not (root / n).is_file():
+            continue
+        try:
+            text = (root / n).read_bytes().decode("utf-8-sig")
+            if part:
+                ini = configparser.RawConfigParser(strict=False, allow_no_value=True)
+                ini.read_string(text)
+                mine = ini.has_section(part) and ini.items(part)
+            else:
+                mine = tomllib.loads(text).get("tool", {}).get("pytest")
+        except (OSError, ValueError, configparser.Error):  # 칸을 가를 수 없으면 통째로 본다
+            out[n] = digest(root / n)
+        else:
+            if mine:
+                out[n] = sha(json.dumps(mine, sort_keys=True, default=str).encode())
+    return out
+
+
+FOLDER = re.compile(r"(?:.*[_-])?(?:unit|py)?(?:tests?|testing)", re.I)  # tests, testing, unittests, api_tests
+LOOSE = re.compile(r"(?:.*[_-])?tests?(?:[_-].*)?", re.I)  # test_suite. test-service처럼 제품의 이름일 수도 있어 위의 것이 없을 때만 본다
 
 
 def support(root, file):
     """시험이 부를 수 있는 것의 {자리: SHA-256}. 무엇을 불렀는지는 결과에 없으므로 시험 폴더를 통째로 본다. 제품과 가를 수 없으면 빈 것."""
-    up = Path(file).parts[:-1]
+    here = [root, *(root / p for p in list(Path(file).parents)[-2::-1])]  # 돌린 폴더부터 시험 파일이 든 폴더까지
+    while re.fullmatch(r"(?:unit|py)?(?:tests?|testing)", here[0].name, re.I) and not (here[0] / ".git").exists():  # 시험 폴더 안에서 돌렸다
+        here.insert(0, here[0].parent)
+    root, *up = here
     if not up:  # 시험이 맨 위에 제품과 섞여 있다
         return {}
-    n = next((i for i, part in enumerate(up) if re.search(r"(?:^|[_-])tests?(?:$|[_-])", part, re.I)), len(up) - 1)
-    top = root.joinpath(*up[:n + 1])
-    tops = [top, *(p for p in top.rglob("*") if p.is_symlink() and p.is_dir())]  # rglob은 폴더 링크 안으로 들어가지 않는다
-    files = [p for t in tops for p in t.rglob("*") if p.is_file() and not {"__pycache__", ".pytest_cache"} & set(p.relative_to(top).parts)]
-    files += [p for i in range(n + 1) if (p := root.joinpath(*up[:i], "conftest.py")).is_file()]
-    return {p.relative_to(root).as_posix(): sha(p.read_bytes()) for p in files} | settings(root)
+    top = next((d for kind in (FOLDER, LOOSE) for d in up if kind.fullmatch(d.name)), up[0])
+    out, seen = {}, set()
+    shut = lambda e: out.update({Path(e.filename).relative_to(root).as_posix(): "못 읽음"})  # noqa: E731
+    for d, dirs, names in os.walk(top, followlinks=True, onerror=shut):
+        if (real := os.path.realpath(d)) in seen:  # 자기를 가리키는 링크에서 돌지 않게
+            dirs.clear()
+            continue
+        seen.add(real)
+        dirs[:] = sorted({*dirs} - {"__pycache__", ".pytest_cache"})
+        out |= {p.relative_to(root).as_posix(): digest(p) for n in names if (p := Path(d, n)).is_file()}
+    out |= {p.relative_to(root).as_posix(): digest(p) for d in [root, *up[:up.index(top)]] if (p := d / "conftest.py").is_file()}
+    return out | settings(root)
 
 
 def side(xml, commit, path, test, env):
@@ -115,7 +146,8 @@ def main(argv=None):
         print(f"앞뒤로 다른 시험 파일이나 설정 {len(differ)}개: {', '.join(differ[:10])}. '시험으로 확인됨'이 되지 않음. 고친 뒤의 시험 폴더를 통째로 고치기 전 폴더에 놓고 다시 돌리세요", file=sys.stderr)
     elif not new:
         print("시험이 제품과 같은 맨 위 폴더에 있어 도우미를 가를 수 없음. '시험으로 확인됨'이 되지 않음", file=sys.stderr)
-    rec = {"id": f"{a.rule}:{a.test}"[:160], "at": when(a.after[0], root), "kind": "regression", "tool": a.tool, "rule": a.rule, **({"file": a.file} if a.file else {}), "test": a.test, "before": before, "after": after}
+    # id의 #2: v0.7.1이 만든 기록과 이름이 같으면 다시 만들어 넣을 때 충돌이라고 한다
+    rec = {"id": f"{a.rule}:{a.test}"[:158] + "#2", "at": when(a.after[0], root), "kind": "regression", "tool": a.tool, "rule": a.rule, **({"file": a.file} if a.file else {}), "test": a.test, "before": before, "after": after}
     print(json.dumps({"schema": "prism.evidence/1", "project": a.project, "source": a.source, "records": [rec]}, ensure_ascii=False, indent=1))
 
 
