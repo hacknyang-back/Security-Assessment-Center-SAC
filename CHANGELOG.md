@@ -2,7 +2,7 @@
 
 버전은 [유의적 버전](https://semver.org/lang/ko/)을 따릅니다.
 
-## [0.7.2] - 발행 전
+## [0.7.2] - 2026-12-30
 
 약점 하나를 고쳤습니다. 새 기능은 없습니다. 무엇이 왜 틀렸는지는 [docs/VERIFICATION.md](docs/VERIFICATION.md)의 "v0.7.2에서 고친 약점"에 있습니다.
 
