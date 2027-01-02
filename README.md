@@ -1,27 +1,17 @@
-<img src="docs/brand/prism.png" alt="무지개 고글을 쓰고 프리즘을 든 하얀 냥이, 프리즘" width="132">
-
-# HackNyang SAC Prism
-
-[English](README.en.md)　/　**HackNyang**　/　정식판
-
-## SAC · Prism · Ubuntu 22.04 / 24.04
+# HackNyang SAC · Prism · 프리즘
 
 **수정됐다는 주장과 실제로 확인한 증거를 나란히 보여 줍니다.**
 
+[다운로드 v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2)　·　Ubuntu 22.04 / 24.04　·　[English](README.en.md)
+
+**빠른 시작**　Python 3.12 가상환경에 requirements.lock을 해시 검사와 함께 설치하고 prism setup의 허용 경로를 확인하세요.
+
 견본 결과와 시험 변경을 대조해 제품 수정과 판정 기준 완화를 구분하세요.
 
-[설치·사용](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/README.md) · [검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/TO_VERIFY.md)
+<p align="center"><img src="docs/screenshots/results.png" width="620" alt="HackNyang SAC · Prism · 프리즘 — 수정됐다는 주장과 실제로 확인한 증거를 나란히 보여 줍니다."></p>
 
 <details>
-<summary>화면 보기 · SAC · Prism · v0.7.2</summary>
-
-![SAC · Prism — 수정됐다는 주장과 실제로 확인한 증거를 나란히 보여 줍니다.](docs/screenshots/results.png)
-
-</details>
-
-### 설치와 다운로드
-
-Python 3.12 가상환경에 requirements.lock을 해시 검사와 함께 설치하고 prism setup의 허용 경로를 확인하세요.
+<summary><strong>설치 파일과 SHA-256</strong></summary>
 
 #### [v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2) · 2026-12-30 UTC
 
@@ -30,15 +20,26 @@ Python 3.12 가상환경에 requirements.lock을 해시 검사와 함께 설치�
 
 [SHA256SUMS](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/download/v0.7.2/SHA256SUMS)
 
-실행 전 파일별 SHA-256을 위 GitHub 릴리스 값과 대조하세요.
+실행 전 받은 파일의 SHA-256을 위 값과 대조하세요.
 
-### 확인한 범위와 한계
+</details>
+
+<details>
+<summary><strong>검증 결과와 한계 · 개발 기록</strong></summary>
 
 자동 시험 1,906건과 두 Ubuntu 판에서 설치·갱신·복귀를 확인했습니다. 실제 클라우드와 처리량은 별도 검증이 필요합니다.
 
-위 근거는 링크한 발행판 기준입니다. 아래에는 기본 브랜치의 상세 사용법과 이전 판의 기록이 포함될 수 있습니다.
+[설치·사용](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/README.md) · [검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/TO_VERIFY.md)
+
+</details>
 
 ---
+
+> **상세 사용법과 개발 기록**
+
+<img src="docs/brand/prism.png" alt="무지개 고글을 쓰고 프리즘을 든 하얀 냥이, 프리즘" width="132">
+
+# HackNyang SAC Prism
 
 **"고쳤다"는 말에 증거가 있는지 확인하는 도구입니다.** 말뿐인 것, 시험으로 확인된 것, 실제 서버까지 간 것을 나눠 보여 줍니다.
 증거가 없으면 통과가 아니라 "확인 못 함"이라고 합니다. 마지막 결정은 사람이 합니다.
