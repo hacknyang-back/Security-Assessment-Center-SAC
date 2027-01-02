@@ -1,3 +1,42 @@
+# HackNyang SAC · Prism · 프리즘
+
+**수정됐다는 주장과 실제로 확인한 증거를 나란히 보여 줍니다.**
+
+[다운로드 v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2)　·　Ubuntu 22.04 / 24.04　·　[English](README.en.md)
+
+**빠른 시작**　Python 3.12 가상환경에 requirements.lock을 해시 검사와 함께 설치하고 prism setup의 허용 경로를 확인하세요.
+
+견본 결과와 시험 변경을 대조해 제품 수정과 판정 기준 완화를 구분하세요.
+
+<p align="center"><img src="docs/screenshots/results.png" width="620" alt="HackNyang SAC · Prism · 프리즘 — 수정됐다는 주장과 실제로 확인한 증거를 나란히 보여 줍니다."></p>
+
+<details>
+<summary><strong>설치 파일과 SHA-256</strong></summary>
+
+#### [v0.7.2](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/tag/v0.7.2) · 2026-12-30 UTC
+
+- [sac-prism-0.7.2.tar.gz](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/download/v0.7.2/sac-prism-0.7.2.tar.gz)  
+  SHA-256 `b80d384952e119e84cc1ee0604cf2e7add95ed3f65ce29900c42faf22736ae7c`
+
+[SHA256SUMS](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/releases/download/v0.7.2/SHA256SUMS)
+
+실행 전 받은 파일의 SHA-256을 위 값과 대조하세요.
+
+</details>
+
+<details>
+<summary><strong>검증 결과와 한계 · 개발 기록</strong></summary>
+
+자동 시험 1,906건과 두 Ubuntu 판에서 설치·갱신·복귀를 확인했습니다. 실제 클라우드와 처리량은 별도 검증이 필요합니다.
+
+[설치·사용](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/README.md) · [검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/VERIFICATION.md) · [개발 기록](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/CHANGELOG.md) · [계획·남은 검증](https://github.com/hacknyang-back/Security-Assessment-Center-SAC/blob/129c93cbc3d609d72e52312fb569012ee90687e2/docs/TO_VERIFY.md)
+
+</details>
+
+---
+
+> **상세 사용법과 개발 기록**
+
 <img src="docs/brand/prism.png" alt="무지개 고글을 쓰고 프리즘을 든 하얀 냥이, 프리즘" width="132">
 
 # HackNyang SAC Prism
